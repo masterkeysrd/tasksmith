@@ -21,7 +21,7 @@ const MigrationScope = "metrics"
 const TimeLayout = "2006-01-02T15:04:05.000000000Z"
 
 const (
-	queueSize = 4096
+	queueSize = 512
 	batchSize = 128
 )
 

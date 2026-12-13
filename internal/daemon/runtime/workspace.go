@@ -118,29 +118,29 @@ type Workspace struct {
 	indexPolicy      sandbox.FilesystemPolicy
 }
 
-func (r *Workspace) Dir() string                       { return r.dir }
-func (r *Workspace) Workspace() *workspace.Workspace   { return r.ws }
-func (r *Workspace) Gateway() gateway.Gateway          { return r.gw.get() }
-func (r *Workspace) Catalog() *models.Catalog          { return r.catalog.get() }
-func (r *Workspace) Permissions() permissions.Manager  { return r.perms }
-func (r *Workspace) SandboxConfig() sandboxcfg.Manager { return r.sandboxCfg }
-func (r *Workspace) SessionRuntime() *Workspace        { return r.sessionOwner }
+func (w *Workspace) Dir() string                       { return w.dir }
+func (w *Workspace) Workspace() *workspace.Workspace   { return w.ws }
+func (w *Workspace) Gateway() gateway.Gateway          { return w.gw.get() }
+func (w *Workspace) Catalog() *models.Catalog          { return w.catalog.get() }
+func (w *Workspace) Permissions() permissions.Manager  { return w.perms }
+func (w *Workspace) SandboxConfig() sandboxcfg.Manager { return w.sandboxCfg }
+func (w *Workspace) SessionRuntime() *Workspace        { return w.sessionOwner }
 
-func (r *Workspace) MCPRuntime() workspace.MCPService {
-	return r.sessionOwner.mcpManager
+func (w *Workspace) MCPRuntime() workspace.MCPService {
+	return w.sessionOwner.mcpManager
 }
 
 // mcpCaller returns this workspace's MCP manager as the narrow contract a session's
 // tool container needs to invoke MCP tools and read resources, or nil when no
 // manager is attached.
-func (r *Workspace) mcpCaller() tools.MCPCaller {
-	if r == nil {
+func (w *Workspace) mcpCaller() tools.MCPCaller {
+	if w == nil {
 		return nil
 	}
 
-	owner := r.sessionOwner
+	owner := w.sessionOwner
 	if owner == nil {
-		owner = r
+		owner = w
 	}
 
 	return owner.toolCaller
@@ -149,21 +149,21 @@ func (r *Workspace) mcpCaller() tools.MCPCaller {
 // RootWorkspace returns the workspace at the repository root. Requests that
 // concern MCP servers resolve definitions and manifest paths there, since that is
 // where the MCP manager registers the tools it discovers.
-func (r *Workspace) RootWorkspace() *workspace.Workspace {
-	if r == nil {
+func (w *Workspace) RootWorkspace() *workspace.Workspace {
+	if w == nil {
 		return nil
 	}
 
-	owner := r.sessionOwner
+	owner := w.sessionOwner
 	if owner == nil {
-		owner = r
+		owner = w
 	}
 
 	return owner.ws
 }
 
-func (r *Workspace) addSibling(rt *Workspace) {
-	owner := r.sessionOwnerOrSelf()
+func (w *Workspace) addSibling(rt *Workspace) {
+	owner := w.sessionOwnerOrSelf()
 	owner.siblingsMu.Lock()
 	defer owner.siblingsMu.Unlock()
 
@@ -172,8 +172,8 @@ func (r *Workspace) addSibling(rt *Workspace) {
 	}
 }
 
-func (r *Workspace) snapshotSiblings() []*Workspace {
-	owner := r.sessionOwnerOrSelf()
+func (w *Workspace) snapshotSiblings() []*Workspace {
+	owner := w.sessionOwnerOrSelf()
 
 	owner.siblingsMu.RLock()
 	defer owner.siblingsMu.RUnlock()
@@ -205,19 +205,19 @@ func (s *multiWorkspaceSyncer) SyncMCPTools(def *warp.MCP, rawTools []*warp.Tool
 	return errors.Join(errs...)
 }
 
-func (r *Workspace) Reload(ctx context.Context) error {
-	return r.ApplyReload(ctx, func(reload func() error) error { return reload() })
+func (w *Workspace) Reload(ctx context.Context) error {
+	return w.ApplyReload(ctx, func(reload func() error) error { return reload() })
 }
 
-func (r *Workspace) ApplyReload(ctx context.Context, edit func(reload func() error) error) error {
-	r.reloadMu.Lock()
-	defer r.reloadMu.Unlock()
+func (w *Workspace) ApplyReload(ctx context.Context, edit func(reload func() error) error) error {
+	w.reloadMu.Lock()
+	defer w.reloadMu.Unlock()
 
-	return edit(func() error { return r.reloadLocked(ctx) })
+	return edit(func() error { return w.reloadLocked(ctx) })
 }
 
-func (r *Workspace) reloadLocked(ctx context.Context) error {
-	owner := r.sessionOwnerOrSelf()
+func (w *Workspace) reloadLocked(ctx context.Context) error {
+	owner := w.sessionOwnerOrSelf()
 	siblings := owner.snapshotSiblings()
 
 	var commits []func()
@@ -240,33 +240,33 @@ func (r *Workspace) reloadLocked(ctx context.Context) error {
 	return nil
 }
 
-func (r *Workspace) prepareReload(ctx context.Context) (commit, release func(), err error) {
-	next, publish, err := r.ws.PrepareReload(ctx)
+func (w *Workspace) prepareReload(ctx context.Context) (commit, release func(), err error) {
+	next, publish, err := w.ws.PrepareReload(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	gw, err := r.pool.Acquire(ctx, buildGatewayConfig(next))
+	gw, err := w.pool.Acquire(ctx, buildGatewayConfig(next))
 	if err != nil {
 		return nil, nil, err
 	}
 
 	catalog, err := models.BuildContext(ctx, next.Catalog(), gw)
 	if err != nil {
-		r.releaseGateway(gw)
+		w.releaseGateway(gw)
 		return nil, nil, fmt.Errorf("daemon: build model catalog: %w", err)
 	}
 	var once sync.Once
 	commit = func() {
 		once.Do(func() {
 			publish()
-			r.releaseGateway(r.gw.set(gw))
-			r.catalog.set(catalog)
-			r.sandboxCfg.SetRestricted(next.IsRestricted())
-			r.invalidateFileIndex()
+			w.releaseGateway(w.gw.set(gw))
+			w.catalog.set(catalog)
+			w.sandboxCfg.SetRestricted(next.IsRestricted())
+			w.invalidateFileIndex()
 		})
 	}
-	release = func() { once.Do(func() { r.releaseGateway(gw) }) }
+	release = func() { once.Do(func() { w.releaseGateway(gw) }) }
 
 	return commit, release, nil
 }
@@ -275,8 +275,8 @@ func (r *Workspace) prepareReload(ctx context.Context) (commit, release func(), 
 // environment and render context, then reconciles connections with the manifests
 // now on disk. Reloading replaces the tool registry, so the reconciliation also
 // re-registers the tools of servers that stayed connected.
-func (r *Workspace) reloadMCP(ctx context.Context, rootWorkspace *workspace.Workspace) {
-	owner := r.sessionOwnerOrSelf()
+func (w *Workspace) reloadMCP(ctx context.Context, rootWorkspace *workspace.Workspace) {
+	owner := w.sessionOwnerOrSelf()
 	if owner.mcpManager == nil {
 		return
 	}
@@ -284,8 +284,8 @@ func (r *Workspace) reloadMCP(ctx context.Context, rootWorkspace *workspace.Work
 	owner.mcpManager.Sync(ctx)
 }
 
-func (r *Workspace) sweepIdle(cutoff time.Time) {
-	owner := r.sessionOwnerOrSelf()
+func (w *Workspace) sweepIdle(cutoff time.Time) {
+	owner := w.sessionOwnerOrSelf()
 	var retained []*session.Session
 	var roots []*session.Session
 	owner.createMu.Lock()
@@ -311,69 +311,84 @@ func (r *Workspace) sweepIdle(cutoff time.Time) {
 	for _, sess := range roots {
 		_ = sess.Close()
 	}
+
+	if len(roots) > 0 && owner.db != nil {
+		owner.createMu.Lock()
+		empty := owner.sessions.Snapshot().Len() == 0
+		owner.createMu.Unlock()
+
+		if empty {
+			ctx, cancel := context.WithTimeout(owner.bgCtx, 2*time.Second)
+			defer cancel()
+
+			if _, err := owner.db.ExecContext(ctx, `PRAGMA shrink_memory;`); err != nil && owner.bgCtx.Err() == nil {
+				slog.Warn("daemon: shrink sqlite memory", "workspace", owner.dir, "error", err)
+			}
+		}
+	}
 }
 
-func (r *Workspace) startIdleSweeper(ttl time.Duration) {
-	r.wg.Go(func() {
+func (w *Workspace) startIdleSweeper(ttl time.Duration) {
+	w.wg.Go(func() {
 		ticker := time.NewTicker(max(ttl/2, time.Nanosecond))
 		defer ticker.Stop()
 		for {
 			select {
-			case <-r.bgCtx.Done():
+			case <-w.bgCtx.Done():
 				return
 			case now := <-ticker.C:
-				r.sweepIdle(now.Add(-ttl))
+				w.sweepIdle(now.Add(-ttl))
 			}
 		}
 	})
 }
 
-func (r *Workspace) invalidateFileIndex() {
-	r.fileIndexMu.Lock()
-	if r.fileIndex != nil {
-		_ = r.fileIndex.Close()
-		r.fileIndex = nil
+func (w *Workspace) invalidateFileIndex() {
+	w.fileIndexMu.Lock()
+	if w.fileIndex != nil {
+		_ = w.fileIndex.Close()
+		w.fileIndex = nil
 	}
 
-	if r.indexSbx != nil {
-		_ = r.indexSbx.Close()
-		r.indexSbx = nil
+	if w.indexSbx != nil {
+		_ = w.indexSbx.Close()
+		w.indexSbx = nil
 	}
-	r.fileIndexMu.Unlock()
+	w.fileIndexMu.Unlock()
 }
 
-func (r *Workspace) releaseGateway(gw gateway.Gateway) {
-	if err := r.pool.Release(gw); err != nil {
-		slog.Warn("daemon: release gateway", "workspace", r.dir, "error", err)
+func (w *Workspace) releaseGateway(gw gateway.Gateway) {
+	if err := w.pool.Release(gw); err != nil {
+		slog.Warn("daemon: release gateway", "workspace", w.dir, "error", err)
 	}
 }
 
-func (r *Workspace) close() error {
-	if r.sessionOwner != nil && r.sessionOwner != r {
-		r.invalidateFileIndex()
-		return r.sessionOwner.close()
+func (w *Workspace) close() error {
+	if w.sessionOwner != nil && w.sessionOwner != w {
+		w.invalidateFileIndex()
+		return w.sessionOwner.close()
 	}
 
-	if r.bgCancel != nil {
-		r.bgCancel()
+	if w.bgCancel != nil {
+		w.bgCancel()
 	}
 
 	var closing sync.WaitGroup
-	if r.mcpManager != nil {
+	if w.mcpManager != nil {
 		closing.Go(func() {
-			if err := r.mcpManager.Close(); err != nil {
-				slog.Warn("daemon: close MCP manager", "workspace", r.dir, "error", err)
+			if err := w.mcpManager.Close(); err != nil {
+				slog.Warn("daemon: close MCP manager", "workspace", w.dir, "error", err)
 			}
 		})
 	}
 
-	if r.sessions != nil {
-		r.reloadMu.Lock()
-		r.createMu.Lock()
-		sessions := r.sessions.Snapshot().All()
-		r.sessions.Replace()
-		r.createMu.Unlock()
-		r.reloadMu.Unlock()
+	if w.sessions != nil {
+		w.reloadMu.Lock()
+		w.createMu.Lock()
+		sessions := w.sessions.Snapshot().All()
+		w.sessions.Replace()
+		w.createMu.Unlock()
+		w.reloadMu.Unlock()
 
 		for _, sess := range sessions {
 			closing.Go(func() { _ = sess.Close() })
@@ -381,9 +396,9 @@ func (r *Workspace) close() error {
 	}
 
 	closing.Wait()
-	r.wg.Wait()
+	w.wg.Wait()
 
-	for _, sib := range r.snapshotSiblings() {
+	for _, sib := range w.snapshotSiblings() {
 		if sib.gw != nil {
 			if gw := sib.gw.set(nil); gw != nil {
 				sib.releaseGateway(gw)
@@ -394,24 +409,24 @@ func (r *Workspace) close() error {
 	}
 
 	var dbErr error
-	if r.db != nil {
-		dbErr = r.db.Close()
+	if w.db != nil {
+		dbErr = w.db.Close()
 	}
 
 	return dbErr
 }
 
-func (r *Workspace) getFileIndex(sess *session.Session) (*std.FileIndex, error) {
-	r.fileIndexMu.Lock()
-	defer r.fileIndexMu.Unlock()
+func (w *Workspace) getFileIndex(sess *session.Session) (*std.FileIndex, error) {
+	w.fileIndexMu.Lock()
+	defer w.fileIndexMu.Unlock()
 
-	if r.fileIndex != nil {
-		if sess != nil && !sess.HasIndexPolicy(r.indexPolicy) {
+	if w.fileIndex != nil {
+		if sess != nil && !sess.HasIndexPolicy(w.indexPolicy) {
 			return sess.GetFileIndex()
 		}
-		r.fileIndex.SetAllowExec(r.ws != nil && !r.ws.IsRestricted())
+		w.fileIndex.SetAllowExec(w.ws != nil && !w.ws.IsRestricted())
 
-		return r.fileIndex, nil
+		return w.fileIndex, nil
 	}
 
 	// The indexer executes git/rg inside the repository, so it gets the same
@@ -420,11 +435,11 @@ func (r *Workspace) getFileIndex(sess *session.Session) (*std.FileIndex, error) 
 	// what a session is forbidden to read. Write lists are skipped: the indexer
 	// runs read-only.
 	fsPolicy := sandbox.FilesystemPolicy{
-		DeniedReadPaths:  guard.HostCredentialPaths(r.dir),
-		DeniedWritePaths: guard.ProtectedWorkspaceWritePaths(r.dir),
+		DeniedReadPaths:  guard.HostCredentialPaths(w.dir),
+		DeniedWritePaths: guard.ProtectedWorkspaceWritePaths(w.dir),
 	}
 
-	eff, err := r.sandboxCfg.EffectiveFor(r.dir)
+	eff, err := w.sandboxCfg.EffectiveFor(w.dir)
 	if err != nil {
 		return nil, fmt.Errorf("daemon: resolve filesystem policy for indexing: %w", err)
 	}
@@ -436,8 +451,8 @@ func (r *Workspace) getFileIndex(sess *session.Session) (*std.FileIndex, error) 
 		return sess.GetFileIndex()
 	}
 
-	sbx, err := r.sessionOwnerOrSelf().sandboxFactory(sandbox.Config{
-		WorkDir:    r.dir,
+	sbx, err := w.sessionOwnerOrSelf().sandboxFactory(sandbox.Config{
+		WorkDir:    w.dir,
 		Mode:       sandbox.DefaultMode(),
 		ReadOnly:   true,
 		Filesystem: fsPolicy,
@@ -450,7 +465,7 @@ func (r *Workspace) getFileIndex(sess *session.Session) (*std.FileIndex, error) 
 	stdInst, err := std.New(std.Config{
 		Sandbox: sbx,
 		Tracker: std.NewMemoryTracker(),
-		Logger:  r.logger,
+		Logger:  w.logger,
 	})
 	if err != nil {
 		_ = sbx.Close()
@@ -459,17 +474,17 @@ func (r *Workspace) getFileIndex(sess *session.Session) (*std.FileIndex, error) 
 
 	idx, err := std.NewFileIndex(std.FileIndexOptions{
 		Std:       stdInst,
-		AllowExec: r.ws != nil && !r.ws.IsRestricted(),
-		Lifecycle: r.sessionOwnerOrSelf().bgCtx,
+		AllowExec: w.ws != nil && !w.ws.IsRestricted(),
+		Lifecycle: w.sessionOwnerOrSelf().bgCtx,
 	})
 	if err != nil {
 		_ = sbx.Close()
 		return nil, fmt.Errorf("daemon: create workspace file index: %w", err)
 	}
 
-	r.indexPolicy = fsPolicy
-	r.indexSbx = sbx
-	r.fileIndex = idx
+	w.indexPolicy = fsPolicy
+	w.indexSbx = sbx
+	w.fileIndex = idx
 
 	return idx, nil
 }
@@ -782,28 +797,28 @@ func resolveCredentialFilePath(file, providerDir string) string {
 	return fsutils.ResolveConfigPath(file, providerDir)
 }
 
-func (rt *Workspace) ListFiles(ctx context.Context, req api.ListFilesRequest) ([]api.WorkspaceFile, error) {
+func (w *Workspace) ListFiles(ctx context.Context, req api.ListFilesRequest) ([]api.WorkspaceFile, error) {
 	var err error
 
-	rt.reloadMu.RLock()
-	defer rt.reloadMu.RUnlock()
+	w.reloadMu.RLock()
+	defer w.reloadMu.RUnlock()
 
 	var idx *std.FileIndex
 	var recentPaths []string
 	var sessPerms permissions.SessionManager
 
-	workDir := rt.Dir()
-	var checkWS workspace.View = rt.Workspace()
+	workDir := w.Dir()
+	var checkWS workspace.View = w.Workspace()
 
 	if strings.TrimSpace(req.SessionID) != "" {
-		sess, err := rt.getLiveSession(ctx, req.SessionID)
+		sess, err := w.getLiveSession(ctx, req.SessionID)
 		if err != nil && !errors.Is(err, session.ErrSessionNotFound) {
 			return nil, err
 		}
 
 		if err == nil {
-			if sess.WorkDir == rt.Dir() && sess.Workspace() == rt.Workspace() {
-				idx, err = rt.getFileIndex(sess)
+			if sess.WorkDir == w.Dir() && sess.Workspace() == w.Workspace() {
+				idx, err = w.getFileIndex(sess)
 			} else {
 				idx, err = sess.GetFileIndex()
 			}
@@ -825,7 +840,7 @@ func (rt *Workspace) ListFiles(ctx context.Context, req api.ListFilesRequest) ([
 	}
 
 	if idx == nil {
-		idx, err = rt.getFileIndex(nil)
+		idx, err = w.getFileIndex(nil)
 		if err != nil {
 			return nil, err
 		}
@@ -844,7 +859,7 @@ func (rt *Workspace) ListFiles(ctx context.Context, req api.ListFilesRequest) ([
 	checker := permissions.NewFileAccessChecker(permissions.FileAccessConfig{
 		WorkDir:   workDir,
 		Workspace: checkWS,
-		Manager:   rt.perms,
+		Manager:   w.perms,
 		Session:   sessPerms,
 	})
 	for i := range files {

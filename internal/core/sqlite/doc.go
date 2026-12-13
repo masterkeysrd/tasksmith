@@ -10,6 +10,7 @@
 //   - `foreign_keys = ON` so `ON DELETE CASCADE` and referential integrity are
 //     enforced across all pooled connections.
 //   - `synchronous = NORMAL` for safe, high-throughput WAL durability.
+//   - `cache_size = -4000` (4 MiB per-connection page-cache cap).
 //
 // # Scoped Schema Migrations
 //

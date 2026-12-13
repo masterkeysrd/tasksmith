@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 	"weak"
 
 	_ "modernc.org/sqlite"
@@ -23,11 +24,11 @@ var (
 )
 
 const pragmaQuery = "_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)" +
-	"&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)"
+	"&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)&_pragma=cache_size(-4000)"
 
 // Open opens a SQLite database at path with standard production pragmas
-// (`busy_timeout=5000`, `journal_mode=WAL`, `foreign_keys=ON`, `synchronous=NORMAL`)
-// applied to all connections in the pool.
+// (`busy_timeout=5000`, `journal_mode=WAL`, `foreign_keys=ON`, `synchronous=NORMAL`,
+// `cache_size=-4000`) applied to all connections in the pool.
 func Open(ctx context.Context, path string) (*sql.DB, error) {
 	path = strings.TrimSpace(path)
 	if path == "" {
@@ -59,7 +60,8 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 		db.SetMaxOpenConns(1)
 	} else {
 		db.SetMaxOpenConns(4)
-		db.SetMaxIdleConns(4)
+		db.SetMaxIdleConns(1)
+		db.SetConnMaxIdleTime(2 * time.Minute)
 	}
 
 	if err := db.PingContext(ctx); err != nil {

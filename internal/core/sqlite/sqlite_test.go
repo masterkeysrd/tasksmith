@@ -3,9 +3,11 @@ package sqlite_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/masterkeysrd/tasksmith/internal/core/sqlite"
@@ -59,6 +61,15 @@ func TestOpen(t *testing.T) {
 
 	if !strings.EqualFold(journalMode, "wal") {
 		t.Errorf("PRAGMA journal_mode = %q, want \"wal\"", journalMode)
+	}
+
+	var cacheSize int
+	if err := db.QueryRowContext(ctx, `PRAGMA cache_size`).Scan(&cacheSize); err != nil {
+		t.Fatalf("query PRAGMA cache_size: %v", err)
+	}
+
+	if cacheSize != -4000 {
+		t.Errorf("PRAGMA cache_size = %d, want -4000", cacheSize)
 	}
 
 	// 3. Open :memory: and verify ON DELETE CASCADE works automatically
@@ -199,5 +210,72 @@ THIS IS INVALID SQL SYNTAX;
 
 	if auditCount != 1 {
 		t.Errorf("expected 1 row in audit_scope_migrations, got %d", auditCount)
+	}
+}
+
+func TestOpenConcurrentReadsWrites(t *testing.T) {
+	ctx := t.Context()
+
+	db, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "concurrent.db"))
+	if err != nil {
+		t.Fatalf("Open error: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = db.Close()
+	})
+
+	if _, err := db.ExecContext(ctx, `CREATE TABLE entries (id INTEGER PRIMARY KEY, val TEXT NOT NULL);`); err != nil {
+		t.Fatalf("create table: %v", err)
+	}
+
+	const workers = 6
+	const iterations = 25
+
+	var wg sync.WaitGroup
+	errs := make(chan error, workers*2)
+
+	for w := range workers {
+		wg.Go(func() {
+			for i := range iterations {
+				id := w*iterations + i + 1
+				if _, err := db.ExecContext(
+					ctx,
+					`INSERT INTO entries (id, val) VALUES (?, ?)`,
+					id,
+					fmt.Sprintf("v-%d", id),
+				); err != nil {
+					errs <- fmt.Errorf("writer %d iter %d: %w", w, i, err)
+					return
+				}
+			}
+		})
+
+		wg.Go(func() {
+			for i := range iterations {
+				var count int
+				if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM entries`).Scan(&count); err != nil {
+					errs <- fmt.Errorf("reader %d iter %d: %w", w, i, err)
+					return
+				}
+			}
+		})
+	}
+
+	wg.Wait()
+	close(errs)
+
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var total int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM entries`).Scan(&total); err != nil {
+		t.Fatalf("count entries: %v", err)
+	}
+
+	if total != workers*iterations {
+		t.Fatalf("entries count = %d, want %d", total, workers*iterations)
 	}
 }
