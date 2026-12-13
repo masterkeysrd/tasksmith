@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/masterkeysrd/loom/message"
@@ -214,6 +216,86 @@ func NewHandler[In, Out any](name string, meta Metadata, h Handler[In, Out]) Too
 	return t
 }
 
+type schemaTypeKey struct {
+	in  reflect.Type
+	out reflect.Type
+}
+
+type cachedBaseSchema struct {
+	input    *jsonschema.Schema
+	output   *jsonschema.Schema
+	resolved *jsonschema.Resolved
+}
+
+type overlaySchemaKey struct {
+	in      reflect.Type
+	overlay string
+}
+
+var (
+	baseSchemaCache    sync.Map
+	overlaySchemaCache sync.Map
+)
+
+func cachedToolSchemas[In, Out any](
+	name string,
+	overlay map[string]any,
+) (*jsonschema.Schema, *jsonschema.Schema, *jsonschema.Resolved, error) {
+	inType := reflect.TypeFor[In]()
+	outType := reflect.TypeFor[Out]()
+	baseKey := schemaTypeKey{in: inType, out: outType}
+
+	var base cachedBaseSchema
+	if v, ok := baseSchemaCache.Load(baseKey); ok {
+		base = v.(cachedBaseSchema)
+	} else {
+		inputSchema, err := jsonschema.For[In](nil)
+		if err != nil {
+			return nil, nil, nil, fmt.Errorf("tools: infer input schema for %q: %w", name, err)
+		}
+
+		outputSchema, err := jsonschema.For[Out](nil)
+		if err != nil {
+			return nil, nil, nil, fmt.Errorf("tools: infer output schema for %q: %w", name, err)
+		}
+
+		resolvedInput, err := inputSchema.Resolve(nil)
+		if err != nil {
+			return nil, nil, nil, fmt.Errorf("tools: resolve input schema for %q: %w", name, err)
+		}
+
+		candidate := cachedBaseSchema{
+			input:    inputSchema,
+			output:   outputSchema,
+			resolved: resolvedInput,
+		}
+		actual, _ := baseSchemaCache.LoadOrStore(baseKey, candidate)
+		base = actual.(cachedBaseSchema)
+	}
+
+	inputSchema := base.input
+
+	if len(overlay) > 0 {
+		if raw, err := json.Marshal(overlay); err == nil {
+			ovKey := overlaySchemaKey{in: inType, overlay: string(raw)}
+			if v, ok := overlaySchemaCache.Load(ovKey); ok {
+				inputSchema = v.(*jsonschema.Schema)
+			} else {
+				cloned := base.input.CloneSchemas()
+				overlaySchemaEnums(cloned, overlay)
+				actual, _ := overlaySchemaCache.LoadOrStore(ovKey, cloned)
+				inputSchema = actual.(*jsonschema.Schema)
+			}
+		} else {
+			cloned := base.input.CloneSchemas()
+			overlaySchemaEnums(cloned, overlay)
+			inputSchema = cloned
+		}
+	}
+
+	return inputSchema, base.output, base.resolved, nil
+}
+
 // New constructs a [Tool] from spec, inferring and resolving its JSON schemas
 // from In and Out at construction time.
 func New[In, Out any](spec Spec[In, Out]) (Tool, error) {
@@ -226,24 +308,9 @@ func New[In, Out any](spec Spec[In, Out]) (Tool, error) {
 		return nil, fmt.Errorf("%w: tool %q execute handler is required", ErrInvalidConfig, name)
 	}
 
-	inputSchema, err := jsonschema.For[In](nil)
+	inputSchema, outputSchema, resolvedInput, err := cachedToolSchemas[In, Out](name, spec.InputSchema)
 	if err != nil {
-		return nil, fmt.Errorf("tools: infer input schema for %q: %w", name, err)
-	}
-
-	outputSchema, err := jsonschema.For[Out](nil)
-	if err != nil {
-		return nil, fmt.Errorf("tools: infer output schema for %q: %w", name, err)
-	}
-
-	resolvedInput, err := inputSchema.Resolve(nil)
-	if err != nil {
-		return nil, fmt.Errorf("tools: resolve input schema for %q: %w", name, err)
-	}
-
-	if len(spec.InputSchema) > 0 {
-		inputSchema = inputSchema.CloneSchemas()
-		overlaySchemaEnums(inputSchema, spec.InputSchema)
+		return nil, err
 	}
 
 	title := spec.Title

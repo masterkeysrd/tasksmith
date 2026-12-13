@@ -666,3 +666,80 @@ spec:
 		t.Fatalf("spilled content missing initial or final lines")
 	}
 }
+
+func TestNewReusesCachedSchemas(t *testing.T) {
+	type cacheInput struct {
+		Mode string `json:"mode"`
+	}
+
+	type cacheOutput struct {
+		OK bool `json:"ok"`
+	}
+
+	execFn := func(_ context.Context, _ cacheInput) (cacheOutput, error) {
+		return cacheOutput{OK: true}, nil
+	}
+
+	t1, err := tools.New(tools.Spec[cacheInput, cacheOutput]{
+		Name:    "cache_base_a",
+		Execute: execFn,
+	})
+	if err != nil {
+		t.Fatalf("tools.New base a: %v", err)
+	}
+
+	t2, err := tools.New(tools.Spec[cacheInput, cacheOutput]{
+		Name:    "cache_base_b",
+		Execute: execFn,
+	})
+	if err != nil {
+		t.Fatalf("tools.New base b: %v", err)
+	}
+
+	if t1.Definition().InputSchema != t2.Definition().InputSchema {
+		t.Fatal("expected repeated tools.New calls with identical types to share InputSchema")
+	}
+
+	if t1.Definition().OutputSchema != t2.Definition().OutputSchema {
+		t.Fatal("expected repeated tools.New calls with identical types to share OutputSchema")
+	}
+
+	overlay := map[string]any{
+		"properties": map[string]any{
+			"mode": map[string]any{
+				"enum": []any{"fast", "safe"},
+			},
+		},
+	}
+
+	ov1, err := tools.New(tools.Spec[cacheInput, cacheOutput]{
+		Name:        "cache_overlay_a",
+		InputSchema: overlay,
+		Execute:     execFn,
+	})
+	if err != nil {
+		t.Fatalf("tools.New overlay a: %v", err)
+	}
+
+	ov2, err := tools.New(tools.Spec[cacheInput, cacheOutput]{
+		Name:        "cache_overlay_b",
+		InputSchema: overlay,
+		Execute:     execFn,
+	})
+	if err != nil {
+		t.Fatalf("tools.New overlay b: %v", err)
+	}
+
+	if ov1.Definition().InputSchema != ov2.Definition().InputSchema {
+		t.Fatal("expected repeated tools.New calls with identical overlay to share InputSchema")
+	}
+
+	if ov1.Definition().InputSchema == t1.Definition().InputSchema {
+		t.Fatal("expected overlaid InputSchema to remain distinct from base InputSchema")
+	}
+
+	modeProp := ov1.Definition().InputSchema.Properties["mode"]
+	if modeProp == nil || len(modeProp.Enum) != 2 {
+		t.Fatalf("expected overlaid enum constraints on mode property, got %+v", modeProp)
+	}
+}
