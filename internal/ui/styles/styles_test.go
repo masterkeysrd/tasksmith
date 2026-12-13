@@ -62,3 +62,38 @@ func TestStylesFollowScheme(t *testing.T) {
 		t.Fatalf("after same-name reload: got %q, builds %d", got, builds)
 	}
 }
+
+func TestStylesSharedAcrossComponentInstances(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+
+	if err := theme.Set(theme.Default); err != nil {
+		t.Fatal(err)
+	}
+
+	builds := 0
+	buildSheet := func(s *theme.Scheme) string {
+		builds++
+		return s.Name
+	}
+
+	Item := kx.FC("SharedStyleItem", func(id int) kx.Node {
+		return kx.Textf("%d:%s", id, styles.Use(buildSheet))
+	})
+
+	Root := kx.FC("SharedStyleRoot", func(_ kx.NoProps) kx.Node {
+		return kx.Fragment(
+			Item.Props(1),
+			Item.Props(2),
+			Item.Props(3),
+			Item.Props(4),
+			Item.Props(5),
+		)
+	})
+
+	env := testutils.NewEnv(t, 80, 10)
+	env.Render(Root())
+
+	if builds != 1 {
+		t.Fatalf("expected 1 stylesheet build across 5 sibling instances, got %d", builds)
+	}
+}
