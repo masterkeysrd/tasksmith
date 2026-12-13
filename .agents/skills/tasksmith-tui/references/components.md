@@ -31,7 +31,7 @@ transcripts, or the daemon belongs in `cli/components`.
 | `CodeBlock` | `kx.FC` | `Code`, `Lang`, `Style`, `HideHeader`, `ShowLineNumbers`, `StartLine`, `Compact`, `Wrap`, `GutterMinWidth` |
 | `Button` | `kx.FCC` | `Key`, `Variant`, `Color`, `Disabled`, `Active`, `OnClick`, `Style`, `HoverStyle`, `ActiveStyle`, `StartIcon`, `EndIcon`, variadic `children` (uses declarative `style.Hover`/`Focus`/`Disabled` + `OnPress`) |
 
-For multi-field editors, use `kite/extras/form.Use[T]` (`Ref: f.Ref`, `Mode: form.ValidateOnBlur`, `HandleSubmitAsync` + `f.State().IsSubmitting`) and bind it to `kx.Form`. Name each `kx.Input` and each `kx.Radio` in its group; the form collects the checked radio. Associate field headings with `kx.Label(kx.LabelProps{For: id}, ...)` + matching `ID`, use `kx.InputProps{Password: true}` for masked secret fields, and use `uicomponents.Button` with `ButtonProps{Type: "submit"}` instead of a separate save shortcut.
+For multi-field editors, use `kite/form.Use[T]` (`Ref: f.Ref`, `Mode: form.ValidateOnBlur`, `HandleSubmitAsync` + `f.State().IsSubmitting`) and bind it to `term.Form`. Name each `term.Input` and each `term.Radio` in its group; the form collects the checked radio. Associate field headings with `term.Label(term.LabelProps{For: id}, ...)` + matching `ID`, use `term.InputProps{Password: true}` for masked secret fields, and use `uicomponents.Button` with `ButtonProps{Type: "submit"}` instead of a separate save shortcut.
 
 Compose a top-bordered status panel without padding labels or duplicating shortcuts:
 
@@ -218,11 +218,11 @@ built-in themes rather than inlining a hex value.
   Note: Kite evaluates `Hover`/`Focus`/`Disabled` pseudo-rules **on top of** the base style
   (including anything merged with `When`), so if an active style must win over hover/focus, merge
   it onto the hover/focus style too, and omit `.Hover`/`.Focus` when `props.Disabled` is true.
-- Use `kx.Box.Style(s, children...)` / `kx.Span.Style(s, children...)` for style-only
+- Use `term.Box.Style(s, children...)` / `term.Span.Style(s, children...)` for style-only
   wrappers, and `kx.Textf("%d items", n)` instead of `kx.Text(fmt.Sprintf(...))`.
 - `style.WhiteSpace(style.WhiteSpacePre)` is required for any string with meaningful leading
   spaces or alignment padding, otherwise the layout collapses it.
-- `style.Cells(n)` is the cell unit for widths and min/max constraints.
+- `style.Cells(n)` and `style.Pct(n)` are the cell and percentage units for widths and min/max constraints.
 - `Flex(0, 0)` pins a gutter or glyph so it is never shrunk; `MinWidth(style.Cells(0))` on the
   flexible sibling is what allows it to shrink below content width.
 
@@ -230,10 +230,10 @@ built-in themes rather than inlining a hex value.
 
 Kite controls expose typed callbacks — never type-assert `event.Event` on intrinsic props:
 
-- **`kx.Input` / `kx.TextArea`**: use `OnValueChange func(string)` for user text edits
+- **`term.Input` / `term.TextArea`**: use `OnValueChange func(string)` for user text edits
   (fires only on user edits, never on programmatic `Value` updates) and `OnKeyDown func(*event.KeyEvent)`.
-- **`kx.Checkbox`**: use `OnCheckedChange func(bool)`.
-- **`kx.Button`**: use `OnPress func()` for zero-arg activation (mouse click + Enter/Space) or
+- **`term.Checkbox`**: use `OnCheckedChange func(bool)`.
+- **`term.Button`**: use `OnPress func()` for zero-arg activation (mouse click + Enter/Space) or
   `OnClick func(*event.MouseEvent)`.
-- **`kx.Box` / `kx.Span`**: `OnClick func(*event.MouseEvent)`, `OnKeyDown func(*event.KeyEvent)`,
+- **`term.Box` / `term.Span`**: `OnClick func(*event.MouseEvent)`, `OnKeyDown func(*event.KeyEvent)`,
   `OnFocus`/`OnBlur func(*event.FocusEvent)`.

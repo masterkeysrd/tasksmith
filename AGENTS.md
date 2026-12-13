@@ -81,8 +81,8 @@ Go programs consume.
 - Reuse before authoring: `internal/ui/format` for numbers/durations/tokens and
   `internal/core/strutils` for truncation instead of hand-rolled helpers.
 - Terminal UI work follows `.agents/rules/tasksmith-ui-conventions.rule.md` and the `tasksmith-tui`
-  skill: `trail.FC`-style components, theme colors only via `theme.UseTheme()`, no `kitex.Render`
-  outside tests, and a render test for every new or changed component.
+  skill: `kx.FC`-style components with `term` elements, theme colors only via `theme.UseTheme()`,
+  no `term.Render` outside tests, and a render test for every new or changed component.
 - Security boundaries are invariants, not suggestions: filesystem access stays confined to the
   workspace root, and shell commands pass `shellguard` AST inspection before execution. Do not
   loosen path guards, sandbox capabilities, or permission defaults to make a test pass.

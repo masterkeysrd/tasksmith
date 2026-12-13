@@ -1,6 +1,6 @@
 # Testing rendered components
 
-UI tests are **headless**: `testenv` runs the engine against a mock backend in memory, so there is
+UI tests are **headless**: `termtest` (`kite/term/termtest`) runs the engine against a mock backend in memory, so there is
 no real terminal, no alternate screen, and no flake from terminal size. Assert on the **rendered
 text**, which is what a user sees, rather than on internal node structure.
 
@@ -12,7 +12,7 @@ components have different needs:
 ```go
 import "github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 
-// Headless (default): kitextest.Harness on testenv. Fast, deterministic, enough for
+// Headless (default): termtest.Harness on termtest.Environment. Fast, deterministic, enough for
 // anything that only reads props and kitex state.
 out := testutils.Render(t, MyComponent(props), 100, 24)
 
@@ -32,7 +32,7 @@ written against: interior lines keep their right padding so column-aligned outpu
 That behavior is pinned by `TestRenderKeepsInteriorPadding`; use `testutils.TrimmedLinesText` or
 `testutils.TrimmedLines` when trailing padding gets in the way.
 
-`kx.Render` is legitimate **only** inside this package. Production code mounts through
+`term.Render` is legitimate **only** inside this package. Production code mounts through
 `trail.Run`. `NewEnv`, `NewApp`, and `StartApp` automatically wrap the rendered tree in a
 `wind.Provider` (closed on `t.Cleanup`), so views using `wind.Use`, `wind.UseMutation`, and
 `wind.UseStream` work out of the box in standalone tests.
@@ -119,12 +119,12 @@ env.Press(key.Key{Code: key.KeyEnter})
 - Set `Text` for printable characters (`key.Key{Code: '3', Text: "3"}`), since a handler matching on
   the typed rune needs it. Named keys use `key.KeyUp`, `key.KeyEnter`, `key.KeyEscape`.
 - `env.KeyPress("esc")`, `env.Type("hello")`, and `env.Press` all return the resulting text.
-- `Env` embeds `*kitextest.Harness`: use `GetByText` for mounted text, `FindByText` for asynchronous
+- `Env` embeds `*termtest.Harness`: use `GetByText` for mounted text, `FindByText` for asynchronous
   updates, `ClickByText` / `ClickByID` for targeting controls, and `Play` for key sequences.
   Assert with `env.Expect(node)` or `env.ExpectScreen().ToContainText("ready")`.
-- The underlying `*testenv.Environment` remains available, so `env.Click(x, y)`, `env.Wheel(...)`, `env.Resize(w, h)`,
+- The underlying `*termtest.Environment` remains available, so `env.Click(x, y)`, `env.Wheel(...)`, `env.Resize(w, h)`,
   `env.Flush()`, `env.DumpText()`, and `env.DumpANSI()` are all available directly.
-- `env.QuerySelector(sel)`, `env.GetNodeByID(id)`, and `testenv.ByID[*element.BoxElement](t, env.Environment, id)`
+- `env.QuerySelector(sel)`, `env.GetNodeByID(id)`, and `termtest.ByID[*element.BoxElement](t, env.Environment, id)`
   look up mounted DOM nodes (piercing UA shadow subtrees for controls you don't own).
   `env.HasFocus(el)` / `env.CurrentFocus()` verify focus behavior.
 - For a live runtime, `app.Press(key)` delivers the key and returns the new frame's text.
@@ -206,6 +206,6 @@ on a live `trail.Instance`) rather than mutating the document after mount.
 5. Dismissal (`esc`) and the resulting store effect.
 
 Add the test alongside the change, not afterwards. TaskSmith asserts on rendered text and does not
-use golden snapshots today; `testenv` offers `env.MatchGolden(t, "name.golden")` if a change ever
+use golden snapshots today; `termtest` offers `env.MatchGolden(t, "name.golden")` if a change ever
 needs pixel-level regression, but prefer text assertions, and never hand-edit a golden to make a
 failure pass. Full gate: `go-verification-gate`.

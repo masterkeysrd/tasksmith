@@ -24,14 +24,16 @@ spec:
 
 For examples, load the `tasksmith-tui` skill.
 
-1. **Import `kite/extras/kitex` as `kx` and use `kx.FC`/`kx.FCC` directly without wrapper functions.**
+1. **Import `kite/kitex` as `kx` and use `kx.FC`/`kx.FCC` directly without wrapper functions.**
    Declare components directly as PascalCase `var Name = kx.FC("Name", func(props NameProps) kx.Node { ... })`
    (or `kx.FCC` for containers) and call them via `Name.Props(NameProps{...})` (`Name()` for `kx.NoProps`).
-   Keep `style` unaliased (do not alias `style` to `st`). Components, `<Name>Props` (and all fields), and
-   `<Name>Styles` (and all fields) must be **PascalCase**. State, effects, elements and viewport hooks
-   belong to `kx`; use `trail` for `Run`, `UseApp`, `UseInput`, `UseFocus`, `Static`, `Spacer` and
-   `Newline`. Never import `kite/internal/**`.
-2. **Never call `kx.Render` outside `_test.go`.** Mount the app once with `trail.Run`.
+   Keep `style` (`kite/term/style`) unaliased (do not alias `style` to `st`). Components, `<Name>Props` (and all
+   fields), and `<Name>Styles` (and all fields) must be **PascalCase**. State, effects, `Text`/`Textf`, and
+   control flow belong to `kx`; terminal elements (`Box`, `Span`, `Input`, `Button`, `Table`, …) and terminal
+   hooks (`UseViewportSize`, `UseTitle`, `UseTerminal`, …) belong to `term` (`kite/term`); use `trail`
+   (`kite/trail`) for `Run`, `UseApp`, `UseInput`, `UseFocus`, `Static`, `Spacer` and `Newline`. Never import
+   `kite/internal/**`.
+2. **Never call `term.Render` outside `_test.go`.** Mount the app once with `trail.Run`.
    In a component, capture `state.SlotCtx.Store()` and enqueue from a handler instead of starting a runtime.
 3. **Colors come from `theme.UseTheme()`**; verify scheme fields rather than inventing roles or inlining hex.
    Style `:hover`, `:focus` and `:disabled` via `style.Style` methods `Hover`, `Focus` and `Disabled`;
@@ -66,8 +68,8 @@ For examples, load the `tasksmith-tui` skill.
 11. **Write declarative node trees — avoid imperative `append(nodes, ...)` pyramids.** Use `kitex.If`,
     `kitex.Map`, `kitex.Fragment`, and small focused `kitex.FC` subcomponents instead of nested
     `if`/`else if` `var nodes []kitex.Node; nodes = append(...)` builders. Reserve slice assembly for
-    genuinely dynamic computed sequences. Use `kitex.Box.Style(s, ...)`, `kitex.Span.Style(s, ...)`,
-    `kitex.Textf(...)`, and typed callbacks (`OnValueChange`, `OnPress`, `OnKeyDown func(*event.KeyEvent)`).
+    genuinely dynamic computed sequences. Use `term.Box.Style(s, ...)`, `term.Span.Style(s, ...)`,
+    `kx.Textf(...)`, and typed callbacks (`OnValueChange`, `OnPress`, `OnKeyDown func(*event.KeyEvent)`).
 12. **Keep render bodies thin and shallow.** One visual responsibility per component: when a render
     body exceeds ~100–120 lines, nests `kitex.If`/`kitex.Map` more than ~3–4 levels deep, or handles
     distinct modes/steps (list, confirm, inline input, detail), extract each mode or section into a
