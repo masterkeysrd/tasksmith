@@ -12,7 +12,7 @@ TaskSmith includes built-in drivers and presets for the following providers:
 
 | Provider | Type Identifier(s) | Supported Roles | Best Used For | Guide |
 | :--- | :--- | :--- | :--- | :--- |
-| **OpenAI** | `openai` | `completion`, `decision`, `embedding` | Frontier reasoning (`gpt-6.2-sol`, `gpt-6.2-astra`), Responses API tools, embeddings | [OpenAI Guide](./providers/openai.md) |
+| **OpenAI** | `openai` | `completion`, `decision`, `embedding` | Frontier reasoning (`gpt-6.2-sol`, `gpt-6.3-astra`), Responses API tools, embeddings | [OpenAI Guide](./providers/openai.md) |
 | **Codex** | `codex` | `completion`, `decision` (fallback) | Direct inference using an eligible ChatGPT plan, with a live catalog in **Manage models** | [Codex Guide](./providers/codex.md) |
 | **Anthropic** | `anthropic` | `completion`, `decision` (fallback) | Extended thinking, deep reasoning (`claude-sonnet-5-5`, `claude-opus-5-5`), prompt caching | [Anthropic Guide](./providers/anthropic.md) |
 | **Claude Code** | `claudecode` | `completion` | Claude subscription inference through the installed `claude` CLI | [Claude Code Guide](./providers/claudecode.md) |
