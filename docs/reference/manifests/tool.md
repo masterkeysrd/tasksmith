@@ -86,13 +86,16 @@ A tool whose `spec.command` contains an explicit `{{ … }}` action is rendered 
 | `{{.Agent.Name}}` | Name of the agent invoking the tool. |
 | `{{.Agent.Description}}` | Description of the invoking agent. |
 | `{{.Agent.Dir}}` | Directory containing the invoking agent manifest. |
+| `{{.Environment.<field>}}` | Host metadata, working directory, Git state, and subprocess `PATH` capability probes (`OS`, `Arch`, `Date`, `CWD`, `GitRepo`, `GitBranch`, `GitAvailable`, `RgAvailable`, `GhAvailable`, `User`, `Host`, `Shell`, `Home`, `Terminal`). Distinct from `{{.Env}}`, which holds the tool's `spec.env` map. |
+| `{{.Limits.<field>}}` | Active output spill thresholds (`OutputMaxBytes`, `OutputMaxLines`, `OutputHeadLines`, `OutputTailLines`), built-in filesystem caps (`ViewDefaultLines`, `ViewMaxLines`, `ViewMaxBytes`, `GrepDefaultLimit`, `GrepMaxLimit`, `GlobDefaultLimit`, `GlobMaxLimit`, `ListDefaultLimit`, `ListMaxLimit`), and active model token caps (`ContextTokens`, `OutputTokens`). |
 
 Behavioral rules:
 
 - **Templates are opt-in.** Only an explicit `{{ … }}` action marks a command as templated. Shell-style references (`$var`, `${var}`, `$1`) in a command with no `{{ … }}` action are passed through untouched, so a conventional CLI script keeps its own positional parameters and environment.
 - **A missing argument is an error, not a literal.** WARP renders an absent template value as a `<no value>` placeholder; TaskSmith rejects that call as an argument validation error the model can correct and retry, rather than handing the executable a bogus literal.
 - **An empty executable is rejected.** If rendering blanks out the first command element, the call fails instead of attempting to execute an empty program.
-- **Instruction templates render once per session**, so they may reference the workspace, project, and agent, but not per-call arguments. An instruction body that interpolates arguments is left raw, and a template failure degrades to the raw text rather than dropping the tool.
+- **Instruction templates render once per session**, so they may reference the workspace, project, agent, `.Environment`, and `.Limits`, but not per-call arguments. An instruction body that interpolates arguments is left raw, and a template failure degrades to the raw text rather than dropping the tool.
+- **Safe capability probing.** Binary probes (`GitAvailable`, `RgAvailable`, `GhAvailable`) inspect the effective subprocess `PATH` without spawning processes; Git repository probing (`GitRepo`, `GitBranch`) is skipped in restricted workspaces.
 
 ## Argument Delivery
 

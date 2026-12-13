@@ -1,9 +1,11 @@
 package workspace
 
 import (
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/memdb"
@@ -122,11 +124,20 @@ type Catalog struct {
 	// than a manager reference so the catalog keeps no dependency on the MCP
 	// implementation, and it is safe to evaluate during a rebuild.
 	mcpResources atomic.Pointer[func() bool]
+
+	// runtimeEnv caches the workspace's probed host and CLI capabilities so
+	// catalog-level prompt rendering and token estimates see consistent {{.Env.*}}
+	// values without re-probing on each render.
+	runtimeEnv atomic.Pointer[RuntimeEnv]
 }
 
 // NewCatalog constructs a Catalog proxying reg for the given cwd and rootDir,
 // pre-materializing all effective resources in lock-free memdb stores.
 func NewCatalog(reg *warp.Registry, cwd, rootDir string) *Catalog {
+	return newCatalogWithEnv(reg, cwd, rootDir, nil)
+}
+
+func newCatalogWithEnv(reg *warp.Registry, cwd, rootDir string, env *RuntimeEnv) *Catalog {
 	c := &Catalog{
 		registry:   reg,
 		cwd:        cwd,
@@ -141,10 +152,39 @@ func NewCatalog(reg *warp.Registry, cwd, rootDir string) *Catalog {
 		deniedKeys: make(map[string][]string),
 		denied:     memdb.New(func(t ToolSnapshot) string { return t.Name }),
 	}
+
+	if env != nil {
+		cp := *env
+		c.runtimeEnv.Store(&cp)
+	}
+
 	c.state.Store(&catalogState{toolTokens: make(map[string]int)})
 	c.populate()
 
 	return c
+}
+
+// SetRuntimeEnv replaces the cached runtime environment snapshot used when
+// rendering templates through this catalog.
+func (c *Catalog) SetRuntimeEnv(env RuntimeEnv) {
+	cp := env
+	c.runtimeEnv.Store(&cp)
+}
+
+// RuntimeEnv returns the catalog's runtime environment snapshot with the current
+// calendar date refreshed. When constructed standalone via [NewCatalog] without a
+// workspace probe, it returns baseline platform and CWD metadata.
+func (c *Catalog) RuntimeEnv() RuntimeEnv {
+	if env := c.runtimeEnv.Load(); env != nil {
+		return env.withCurrentDate()
+	}
+
+	return RuntimeEnv{
+		Date: time.Now().Format("2006-01-02"),
+		OS:   runtime.GOOS,
+		Arch: runtime.GOARCH,
+		CWD:  c.cwd,
+	}
 }
 
 // Registry returns the underlying warp.Registry instance.

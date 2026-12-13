@@ -57,7 +57,11 @@ func (c *Catalog) populate() {
 
 	// 0. Workspace prompt tokens pre-computed once
 	if wsSpec := c.registry.WorkspaceSpec(); wsSpec != nil {
-		wsPrompt, _ := wsSpec.Render(&warp.WorkspaceRenderOptions{})
+		wsPrompt, _ := wsSpec.Render(&warp.WorkspaceRenderOptions{
+			Globals: map[string]any{
+				"Environment": c.RuntimeEnv(),
+			},
+		})
 		st.workspaceTokens = tokenizer.Estimate(wsPrompt)
 	}
 

@@ -599,6 +599,7 @@ func (c *Catalog) AgentRenderGlobals(resolved *warp.ResolvedAgent) map[string]an
 	}
 
 	return map[string]any{
+		"Environment":      c.RuntimeEnv(),
 		"HasTool":          hasTool,
 		"DeferredTools":    c.BuildDeferredToolsCatalog(resolved),
 		"ConditionalRules": c.ConditionalTemplateRules(resolved),

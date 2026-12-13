@@ -591,6 +591,19 @@ func TestBuiltinSandboxPermissionReferences(t *testing.T) {
 		}
 	}
 
+	templatingRef, err := os.ReadFile(
+		filepath.Join(builtinDir, "skills", "tasksmith-customizations", "references", "templating.md"),
+	)
+	if err != nil {
+		t.Fatalf("synced tasksmith-customizations templating reference missing: %v", err)
+	}
+
+	for _, want := range []string{".Environment", "GitAvailable", "RgAvailable", "GhAvailable", ".Limits"} {
+		if !strings.Contains(string(templatingRef), want) {
+			t.Fatalf("templating reference lacks %q documentation", want)
+		}
+	}
+
 	mainPrompt, err := resolved.Agent.Render(&warp.AgentRenderOptions{
 		Workspace: cat.WorkspaceSpec(),
 		Project:   cat.Project(),
@@ -601,10 +614,14 @@ func TestBuiltinSandboxPermissionReferences(t *testing.T) {
 		t.Fatalf("render main agent: %v", err)
 	}
 
-	for _, unwanted := range []string{"<keywords>", "<globs>", "No specific skills required."} {
+	for _, unwanted := range []string{"<keywords>", "<globs>", "<no value>", "No specific skills required."} {
 		if strings.Contains(mainPrompt, unwanted) {
-			t.Fatalf("main agent prompt still renders redundant %q", unwanted)
+			t.Fatalf("main agent prompt still renders redundant or unresolved %q", unwanted)
 		}
+	}
+
+	if !strings.Contains(mainPrompt, "<execution_environment>") || !strings.Contains(mainPrompt, "Operating System:") {
+		t.Fatalf("main agent prompt missing rendered <execution_environment> block")
 	}
 
 	sk, ok := cat.GetSkill("tasksmith-customizations")

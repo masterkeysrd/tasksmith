@@ -78,6 +78,8 @@ A command is rendered per call only when the manifest authors an explicit `{{ â€
 | `{{.Agent.Name}}` | Name of the agent invoking the tool. |
 | `{{.Agent.Description}}` | Description of the invoking agent. |
 | `{{.Agent.Dir}}` | Directory containing the invoking agent manifest. |
+| `{{.Environment.<field>}}` | Non-secret host metadata, working directory, Git state, and CLI probes (`GitAvailable`, `RgAvailable`, `GhAvailable`, `GitRepo`, `GitBranch`, `OS`, `Arch`, `CWD`, `Date`, etc.). Distinct from `{{.Env}}`, which holds the tool's own `spec.env`. |
+| `{{.Limits.<field>}}` | Active tool output-spilling thresholds (`OutputMaxLines`, `OutputMaxBytes`, `OutputHeadLines`, `OutputTailLines`), built-in FS caps, and session model token limits (`ContextTokens`, `OutputTokens`). |
 
 Rules that matter when authoring:
 
@@ -85,7 +87,7 @@ Rules that matter when authoring:
 - **Prefer absolute paths from templates** (`{{.Project.Dir}}/scripts/â€¦`) over relative paths, so the tool works regardless of the process working directory.
 - **A missing argument fails the call.** An absent template value would render as a `<no value>` placeholder; that is surfaced as an argument validation error the model can correct and retry, rather than executing with a bogus literal. Declare arguments `required` and give sensible `default`s in the schema.
 - **An empty executable is rejected.** If rendering blanks the first command element, the call fails.
-- **Instruction templates render once per session**, so they may reference the workspace, project, and agent but not per-call arguments. A body that interpolates arguments is left raw, and a template failure degrades to the raw text rather than dropping the tool.
+- **Instruction templates render once per session**, so they may reference the workspace, project, agent, `.Environment`, and `.Limits`, but not per-call arguments. A body that interpolates arguments is left raw, and a template failure degrades to the raw text rather than dropping the tool. See [templating](templating.md) for the full `.Environment` and `.Limits` field tables.
 
 ## Argument Delivery
 

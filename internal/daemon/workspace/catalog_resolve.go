@@ -316,6 +316,9 @@ func (c *Catalog) ConditionalTemplateRules(resolved *warp.ResolvedAgent) []templ
 			Workspace: c.WorkspaceSpec(),
 			Project:   c.Project(),
 			Agent:     resolved.Agent,
+			Globals: map[string]any{
+				"Environment": c.RuntimeEnv(),
+			},
 		})
 		if err != nil {
 			rendered = rl.Spec.Instructions

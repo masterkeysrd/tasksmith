@@ -163,6 +163,7 @@ type Workspace struct {
 	registry      *warp.Registry
 	env           map[string]string
 	subprocessEnv map[string]string
+	runtimeEnv    RuntimeEnv
 	catalog       *Catalog
 	mcp           MCPService
 }
@@ -231,6 +232,7 @@ func (w *Workspace) PrepareReload(ctx context.Context) (*Workspace, func(), erro
 		w.rootDir = next.rootDir
 		w.env = next.env
 		w.subprocessEnv = next.subprocessEnv
+		w.runtimeEnv = next.runtimeEnv
 		w.catalog = next.catalog
 		w.mcp = next.mcp
 	}
@@ -305,11 +307,18 @@ func (w *Workspace) Reload(ctx context.Context) error {
 		return err
 	}
 
+	runtimeEnv := ProbeRuntimeEnv(ctx, ProbeEnvOptions{
+		WorkDir:       w.cwd,
+		SubprocessEnv: subEnv,
+		Restricted:    w.opts.restricted,
+	})
+
 	w.registry = reg
 	w.rootDir = rootDir
 	w.env = loadedEnv
 	w.subprocessEnv = subEnv
-	w.catalog = NewCatalog(reg, w.cwd, rootDir)
+	w.runtimeEnv = runtimeEnv
+	w.catalog = newCatalogWithEnv(reg, w.cwd, rootDir, &runtimeEnv)
 	// The catalog is freshly built, so it carries no resource probe; re-install it
 	// against the runtime this workspace already has attached. The caller holds the
 	// workspace write lock, so w.mcp is read directly rather than through MCP().
@@ -643,4 +652,25 @@ func (w *Workspace) Catalog() *Catalog {
 	defer w.mu.RUnlock()
 
 	return w.catalog
+}
+
+// RuntimeEnv returns the cached host and capability snapshot for this workspace
+// with the current calendar date refreshed.
+func (w *Workspace) RuntimeEnv() RuntimeEnv {
+	w.mu.RLock()
+	env := w.runtimeEnv
+	w.mu.RUnlock()
+
+	return env.withCurrentDate()
+}
+
+// RuntimeEnvForDir returns the workspace's runtime environment specialized for
+// workDir (for example, a linked worktree session directory).
+func (w *Workspace) RuntimeEnvForDir(ctx context.Context, workDir string) RuntimeEnv {
+	w.mu.RLock()
+	env := w.runtimeEnv
+	restricted := w.opts.restricted
+	w.mu.RUnlock()
+
+	return env.ForDir(ctx, workDir, restricted)
 }
