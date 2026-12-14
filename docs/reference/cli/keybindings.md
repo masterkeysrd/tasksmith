@@ -29,7 +29,8 @@ Keys act on the view that has focus. For command arguments and view fields, see 
 | `Tab` | Autocomplete | Inserts or completes the currently highlighted autocomplete suggestion. |
 | `↑` / `↓` | Autocomplete | Navigates candidate suggestions up and down when the autocomplete menu is visible. |
 | `Ctrl+P` / `Ctrl+N` | Autocomplete | Navigates candidate suggestions up and down, mirroring `↑` / `↓`. |
-| `↑` / `↓` / `Ctrl+P` / `Ctrl+N` | Composer | Cycles backward and forward through prompt history. Autocomplete is suppressed while browsing, so recalling a `/command` or `@` mention keeps navigating instead of opening the menu. |
+| `↑` / `Ctrl+P` *(empty composer, queued items present)* | Composer | Atomically pops the trailing queued `!command`, or merges all trailing contiguous queued messages in FIFO order, back into the composer for editing (preserving `!` bash mode and attachments). |
+| `↑` / `↓` / `Ctrl+P` / `Ctrl+N` | Composer | Cycles backward and forward through prompt history when no queued recall applies. Autocomplete is suppressed while browsing, so recalling a `/command` or `@` mention keeps navigating instead of opening the menu. |
 | `Esc` | Composer (history browsing) | Abandons browsing and restores the draft you were typing before you pressed `↑`. |
 | Any edit key | Composer (history browsing) | Exits browsing mode and keeps the edited entry as your draft; autocomplete resumes. |
 

@@ -97,6 +97,7 @@ func (s *State) Clone() *State {
 			if it.Message != nil {
 				it.Message = message.CloneMessage(it.Message)
 			}
+			it.Attachments = cloneAttachments(it.Attachments)
 			q[i] = it
 		}
 	}

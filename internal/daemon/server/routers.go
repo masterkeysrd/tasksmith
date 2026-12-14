@@ -995,6 +995,7 @@ func (s *sessionRouter) initRoutes() {
 		PostRoute("/v1/sessions/{id}/send", s.postSend),
 		PostRoute("/v1/sessions/{id}/media", s.postMedia),
 		PostRoute("/v1/sessions/{id}/cancel", s.postCancel),
+		PostRoute("/v1/sessions/{id}/queue/pop", s.postPopQueue),
 		GetRoute("/v1/sessions/{id}/changes", s.getChanges),
 		GetRoute("/v1/sessions/{id}/diff", s.getDiff),
 		PostRoute("/v1/sessions/{id}/revert", s.postRevert),
@@ -1186,6 +1187,18 @@ func (s *sessionRouter) postCancel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusOK)
+}
+
+func (s *sessionRouter) postPopQueue(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+
+	items, err := s.b.PopQueue(r.Context(), RequestWorkspace(r), id)
+	if err != nil {
+		WriteError(w, err)
+		return
+	}
+
+	WriteJSON(w, http.StatusOK, api.PopQueueResponse{Items: items})
 }
 
 func (s *sessionRouter) getChanges(w http.ResponseWriter, r *http.Request) {

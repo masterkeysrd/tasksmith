@@ -13,15 +13,20 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/masterkeysrd/loom/llm"
 	"github.com/masterkeysrd/loom/message"
+	"github.com/masterkeysrd/loom/profile"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/broker"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/harness"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/metrics"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/session"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/timeline"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
+	"github.com/masterkeysrd/warp"
 )
 
 type fakeTurnMetrics struct {
@@ -601,5 +606,352 @@ func TestWaitingStatusProtectsResponseHandoff(t *testing.T) {
 				t.Fatalf("command started over pending interaction: %s", state.Status)
 			}
 		})
+	}
+}
+
+func TestPopQueueMessagesCommandsAndInternalItems(t *testing.T) {
+	ctx := t.Context()
+	cfg := sessionConfig(t)
+	pub := &testPublisher{}
+	cfg.Publisher = pub
+
+	var (
+		mu      sync.Mutex
+		drained []string
+	)
+
+	s, release := startGatedTurn(t, cfg, func(sess *session.Session) error {
+		mu.Lock()
+		defer mu.Unlock()
+
+		if sess.HasLeadingCommand() {
+			if _, cmd, ok := sess.PopCommand(); ok {
+				drained = append(drained, "!"+cmd)
+			}
+		} else {
+			for _, m := range sess.PopMessages() {
+				drained = append(drained, m.GetContent().Text())
+			}
+		}
+
+		return nil
+	})
+
+	msg1ID := uuid.NewString()
+	msg2ID := uuid.NewString()
+	cmdID := uuid.NewString()
+
+	if err := s.Send(ctx, api.SendRequest{ID: msg1ID, Content: "first queued prompt"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Interspersed internal task notification must be preserved untouched.
+	taskMsg := message.NewUserTextMeta(
+		"background task finished",
+		map[string]any{harness.MetaSystemKind: harness.SystemKindTask},
+	)
+	taskMsg.SetID(uuid.NewString())
+	s.Enqueue(taskMsg)
+
+	if err := s.Send(ctx, api.SendRequest{ID: msg2ID, Content: "second queued prompt"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := s.Send(ctx, api.SendRequest{ID: cmdID, Command: "git status"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Trailing internal subagent notification must be skipped when finding last user item.
+	subMsg := message.NewUserTextMeta(
+		"subagent finished",
+		map[string]any{harness.MetaSystemKind: harness.SystemKindSubagent},
+	)
+	subMsg.SetID(uuid.NewString())
+	s.Enqueue(subMsg)
+
+	pub.reset()
+
+	// 1. First PopQueue pops only the trailing !command.
+	poppedCmd := s.PopQueue()
+	if len(poppedCmd) != 1 ||
+		poppedCmd[0].ID != cmdID ||
+		poppedCmd[0].Kind != api.QueueKindCommand ||
+		poppedCmd[0].Command != "git status" {
+		t.Fatalf("first PopQueue = %+v, want single command %s", poppedCmd, cmdID)
+	}
+
+	vis := s.VisibleQueue()
+	if len(vis) != 2 || vis[0].ID != msg1ID || vis[1].ID != msg2ID {
+		t.Fatalf("VisibleQueue after popping command = %+v", vis)
+	}
+
+	// 2. Second PopQueue pops both contiguous messages in FIFO order, skipping internal task/subagent items.
+	poppedMsgs := s.PopQueue()
+	if len(poppedMsgs) != 2 ||
+		poppedMsgs[0].ID != msg1ID || poppedMsgs[0].Prompt != "first queued prompt" ||
+		poppedMsgs[1].ID != msg2ID || poppedMsgs[1].Prompt != "second queued prompt" {
+		t.Fatalf("second PopQueue = %+v, want [msg1, msg2] in FIFO order", poppedMsgs)
+	}
+
+	if vis := s.VisibleQueue(); len(vis) != 0 {
+		t.Fatalf("expected empty VisibleQueue after popping messages, got %+v", vis)
+	}
+
+	// 3. Third PopQueue finds only internal items and returns nil without publishing an event.
+	if empty := s.PopQueue(); len(empty) != 0 {
+		t.Fatalf("third PopQueue = %+v, want nil", empty)
+	}
+
+	var queueEvents []api.QueueUpdatedEvent
+
+	for _, ev := range pub.recorded() {
+		if qe, ok := ev.(api.QueueUpdatedEvent); ok {
+			queueEvents = append(queueEvents, qe)
+		}
+	}
+
+	if len(queueEvents) != 2 {
+		t.Fatalf("expected 2 QueueUpdatedEvents, got %d", len(queueEvents))
+	}
+
+	if len(queueEvents[1].Queue) != 0 {
+		t.Fatalf("expected final QueueUpdatedEvent.Queue to be empty, got %+v", queueEvents[1].Queue)
+	}
+
+	release()
+
+	if err := s.Wait(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// Internal task and subagent messages remained queued and were drained.
+	if !slices.Contains(drained, "background task finished") ||
+		!slices.Contains(drained, "subagent finished") {
+		t.Fatalf("expected internal items to remain and drain, got %v", drained)
+	}
+
+	if slices.Contains(drained, "first queued prompt") ||
+		slices.Contains(drained, "second queued prompt") ||
+		slices.Contains(drained, "!git status") {
+		t.Fatalf("popped user items should not have drained: %v", drained)
+	}
+
+	// PopQueue after drain is a clean no-op.
+	if after := s.PopQueue(); len(after) != 0 {
+		t.Fatalf("PopQueue after drain = %+v, want nil", after)
+	}
+}
+
+func TestPopQueueMixedCommandStopsContiguousMessages(t *testing.T) {
+	ctx := t.Context()
+	cfg := sessionConfig(t)
+
+	s, release := startGatedTurn(t, cfg, func(*session.Session) error { return nil })
+
+	if err := s.Send(ctx, api.SendRequest{Content: "before cmd"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := s.Send(ctx, api.SendRequest{Command: "ls -la"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := s.Send(ctx, api.SendRequest{Content: "after cmd 1"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := s.Send(ctx, api.SendRequest{Content: "after cmd 2"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Pops only trailing contiguous messages [after cmd 1, after cmd 2], stopping at !ls -la.
+	first := s.PopQueue()
+	if len(first) != 2 || first[0].Prompt != "after cmd 1" || first[1].Prompt != "after cmd 2" {
+		t.Fatalf("first PopQueue = %+v", first)
+	}
+
+	// Next pops only !ls -la.
+	second := s.PopQueue()
+	if len(second) != 1 || second[0].Kind != api.QueueKindCommand || second[0].Command != "ls -la" {
+		t.Fatalf("second PopQueue = %+v", second)
+	}
+
+	// Next pops "before cmd".
+	third := s.PopQueue()
+	if len(third) != 1 || third[0].Prompt != "before cmd" {
+		t.Fatalf("third PopQueue = %+v", third)
+	}
+
+	release()
+
+	if err := s.Wait(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPopQueueConcurrentDrainRaceSafe(t *testing.T) {
+	ctx := t.Context()
+	cfg := sessionConfig(t)
+	s, release := startGatedTurn(t, cfg, func(*session.Session) error { return nil })
+
+	if err := s.Send(ctx, api.SendRequest{Content: "race item"}); err != nil {
+		t.Fatal(err)
+	}
+
+	var wg sync.WaitGroup
+
+	results := make(chan []api.QueueItem, 8)
+
+	release()
+
+	for range 8 {
+		wg.Go(func() {
+			results <- s.PopQueue()
+		})
+	}
+
+	wg.Wait()
+	close(results)
+
+	if err := s.Wait(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	poppedCount := 0
+
+	for items := range results {
+		if len(items) > 0 {
+			poppedCount++
+		}
+	}
+
+	if poppedCount > 1 {
+		t.Fatalf("at most one caller may pop the item, got %d", poppedCount)
+	}
+}
+
+type gatedQueueProvider struct {
+	llm.Provider
+	started chan struct{}
+	gate    chan struct{}
+	once    sync.Once
+}
+
+func (p *gatedQueueProvider) Name() string                    { return "local" }
+func (p *gatedQueueProvider) ListProfiles() []profile.Profile { return nil }
+func (p *gatedQueueProvider) GetProfile(string) (profile.Profile, bool) {
+	return profile.Profile{}, false
+}
+func (p *gatedQueueProvider) Stream(ctx context.Context, _ *llm.Request) (llm.StreamResponse, error) {
+	p.once.Do(func() { close(p.started) })
+
+	select {
+	case <-p.gate:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+
+	return func(yield func(message.AssistantChunk, error) bool) {
+		yield(message.AssistantChunk{
+			Content: message.Content{&message.TextBlock{Text: "done"}},
+			Done:    true,
+		}, nil)
+	}, nil
+}
+
+type gatedQueueGateway struct {
+	session.Gateway
+	provider *gatedQueueProvider
+}
+
+func (g gatedQueueGateway) LLM(_ context.Context, m models.Model, c llm.ModelConfig) (*llm.Model, error) {
+	return llm.NewModel(g.provider, string(m.ID), &c)
+}
+
+func TestQueueItemAttachmentsAndSlashCommand(t *testing.T) {
+	ctx := t.Context()
+	baseWS := newStateWorkspace()
+
+	reg := warp.NewRegistry(nil)
+	deployCmd := &warp.Command{
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindCommand,
+		Namespace:  warp.NamespaceWorkspace,
+		Metadata:   warp.Metadata{Name: "deploy"},
+		Spec: warp.CommandSpec{
+			Context:      warp.CommandContextInline,
+			Instructions: "Expanded deploy: {{.RawArguments}}",
+		},
+	}
+
+	reg.Set(deployCmd.QualifiedName(), deployCmd)
+
+	ws := catalogWorkspace{
+		View:    baseWS,
+		catalog: workspace.NewCatalog(reg, baseWS.RootDir(), baseWS.CWD()),
+	}
+
+	prov := &gatedQueueProvider{
+		started: make(chan struct{}),
+		gate:    make(chan struct{}),
+	}
+
+	cfg := sessionConfig(t)
+	cfg.DB = childSessionDB(t)
+	cfg.Timeline = nil
+	cfg.Journal = nil
+	cfg.MediaStore = nil
+	cfg.Harness = nil
+	cfg.WorkDir = t.TempDir()
+	cfg.Workspace = ws
+	cfg.Catalog = testCatalog(t, ws, warp.ProviderModel{ID: "chat-model"})
+	cfg.Gateway = func() session.Gateway { return gatedQueueGateway{provider: prov} }
+	cfg.Session.Model = "local/chat-model"
+
+	s := openSession(t, cfg)
+
+	if err := s.Send(ctx, api.SendRequest{Content: "initial turn"}); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case <-prov.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for gated provider")
+	}
+
+	itemID := uuid.NewString()
+	if err := s.Send(ctx, api.SendRequest{
+		ID:      itemID,
+		Content: "/deploy v1",
+		Attachments: []api.Attachment{
+			{Kind: api.AttachmentRule, Ref: "@rule:alpha", Target: "alpha"},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	vis := s.VisibleQueue()
+	if len(vis) != 1 ||
+		vis[0].Prompt != "/deploy v1" ||
+		len(vis[0].Attachments) != 1 ||
+		vis[0].Attachments[0].Target != "alpha" ||
+		len(vis[0].Message.Content) == 0 ||
+		!strings.Contains(vis[0].Message.Content[0].Text, "Expanded deploy: v1") {
+		t.Fatalf("unexpected queued slash command item: %+v", vis)
+	}
+
+	popped := s.PopQueue()
+	if len(popped) != 1 ||
+		popped[0].Prompt != "/deploy v1" ||
+		len(popped[0].Attachments) != 1 ||
+		popped[0].Attachments[0].Target != "alpha" {
+		t.Fatalf("unexpected popped slash command item: %+v", popped)
+	}
+
+	close(prov.gate)
+
+	if err := s.Wait(ctx); err != nil {
+		t.Fatal(err)
 	}
 }

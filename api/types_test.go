@@ -1108,6 +1108,49 @@ func TestContextAndCompactionTypes(t *testing.T) {
 		t.Errorf("qiDecoded.Compact = %+v, want focus %q", qiDecoded.Compact, "preserve test instructions")
 	}
 
+	msgQueueItem := QueueItem{
+		ID:     "qi-2",
+		Kind:   QueueKindMessage,
+		Prompt: "/review @main.go",
+		Attachments: []Attachment{
+			{Kind: AttachmentFile, Ref: "@main.go", Target: "main.go"},
+		},
+		CreatedAt: time.Now().UTC().Truncate(time.Second),
+	}
+
+	mqiData, err := json.Marshal(msgQueueItem)
+	if err != nil {
+		t.Fatalf("Marshal message QueueItem: %v", err)
+	}
+
+	var mqiDecoded QueueItem
+	if err := json.Unmarshal(mqiData, &mqiDecoded); err != nil {
+		t.Fatalf("Unmarshal message QueueItem: %v", err)
+	}
+
+	if mqiDecoded.Prompt != "/review @main.go" || len(mqiDecoded.Attachments) != 1 ||
+		mqiDecoded.Attachments[0].Target != "main.go" {
+		t.Errorf("mqiDecoded = %+v", mqiDecoded)
+	}
+
+	popResp := PopQueueResponse{
+		Items: []QueueItem{mqiDecoded},
+	}
+
+	popData, err := json.Marshal(popResp)
+	if err != nil {
+		t.Fatalf("Marshal PopQueueResponse: %v", err)
+	}
+
+	var popDecoded PopQueueResponse
+	if err := json.Unmarshal(popData, &popDecoded); err != nil {
+		t.Fatalf("Unmarshal PopQueueResponse: %v", err)
+	}
+
+	if len(popDecoded.Items) != 1 || popDecoded.Items[0].Prompt != "/review @main.go" {
+		t.Errorf("popDecoded = %+v", popDecoded)
+	}
+
 	// 3. Agent and Model context limit fields
 	agent := Agent{
 		Name: "coder",

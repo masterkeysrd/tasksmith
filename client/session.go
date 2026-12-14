@@ -239,6 +239,22 @@ func (c *Client) Cancel(ctx context.Context, sessionID string) error {
 	return c.doJSON(ctx, http.MethodPost, path, nil, nil, nil)
 }
 
+// PopQueue atomically pops the trailing queued user command or contiguous user
+// messages from a session's execution queue in FIFO order.
+func (c *Client) PopQueue(ctx context.Context, sessionID string) ([]api.QueueItem, error) {
+	path, err := c.sessionEndpoint(sessionID, "/queue/pop")
+	if err != nil {
+		return nil, err
+	}
+
+	var out api.PopQueueResponse
+	if err := c.doJSON(ctx, http.MethodPost, path, nil, nil, &out); err != nil {
+		return nil, err
+	}
+
+	return out.Items, nil
+}
+
 // Changes returns all recorded file mutation entries for a session.
 func (c *Client) Changes(ctx context.Context, sessionID string) ([]api.FileChange, error) {
 	path, err := c.sessionEndpoint(sessionID, "/changes")

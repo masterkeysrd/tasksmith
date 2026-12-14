@@ -535,3 +535,112 @@ func (s *Controller) readStagedMedia(sha string) (stagedMediaItem, bool) {
 
 	return item, ok
 }
+
+// RecallQueuedItems atomically pops the trailing queued command or contiguous
+// user messages from the daemon queue and populates RecalledDraft for editing.
+func (s *Controller) RecallQueuedItems() {
+	if status := s.App.Get().DaemonStatus; status == uistate.DaemonDisconnected ||
+		status == uistate.DaemonRestarting {
+		return
+	}
+
+	s.sessMu.Lock()
+	c := s.activeClient
+	lc := s.ensureLifecycleLocked()
+	sess := s.Session.Get().Session
+	s.sessMu.Unlock()
+
+	if c == nil || sess == nil || sess.ID == "" {
+		return
+	}
+
+	sessionID := sess.ID
+	lc.goRun(func(ctx context.Context) {
+		items, err := c.PopQueue(ctx, sessionID)
+		if err != nil {
+			if ctx.Err() == nil {
+				s.AppendError("Error", err.Error())
+			}
+
+			return
+		}
+
+		if ctx.Err() != nil || len(items) == 0 {
+			return
+		}
+
+		s.conversation.removeQueueItems(items)
+
+		text, atts := recalledDraftFromQueueItems(items)
+		if text == "" && len(atts) == 0 {
+			return
+		}
+
+		s.App.Update(func(appState *uistate.AppState) {
+			appState.SetRecalledDraft(text, atts)
+		})
+	})
+}
+
+func recalledDraftFromQueueItems(items []api.QueueItem) (string, []api.Attachment) {
+	if len(items) == 0 {
+		return "", nil
+	}
+
+	if len(items) == 1 && items[0].Kind == api.QueueKindCommand {
+		cmd := strings.TrimSpace(items[0].Command)
+		if cmd == "" {
+			return "", nil
+		}
+
+		return "!" + cmd, nil
+	}
+
+	var (
+		texts []string
+		atts  []api.Attachment
+	)
+
+	for _, item := range items {
+		text := item.Prompt
+		if text == "" {
+			text = queueItemText(item)
+		}
+
+		if text != "" {
+			texts = append(texts, text)
+		}
+
+		itemAtts := item.Attachments
+		if len(itemAtts) == 0 && item.Message != nil {
+			itemAtts = item.Message.Attachments
+		}
+
+		atts = append(atts, itemAtts...)
+	}
+
+	return strings.Join(texts, "\n"), slices.Clone(atts)
+}
+
+func queueItemText(item api.QueueItem) string {
+	switch item.Kind {
+	case api.QueueKindCommand:
+		return strings.TrimSpace(item.Command)
+	case api.QueueKindMessage:
+		if item.Message == nil {
+			return ""
+		}
+
+		var sb strings.Builder
+
+		for _, b := range item.Message.Content {
+			if b.Text != "" {
+				sb.WriteString(b.Text)
+			}
+		}
+
+		return sb.String()
+	default:
+		return ""
+	}
+}

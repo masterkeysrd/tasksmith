@@ -493,6 +493,22 @@ func (w *Workspace) UpdateSession(
 	return sess, nil
 }
 
+// PopQueue atomically pops the trailing user command or all trailing contiguous
+// user messages from a session's execution queue in FIFO order.
+func (w *Workspace) PopQueue(ctx context.Context, id string) ([]api.QueueItem, error) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return nil, session.ErrEmptySessionID
+	}
+
+	sess, err := w.GetSession(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+
+	return sess.PopQueue(), nil
+}
+
 // ForkSession branches an existing session into a new top-level session that
 // starts from the source's full conversation, and registers it in SQLite and
 // the in-memory cache.

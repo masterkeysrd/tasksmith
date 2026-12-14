@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/masterkeysrd/kite/kites"
@@ -50,6 +51,8 @@ type AppState struct {
 	DaemonNextRetry    time.Time
 	OnboardingSeq      uint64
 	Onboarding         *OnboardingRequest
+	RecalledDraftSeq   uint64
+	RecalledDraft      *RecalledDraft
 	TipsEnabled        bool
 }
 
@@ -118,14 +121,43 @@ func UseDaemonStatus() DaemonStatus {
 
 func (s *AppState) ResetApp() {
 	*s = AppState{
-		Hint:          DefaultHint,
-		Version:       s.Version,
-		Workspace:     s.Workspace,
-		Branch:        s.Branch,
-		DaemonStatus:  DaemonConnected,
-		OnboardingSeq: s.OnboardingSeq,
-		TipsEnabled:   s.TipsEnabled,
+		Hint:             DefaultHint,
+		Version:          s.Version,
+		Workspace:        s.Workspace,
+		Branch:           s.Branch,
+		DaemonStatus:     DaemonConnected,
+		OnboardingSeq:    s.OnboardingSeq,
+		RecalledDraftSeq: s.RecalledDraftSeq,
+		TipsEnabled:      s.TipsEnabled,
 	}
+}
+
+// RecalledDraft holds a queued message or command popped back into the
+// composer for editing. Seq makes consecutive recalls of identical content
+// distinct so Composer applies each recall once.
+type RecalledDraft struct {
+	Seq         uint64
+	Text        string
+	Attachments []api.Attachment
+}
+
+func (s *AppState) SetRecalledDraft(text string, attachments []api.Attachment) {
+	s.RecalledDraftSeq++
+	s.RecalledDraft = &RecalledDraft{
+		Seq:         s.RecalledDraftSeq,
+		Text:        text,
+		Attachments: slices.Clone(attachments),
+	}
+}
+
+func (s *AppState) ClearRecalledDraft(seq uint64) {
+	if s.RecalledDraft != nil && (seq == 0 || s.RecalledDraft.Seq == seq) {
+		s.RecalledDraft = nil
+	}
+}
+
+func (s AppState) SelectRecalledDraft() *RecalledDraft {
+	return s.RecalledDraft
 }
 
 type OnboardingRequest struct {

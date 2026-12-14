@@ -111,12 +111,19 @@ const (
 )
 
 type QueueItem struct {
-	ID        string          `json:"id"`
-	Kind      QueueKind       `json:"kind"`
-	Message   *Message        `json:"message,omitempty"`
-	Command   string          `json:"command,omitempty"`
-	Compact   *CompactRequest `json:"compact,omitempty"`
-	CreatedAt time.Time       `json:"created_at"`
+	ID          string          `json:"id"`
+	Kind        QueueKind       `json:"kind"`
+	Message     *Message        `json:"message,omitempty"`
+	Prompt      string          `json:"prompt,omitempty"`
+	Attachments []Attachment    `json:"attachments,omitempty"`
+	Command     string          `json:"command,omitempty"`
+	Compact     *CompactRequest `json:"compact,omitempty"`
+	CreatedAt   time.Time       `json:"created_at"`
+}
+
+// PopQueueResponse is the response payload for POST /v1/sessions/{id}/queue/pop.
+type PopQueueResponse struct {
+	Items []QueueItem `json:"items,omitempty"`
 }
 
 type QuestionType string

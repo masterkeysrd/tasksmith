@@ -25,6 +25,10 @@
 
 - Run `/subagents` to see running child sessions, press `a` to include idle sessions, or press `Enter` to inspect the selected child. The list, inspector header, live activity rows, and `invoke_agent` result show the resolved model label or short ID when available, not the alias that requested it.
 
+## Queued messages & commands (`Up` recall)
+
+- When messages or `!` commands are queued behind an active turn, pressing `↑` (`Ctrl+P`) on an empty composer atomically pops the trailing queued `!` command—or merges all trailing contiguous queued messages in FIFO order—back into the composer for editing, restoring `!` bash mode and attachments.
+
 ## Multimodal attachments & model-switch checks
 
 - **`@<path>` media mentions** (REPL and `tasksmith exec`): attach supported images (`.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`), PDFs (`.pdf`), and audio (`.wav`, `.mp3`, `.m4a`, `.ogg`, `.flac`), snapshotting payloads into content-addressed storage under `<session-dir>/media/<sha256>`. `.svg` files remain on the UTF-8 text path.

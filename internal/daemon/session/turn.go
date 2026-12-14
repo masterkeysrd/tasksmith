@@ -266,10 +266,17 @@ func (s *Session) sendWithUserIntent(ctx context.Context, req api.SendRequest, u
 	s.Unlock()
 
 	if running {
+		rawPrompt := req.Content
+		if strings.TrimSpace(rawPrompt) == "" {
+			rawPrompt = userMsg.GetContent().Text()
+		}
+
 		if err := s.enqueueItem(queueItem{
-			ID:      msg.GetID(),
-			Kind:    api.QueueKindMessage,
-			Message: message.CloneMessage(msg),
+			ID:          msg.GetID(),
+			Kind:        api.QueueKindMessage,
+			Message:     message.CloneMessage(msg),
+			Prompt:      rawPrompt,
+			Attachments: cloneAttachments(normalizedAtts),
 		}); err != nil {
 			return err
 		}
@@ -435,6 +442,99 @@ func (s *Session) enqueueItem(item queueItem) error {
 	}
 
 	return nil
+}
+
+// PopQueue atomically pops the trailing user command or all trailing contiguous
+// user messages from the session's execution queue in FIFO order, skipping any
+// non-user items, and publishes [api.QueueUpdatedEvent]. Returns nil when no
+// queued user items remain.
+func (s *Session) PopQueue() []api.QueueItem {
+	if s == nil {
+		return nil
+	}
+
+	s.Lock()
+	if s.closing || len(s.queue) == 0 {
+		s.Unlock()
+		return nil
+	}
+
+	var (
+		targetKind api.QueueKind
+		popIndices []int
+	)
+
+	for i, v := range slices.Backward(s.queue) {
+		kind := v.Kind
+		if kind != api.QueueKindMessage && kind != api.QueueKindCommand {
+			continue
+		}
+
+		if targetKind == "" {
+			targetKind = kind
+			popIndices = append(popIndices, i)
+
+			if targetKind == api.QueueKindCommand {
+				break
+			}
+
+			continue
+		}
+
+		if kind != api.QueueKindMessage {
+			break
+		}
+
+		popIndices = append(popIndices, i)
+	}
+
+	if len(popIndices) == 0 {
+		s.Unlock()
+		return nil
+	}
+
+	slices.Reverse(popIndices)
+
+	popped := make([]api.QueueItem, 0, len(popIndices))
+	removeSet := make(map[int]struct{}, len(popIndices))
+
+	for _, idx := range popIndices {
+		removeSet[idx] = struct{}{}
+
+		it := s.queue[idx]
+
+		apiItem, ok := toAPIQueueItem(it)
+		if !ok {
+			apiItem = api.QueueItem{
+				ID:          it.ID,
+				Kind:        it.Kind,
+				Prompt:      it.Prompt,
+				Attachments: cloneAttachments(it.Attachments),
+				Command:     it.Command,
+				CreatedAt:   it.CreatedAt,
+			}
+		}
+
+		popped = append(popped, apiItem)
+	}
+
+	remaining := make([]queueItem, 0, len(s.queue)-len(popIndices))
+	for i, it := range s.queue {
+		if _, remove := removeSet[i]; !remove {
+			remaining = append(remaining, it)
+		}
+	}
+
+	s.queue = remaining
+	vis := s.visibleQueueLocked()
+	s.Unlock()
+
+	s.publisher.Publish(api.SessionStreamTopic(s.ID), api.QueueUpdatedEvent{
+		SessionID: s.ID,
+		Queue:     vis,
+	})
+
+	return popped
 }
 
 // HasItems reports whether the execution queue has pending items.

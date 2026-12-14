@@ -312,6 +312,8 @@ type mockBackend struct {
 	timelineErr        error
 	sendErr            error
 	cancelErr          error
+	popQueueResp       []api.QueueItem
+	popQueueErr        error
 	changesResp        []api.FileChange
 	changesErr         error
 	diffResp           *api.DiffResponse
@@ -601,6 +603,10 @@ func (m *mockBackend) UploadMedia(
 
 func (m *mockBackend) Cancel(ctx context.Context, workspace, id string) error {
 	return m.cancelErr
+}
+
+func (m *mockBackend) PopQueue(ctx context.Context, workspace, id string) ([]api.QueueItem, error) {
+	return m.popQueueResp, m.popQueueErr
 }
 
 func (m *mockBackend) Changes(ctx context.Context, workspace, id string) ([]api.FileChange, error) {
@@ -1700,4 +1706,77 @@ func TestWorkspaceBoundary(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestSessionQueueRoutes(t *testing.T) {
+	t.Run("pop queue returns 200 with popped items", func(t *testing.T) {
+		mock := &mockBackend{
+			popQueueResp: []api.QueueItem{
+				{
+					ID:     "item-1",
+					Kind:   api.QueueKindMessage,
+					Prompt: "first recalled",
+				},
+				{
+					ID:     "item-2",
+					Kind:   api.QueueKindMessage,
+					Prompt: "second recalled",
+				},
+			},
+		}
+		handler := setupTestServer(mock)
+
+		req := httptest.NewRequest(http.MethodPost, "/v1/sessions/sess-1/queue/pop", nil)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("POST status = %d, want 200 (body: %s)", rec.Code, rec.Body.String())
+		}
+
+		var got api.PopQueueResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatalf("unmarshal response: %v", err)
+		}
+
+		if len(got.Items) != 2 || got.Items[0].ID != "item-1" || got.Items[1].ID != "item-2" {
+			t.Fatalf("unexpected response: %+v", got)
+		}
+	})
+
+	t.Run("pop queue returns 200 with empty list when queue is empty", func(t *testing.T) {
+		handler := setupTestServer(&mockBackend{})
+
+		req := httptest.NewRequest(http.MethodPost, "/v1/sessions/sess-1/queue/pop", nil)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("POST status = %d, want 200 (body: %s)", rec.Code, rec.Body.String())
+		}
+
+		var got api.PopQueueResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatalf("unmarshal response: %v", err)
+		}
+
+		if len(got.Items) != 0 {
+			t.Fatalf("expected empty items, got %+v", got.Items)
+		}
+	})
+
+	t.Run("pop queue returns 404 when session is missing", func(t *testing.T) {
+		mock := &mockBackend{
+			popQueueErr: errs.E(errs.NotFound, "session not found"),
+		}
+		handler := setupTestServer(mock)
+
+		req := httptest.NewRequest(http.MethodPost, "/v1/sessions/missing/queue/pop", nil)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("POST status = %d, want 404", rec.Code)
+		}
+	})
 }

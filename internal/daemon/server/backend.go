@@ -141,6 +141,7 @@ type SessionBackend interface {
 	Send(ctx context.Context, workspace, id string, req api.SendRequest) error
 	UploadMedia(ctx context.Context, workspace, id, mimeType, filename string, data []byte) (*api.Media, error)
 	Cancel(ctx context.Context, workspace, id string) error
+	PopQueue(ctx context.Context, workspace, id string) ([]api.QueueItem, error)
 
 	Changes(ctx context.Context, workspace, id string) ([]api.FileChange, error)
 	Diff(ctx context.Context, workspace, id, path, entryID string) (*api.DiffResponse, error)

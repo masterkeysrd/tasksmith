@@ -778,5 +778,6 @@ func (s *Controller) ResetSession() {
 		prev.stopAndWait()
 	}
 
+	s.App.Update(kites.Bind((*uistate.AppState).ClearRecalledDraft, uint64(0)))
 	s.Session.Reset()
 }

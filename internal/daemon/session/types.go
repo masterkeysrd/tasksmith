@@ -41,11 +41,13 @@ var (
 )
 
 type queueItem struct {
-	ID        string
-	Kind      api.QueueKind
-	Message   message.Message
-	Command   string
-	CreatedAt time.Time
+	ID          string
+	Kind        api.QueueKind
+	Message     message.Message
+	Prompt      string
+	Attachments []api.Attachment
+	Command     string
+	CreatedAt   time.Time
 }
 
 // Publisher broadcasts real-time session events to a topic.

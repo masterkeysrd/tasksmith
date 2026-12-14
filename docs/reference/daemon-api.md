@@ -12,6 +12,12 @@ Daemon error responses use a JSON `api.Error` envelope. `message` describes the 
 {"kind":"conflict","code":"capability_mismatch","message":"The selected model does not support images.","details":{"model":"local/text","missing_modalities":["image"]}}
 ```
 
+## Session Queue HTTP Endpoints
+
+| Method | Path | Description |
+| :--- | :--- | :--- |
+| `POST` | `/v1/sessions/{id}/queue/pop` | Atomically pops the trailing pending `!` command (`QueueKindCommand`) or all trailing contiguous user messages (`QueueKindMessage`) in FIFO order while preserving internal task/subagent items, broadcasts `queue_updated`, and returns `200 OK` with `PopQueueResponse` (`items`, omitted when the queue is empty or already drained). Returns `404` when the session does not exist. |
+
 ## Usage HTTP Endpoints
 
 All usage endpoints are read-only.

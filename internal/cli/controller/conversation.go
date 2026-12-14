@@ -421,8 +421,10 @@ func (acc *conversationAccumulator) addPendingUser(id, text string, atts ...[]ap
 		acc.status == uistate.StreamWaitingPlanReview {
 		if !slices.ContainsFunc(acc.queue, func(item api.QueueItem) bool { return item.ID == id }) {
 			acc.queue = append(acc.queue, api.QueueItem{
-				ID:   id,
-				Kind: api.QueueKindMessage,
+				ID:          id,
+				Kind:        api.QueueKindMessage,
+				Prompt:      text,
+				Attachments: slices.Clone(attachments),
 				Message: &api.Message{
 					ID:          id,
 					Role:        api.RoleUser,
@@ -474,11 +476,42 @@ func (acc *conversationAccumulator) setPendingUserAttachments(id string, atts []
 
 	for i := range acc.queue {
 		if acc.queue[i].ID == id && acc.queue[i].Message != nil {
+			acc.queue[i].Attachments = slices.Clone(atts)
 			acc.queue[i].Message.Attachments = slices.Clone(atts)
 			acc.publishLocked()
 
 			return
 		}
+	}
+}
+
+func (acc *conversationAccumulator) removeQueueItems(items []api.QueueItem) {
+	if len(items) == 0 {
+		return
+	}
+
+	ids := make(map[string]struct{}, len(items))
+	for _, item := range items {
+		if item.ID != "" {
+			ids[item.ID] = struct{}{}
+		}
+	}
+
+	if len(ids) == 0 {
+		return
+	}
+
+	acc.mu.Lock()
+	defer acc.mu.Unlock()
+
+	before := len(acc.queue)
+	acc.queue = slices.DeleteFunc(acc.queue, func(item api.QueueItem) bool {
+		_, ok := ids[item.ID]
+		return ok
+	})
+
+	if len(acc.queue) != before {
+		acc.publishLocked()
 	}
 }
 

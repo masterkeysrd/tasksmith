@@ -678,3 +678,95 @@ func TestWedgedWatcherReapDeliversNeedSync(t *testing.T) {
 		}
 	})
 }
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) {
+	return f(r)
+}
+
+func TestPopQueue(t *testing.T) {
+	call := 0
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			t.Fatalf("unexpected method %s %s", r.Method, r.URL.Path)
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+
+		switch r.URL.Path {
+		case "/v1/sessions/sess-1/queue/pop":
+			call++
+			if call == 1 {
+				_, _ = w.Write([]byte(
+					`{"items":[{"id":"item-1","kind":"message","prompt":"hello",` +
+						`"attachments":[{"kind":"file","ref":"@main.go","target":"main.go"}]},` +
+						`{"id":"item-2","kind":"message","prompt":"world"}]}`,
+				))
+
+				return
+			}
+
+			_, _ = w.Write([]byte(`{}`))
+		case "/v1/sessions/missing/queue/pop":
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"kind":"not_found","code":"not_found","message":"session not found"}`))
+		default:
+			t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+	}))
+	defer srv.Close()
+
+	rt := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		u := *req.URL
+		u.Scheme = "http"
+		u.Host = strings.TrimPrefix(srv.URL, "http://")
+
+		cloned := req.Clone(req.Context())
+		cloned.URL = &u
+
+		return srv.Client().Do(cloned)
+	})
+
+	c, err := client.New(
+		"dummy.sock",
+		client.WithHTTPClient(&http.Client{Transport: rt}),
+		client.WithCWD("/workspace"),
+	)
+	if err != nil {
+		t.Fatalf("client.New with transport: %v", err)
+	}
+
+	items, err := c.PopQueue(t.Context(), "sess-1")
+	if err != nil {
+		t.Fatalf("PopQueue: %v", err)
+	}
+
+	if len(items) != 2 ||
+		items[0].ID != "item-1" ||
+		items[0].Prompt != "hello" ||
+		len(items[0].Attachments) != 1 ||
+		items[1].ID != "item-2" ||
+		items[1].Prompt != "world" {
+		t.Fatalf("unexpected popped items: %+v", items)
+	}
+
+	empty, err := c.PopQueue(t.Context(), "sess-1")
+	if err != nil {
+		t.Fatalf("PopQueue (empty): %v", err)
+	}
+
+	if len(empty) != 0 {
+		t.Fatalf("expected empty slice when drained, got %+v", empty)
+	}
+
+	if _, err := c.PopQueue(t.Context(), "missing"); err == nil {
+		t.Fatal("expected error for missing session")
+	} else {
+		var apiErr *api.Error
+		if !errors.As(err, &apiErr) || apiErr.Kind != api.ErrKindNotFound {
+			t.Fatalf("expected not_found error, got %v", err)
+		}
+	}
+}

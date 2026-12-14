@@ -119,6 +119,7 @@ type ComposerProps struct {
 	OnSubmit        func(text string, attachments []api.Attachment)
 	OnCycleMode     func()
 	OnCancel        func()
+	OnRecallQueued  func()
 	Autocomplete    *autocomplete.Engine
 	CompletionViews map[string]uicomponents.AutocompleteView
 }
@@ -129,6 +130,8 @@ var Composer = kx.FC("Composer", func(props ComposerProps) kx.Node {
 	st := controller.Use()
 	hide := state.UseHideComposer()
 	ctrlCPending := state.UseApp(state.AppState.IsCtrlCPending)
+	recalledDraft := state.UseApp(state.AppState.SelectRecalledDraft)
+	queueItems := state.UseStream(state.StreamState.SelectQueue)
 	sheet := styles.Use(NewComposerStyles)
 	winSize := term.UseViewportSize()
 
@@ -283,6 +286,23 @@ var Composer = kx.FC("Composer", func(props ComposerProps) kx.Node {
 		}
 	}, st, ctrlCPending)
 
+	// Load recalled queued items (via Up arrow) into the composer.
+	kx.UseLayoutEffect(func() {
+		if recalledDraft == nil {
+			return
+		}
+
+		if history.Browsing() {
+			history.Exit(HistoryEntry{})
+		}
+
+		recall(HistoryEntry{
+			Text:        recalledDraft.Text,
+			Attachments: recalledDraft.Attachments,
+		})
+		st.App.Update(kites.Bind((*state.AppState).ClearRecalledDraft, recalledDraft.Seq))
+	}, st, recalledDraft)
+
 	// Entering history browsing shows the history hint; leaving it restores
 	// the default hint unless another mode (bash) owns it. Bash mode keeps
 	// its own hint even while browsing. The first run is skipped so mounting
@@ -417,6 +437,21 @@ var Composer = kx.FC("Composer", func(props ComposerProps) kx.Node {
 			}
 			ke.PreventDefault()
 			ke.StopPropagation()
+
+			if !browsing &&
+				!bashMode() &&
+				current.Value == "" &&
+				len(attachments()) == 0 &&
+				hasVisibleQueuedItems(queueItems) {
+				recallQueued := props.OnRecallQueued
+				if recallQueued == nil {
+					recallQueued = st.RecallQueuedItems
+				}
+
+				recallQueued()
+
+				return
+			}
 
 			valToPass := current.Value
 			if bashMode() && current.Value != "" {
@@ -1046,6 +1081,16 @@ func selectionMatchesQuery(auto uicomponents.AutocompleteState) bool {
 
 	for _, alias := range candidate.Aliases {
 		if strings.EqualFold(auto.Result.Query, alias) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func hasVisibleQueuedItems(items []api.QueueItem) bool {
+	for _, item := range items {
+		if item.Kind == api.QueueKindMessage || item.Kind == api.QueueKindCommand {
 			return true
 		}
 	}

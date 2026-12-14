@@ -1,6 +1,7 @@
 package components
 
 import (
+	"fmt"
 	"strings"
 
 	kx "github.com/masterkeysrd/kite/kitex"
@@ -17,6 +18,8 @@ type QueueStyles struct {
 	Row       style.Style
 	Prefix    style.Style
 	Text      style.Style
+	Meta      style.Style
+	Hint      style.Style
 }
 
 func NewQueueStyles(s *theme.Scheme) QueueStyles {
@@ -37,50 +40,97 @@ func NewQueueStyles(s *theme.Scheme) QueueStyles {
 			WhiteSpace(style.WhiteSpaceNoWrap).
 			Flex(0, 0),
 		Text: text,
+		Meta: c.Muted,
+		Hint: c.Muted,
 	}
 }
+
+type QueueRowProps struct {
+	Item api.QueueItem
+}
+
+var QueueRow = kx.FC("QueueRow", func(props QueueRowProps) kx.Node {
+	sheet := styles.Use(NewQueueStyles)
+	item := props.Item
+
+	prefix := "> "
+	if item.Kind == api.QueueKindCommand {
+		prefix = "! "
+	}
+
+	txt := queueItemDisplayText(item)
+	attBadge := queueAttachmentBadge(item.Attachments)
+
+	return term.Box(
+		term.BoxProps{
+			Style: sheet.Row,
+			Key:   item.ID,
+		},
+		term.Span.Style(sheet.Prefix, kx.Text(prefix)),
+		kx.If(txt != "", func() kx.Node {
+			return term.Span.Style(sheet.Text, kx.Text(txt))
+		}),
+		kx.If(attBadge != "", func() kx.Node {
+			return term.Span.Style(sheet.Meta, kx.Text(attBadge))
+		}),
+	)
+})
 
 // Queue renders the list of queued user messages and commands pending execution.
 var Queue = kx.FC("Queue", func(_ kx.NoProps) kx.Node {
 	sheet := styles.Use(NewQueueStyles)
-
 	items := state.UseStream(state.StreamState.SelectQueue)
-	if len(items) == 0 {
-		return nil
-	}
 
-	rows := make([]kx.Node, 0, len(items))
-	for _, item := range items {
-		if item.Kind == api.QueueKindTask || item.Kind == api.QueueKindSubagent {
-			continue
-		}
-
-		txt := queueItemText(item)
-		if txt == "" {
-			continue
-		}
-
-		prefix := "> "
-		if item.Kind == api.QueueKindCommand {
-			prefix = "! "
-		}
-
-		rows = append(rows, term.Box(term.BoxProps{
-			Style: sheet.Row,
-			Key:   item.ID,
-		},
-			term.Span.Style(sheet.Prefix, kx.Text(prefix)),
-			term.Span.Style(sheet.Text, kx.Text(txt)),
-		))
-	}
-
-	if len(rows) == 0 {
+	visible := filterVisibleQueueItems(items)
+	if len(visible) == 0 {
 		return nil
 	}
 
 	return term.Box.Style(
-		sheet.Container, rows...)
+		sheet.Container,
+		kx.Map(visible, func(item api.QueueItem, _ int) kx.Node {
+			return QueueRow.Props(QueueRowProps{Item: item})
+		}),
+		term.Span.Style(sheet.Hint, kx.Text("↑ edit queued")),
+	)
 })
+
+func filterVisibleQueueItems(items []api.QueueItem) []api.QueueItem {
+	var out []api.QueueItem
+
+	for _, item := range items {
+		if item.Kind != api.QueueKindMessage && item.Kind != api.QueueKindCommand {
+			continue
+		}
+
+		if queueItemDisplayText(item) == "" && len(item.Attachments) == 0 {
+			continue
+		}
+
+		out = append(out, item)
+	}
+
+	return out
+}
+
+func queueAttachmentBadge(atts []api.Attachment) string {
+	switch len(atts) {
+	case 0:
+		return ""
+	case 1:
+		return " [1 attachment]"
+	default:
+		return fmt.Sprintf(" [%d attachments]", len(atts))
+	}
+}
+
+func queueItemDisplayText(item api.QueueItem) string {
+	if item.Kind == api.QueueKindMessage && item.Prompt != "" {
+		return item.Prompt
+	}
+
+	return queueItemText(item)
+}
 
 func queueItemText(item api.QueueItem) string {
 	switch item.Kind {
@@ -88,6 +138,7 @@ func queueItemText(item api.QueueItem) string {
 		if item.Message == nil {
 			return ""
 		}
+
 		var sb strings.Builder
 
 		for _, b := range item.Message.Content {

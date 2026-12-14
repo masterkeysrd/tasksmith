@@ -236,6 +236,15 @@ func (d *Daemon) Cancel(ctx context.Context, rawWS, id string) error {
 	return sess.Cancel(ctx)
 }
 
+func (d *Daemon) PopQueue(ctx context.Context, rawWS, id string) ([]api.QueueItem, error) {
+	rt, err := d.workspace(ctx, rawWS)
+	if err != nil {
+		return nil, err
+	}
+
+	return rt.PopQueue(ctx, id)
+}
+
 func (d *Daemon) Changes(ctx context.Context, rawWS, id string) ([]api.FileChange, error) {
 	rt, err := d.workspace(ctx, rawWS)
 	if err != nil {

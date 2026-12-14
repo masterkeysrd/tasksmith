@@ -102,6 +102,22 @@ func ToAPISession(sess *Session) api.Session {
 	}
 }
 
+func cloneAttachments(atts []api.Attachment) []api.Attachment {
+	if len(atts) == 0 {
+		return nil
+	}
+
+	out := slices.Clone(atts)
+	for i := range out {
+		if out[i].Media != nil {
+			m := *out[i].Media
+			out[i].Media = &m
+		}
+	}
+
+	return out
+}
+
 func toAPIQueueItem(it queueItem) (api.QueueItem, bool) {
 	switch it.Kind {
 	case api.QueueKindMessage:
@@ -115,10 +131,12 @@ func toAPIQueueItem(it queueItem) (api.QueueItem, bool) {
 		}
 
 		return api.QueueItem{
-			ID:        it.ID,
-			Kind:      api.QueueKindMessage,
-			Message:   apiMsg,
-			CreatedAt: it.CreatedAt,
+			ID:          it.ID,
+			Kind:        api.QueueKindMessage,
+			Message:     apiMsg,
+			Prompt:      it.Prompt,
+			Attachments: cloneAttachments(it.Attachments),
+			CreatedAt:   it.CreatedAt,
 		}, true
 	case api.QueueKindCommand:
 		return api.QueueItem{
@@ -538,9 +556,19 @@ func queueItemsBytes(items []api.QueueItem) int {
 	n := 0
 
 	for _, item := range items {
-		n += len(item.ID) + len(item.Kind) + len(item.Command) + 32
+		n += len(item.ID) + len(item.Kind) + len(item.Command) + len(item.Prompt) + 32
 		if item.Message != nil {
 			n += messageBytes(*item.Message)
+		}
+
+		for _, att := range item.Attachments {
+			n += len(att.Ref) + len(att.Target) + 32
+			if att.Media != nil {
+				n += len(att.Media.SHA256) +
+					len(att.Media.MIMEType) +
+					len(att.Media.DisplayName) +
+					len(att.Media.Pages) + 24
+			}
 		}
 
 		if item.Compact != nil {

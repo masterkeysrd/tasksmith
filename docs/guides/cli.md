@@ -98,6 +98,11 @@ using it or **Switch anyway** to omit incompatible historical media on future tu
 
 ### Recall a draft or stop a turn
 
+When messages or `!` commands are queued behind an active turn, pressing `Up` (or `Ctrl+P`) on
+an empty composer atomically pops the trailing queued `!` command—or merges all trailing
+contiguous queued messages in FIFO order—back into the composer for editing, restoring `!` bash
+mode and attachments.
+
 At the beginning or end of your input, `Up` or `Down` browses previous prompts. The border
 shows your position, such as `history (3/42)`, and completion stays closed. `Esc` restores
 the draft you were typing; type into a recalled entry to keep it. History persists across

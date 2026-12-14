@@ -210,8 +210,9 @@ var ReplShell = kx.FC("ReplShell", func(_ kx.NoProps) kx.Node {
 				}
 				st.Send(text, attachments...)
 			},
-			OnCancel:    st.Cancel,
-			OnCycleMode: func() { _ = st.CycleMode() },
+			OnCancel:       st.Cancel,
+			OnCycleMode:    func() { _ = st.CycleMode() },
+			OnRecallQueued: st.RecallQueuedItems,
 		}),
 		components.Slot(),
 		components.Tasks(),

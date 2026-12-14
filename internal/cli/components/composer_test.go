@@ -1078,3 +1078,155 @@ func TestComposerEnterSubmitsWhileAutocompleteLoading(t *testing.T) {
 		t.Fatalf("expected Enter to submit '/exit' while autocomplete is loading, got %q", submittedText)
 	}
 }
+
+func TestComposerUpRecallsQueuedWhenEmpty(t *testing.T) {
+	st := testStore(t)
+
+	coretestutils.SetupXDG(t, "tasksmith")
+
+	// Seed prompt history to verify Up recalls queued item instead of history.
+	if _, err := appendHistory(HistoryEntry{Text: "old history prompt"}); err != nil {
+		t.Fatal(err)
+	}
+
+	st.SeedQueue([]api.QueueItem{
+		{
+			ID:        "q-1",
+			Kind:      api.QueueKindMessage,
+			Prompt:    "queued item",
+			CreatedAt: time.Now().UTC(),
+		},
+	})
+
+	recallCalls := 0
+	inst, b := createComposerInstance(t, st, ComposerProps{
+		OnRecallQueued: func() {
+			recallCalls++
+		},
+	})
+
+	// Empty composer + queued item -> Up and Ctrl+P trigger OnRecallQueued rather than history.
+	pressKey(inst, key.KeyUp, 0)
+
+	if recallCalls != 1 {
+		t.Fatalf("expected OnRecallQueued to be called once on Up, got %d", recallCalls)
+	}
+
+	pressKey(inst, 'p', key.ModCtrl)
+
+	if recallCalls != 2 {
+		t.Fatalf("expected OnRecallQueued to be called twice on Ctrl+P, got %d", recallCalls)
+	}
+
+	if strings.Contains(testutils.SurfaceText(b), "old history prompt") {
+		t.Fatalf("expected queue recall instead of history, got:\n%s", testutils.SurfaceText(b))
+	}
+
+	// Non-empty composer -> Up keeps history navigation instead of recalling queue.
+	typeText(inst, "draft")
+	pressKey(inst, key.KeyUp, 0)
+
+	if recallCalls != 2 {
+		t.Fatalf("expected non-empty composer Up not to trigger OnRecallQueued, got %d", recallCalls)
+	}
+
+	if !strings.Contains(testutils.SurfaceText(b), "old history prompt") {
+		t.Fatalf("expected history prompt on Up when non-empty, got:\n%s", testutils.SurfaceText(b))
+	}
+}
+
+func TestComposerAppliesRecalledMessageAndCommandDrafts(t *testing.T) {
+	st := testStore(t)
+
+	coretestutils.SetupXDG(t, "tasksmith")
+
+	var submittedText string
+	var submittedAtts []api.Attachment
+
+	inst, b := createComposerInstance(t, st, ComposerProps{
+		OnSubmit: func(text string, atts []api.Attachment) {
+			submittedText = text
+			submittedAtts = atts
+		},
+	})
+
+	// 1. Recalled QueueKindMessage restores prompt text, file attachment, and media pill.
+	imgSHA := strings.Repeat("a", 64)
+	recalledAtts := []api.Attachment{
+		{Kind: api.AttachmentFile, Ref: "@main.go", Target: "cmd/main.go"},
+		{
+			Kind:   api.AttachmentMedia,
+			Ref:    "[Image #1]",
+			Target: imgSHA,
+			Media: &api.Media{
+				SHA256:      imgSHA,
+				MIMEType:    "image/png",
+				ByteSize:    2048,
+				DisplayName: "shot.png",
+			},
+		},
+	}
+
+	st.App.Update(func(app *state.AppState) {
+		app.SetRecalledDraft("check @main.go\nwith [Image #1]", recalledAtts)
+	})
+	inst.Frame()
+
+	out := testutils.SurfaceText(b)
+	if !strings.Contains(out, "> check @main.go") || !strings.Contains(out, "with [Image #1]") {
+		t.Fatalf("expected recalled multiline prompt text in composer, got:\n%s", out)
+	}
+
+	if !strings.Contains(out, "Image #1") {
+		t.Fatalf("expected recalled media pill in composer, got:\n%s", out)
+	}
+
+	if st.App.Get().RecalledDraft != nil {
+		t.Fatal("expected RecalledDraft to be cleared after composer consumed it")
+	}
+
+	pressKey(inst, key.KeyEnter, 0)
+
+	if submittedText != "check @main.go\nwith [Image #1]" {
+		t.Fatalf("submittedText = %q, want %q", submittedText, "check @main.go\nwith [Image #1]")
+	}
+
+	if len(submittedAtts) != 2 {
+		t.Fatalf("expected 2 submitted attachments after recall, got %+v", submittedAtts)
+	}
+
+	var sawFile, sawMedia bool
+
+	for _, att := range submittedAtts {
+		switch {
+		case att.Kind == api.AttachmentFile && att.Target == "cmd/main.go":
+			sawFile = true
+		case att.Kind == api.AttachmentMedia && att.Target == imgSHA:
+			sawMedia = true
+		}
+	}
+
+	if !sawFile || !sawMedia {
+		t.Fatalf("unexpected submitted attachments after recall: %+v", submittedAtts)
+	}
+
+	// 2. Recalled QueueKindCommand (! prefix) enters bash mode and strips leading "!".
+	submittedText = ""
+	submittedAtts = nil
+
+	st.App.Update(func(app *state.AppState) {
+		app.SetRecalledDraft("!git status", nil)
+	})
+	inst.Frame()
+
+	out = testutils.SurfaceText(b)
+	if !strings.Contains(out, "! git status") {
+		t.Fatalf("expected bash mode '! git status' in composer, got:\n%s", out)
+	}
+
+	pressKey(inst, key.KeyEnter, 0)
+
+	if submittedText != "!git status" {
+		t.Fatalf("expected bash submission '!git status', got %q", submittedText)
+	}
+}
