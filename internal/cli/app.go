@@ -88,6 +88,9 @@ var AppContent = kx.FC("AppContent", func(_ kx.NoProps) kx.Node {
 				Client:  st.Client(),
 				OnFinish: func(offerInit bool) {
 					st.App.Update((*state.AppState).CloseOnboarding)
+					st.Workspace.Update(
+						kites.Bind((*state.WorkspaceState).SetHasAgentsMD, onboardingReq.Status.HasAgentsMD),
+					)
 
 					if offerInit {
 						st.AppendNotice("Workspace ready. No AGENTS.md found — generate one with /init.")
@@ -171,6 +174,7 @@ var ReplShell = kx.FC("ReplShell", func(_ kx.NoProps) kx.Node {
 		components.Queue(),
 		components.SubagentAlert(),
 		components.DaemonAlert(),
+		components.TipBar.Props(components.TipBarProps{}),
 		components.Composer.Props(components.ComposerProps{
 			Autocomplete:    engine,
 			CompletionViews: views,

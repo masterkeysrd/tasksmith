@@ -89,6 +89,7 @@ func NewMarkdownStyles(s *theme.Scheme) MarkdownStyles {
 			PaddingLeft(2).
 			MinWidth(style.Pct(0)),
 		Table: style.S().
+			BorderCollapse(style.BorderCollapse).
 			MaxWidth(style.Pct(100)).
 			MinWidth(style.Cells(0)),
 		TableCode: common.Accent.OverflowWrap(style.OverflowWrapBreakWord),

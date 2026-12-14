@@ -259,5 +259,6 @@ func (r *Registry) registerBuiltins() {
 	r.registerWorkspaceCommands()
 	r.registerSetupCommands()
 	r.registerStatusLineCommands()
+	r.registerTipsCommand()
 	r.registerWarningsCommand()
 }

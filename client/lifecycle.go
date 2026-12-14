@@ -365,7 +365,8 @@ func ConnectOrStartWithOptions(ctx context.Context, socketPath string, opts Conn
 				continue
 			}
 			notices = append(notices, fmt.Sprintf(
-				"Daemon version %s differs from TaskSmith %s. Restart the daemon when it is safe to update it: "+
+				"Daemon version %s differs from TaskSmith %s.\n"+
+					"Restart the daemon when it is safe to update it: "+
 					"run `tasksmith daemon stop` or press r in /daemon.",
 				daemonVersionLabel(h),
 				version.Get(),

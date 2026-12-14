@@ -47,7 +47,9 @@ func composerText(surface string) string {
 
 	for i, line := range slices.Backward(lines) {
 		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "───") && strings.Trim(trimmed, "─") == "" {
+
+		rule := strings.TrimLeft(trimmed, "└┕┖┗├┝┠┣┌┍┎┏")
+		if strings.HasPrefix(rule, "───") && strings.Trim(rule, "─") == "" {
 			if bottom == -1 {
 				bottom = i
 				continue

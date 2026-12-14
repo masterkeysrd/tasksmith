@@ -10,7 +10,11 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/core/vcs"
 )
 
-var AppCtx = kites.NewContext(AppState{Hint: DefaultHint, DaemonStatus: DaemonConnected})
+var AppCtx = kites.NewContext(AppState{
+	Hint:         DefaultHint,
+	DaemonStatus: DaemonConnected,
+	TipsEnabled:  true,
+})
 
 func NewApp() *kites.Store[AppState] {
 	return kites.Create(AppCtx.Default().Initial())
@@ -46,6 +50,7 @@ type AppState struct {
 	DaemonNextRetry    time.Time
 	OnboardingSeq      uint64
 	Onboarding         *OnboardingRequest
+	TipsEnabled        bool
 }
 
 // UseApp subscribes a component to a selection from AppState.
@@ -119,6 +124,7 @@ func (s *AppState) ResetApp() {
 		Branch:        s.Branch,
 		DaemonStatus:  DaemonConnected,
 		OnboardingSeq: s.OnboardingSeq,
+		TipsEnabled:   s.TipsEnabled,
 	}
 }
 
@@ -142,6 +148,17 @@ func (s *AppState) CloseOnboarding() {
 func (s AppState) IsCtrlCPending() bool { return s.CtrlCPending }
 
 func (s AppState) SelectDaemonStatus() DaemonStatus { return s.DaemonStatus }
+
+func (s AppState) SelectTipsEnabled() bool { return s.TipsEnabled }
+
+func (s *AppState) SetTipsEnabled(enabled bool) {
+	s.TipsEnabled = enabled
+}
+
+// UseTipsEnabled subscribes a component to whether interactive CLI tips are enabled.
+func UseTipsEnabled() bool {
+	return UseApp(AppState.SelectTipsEnabled)
+}
 
 func (s *AppState) SetHeaderMeta(version, workspace, branch string) {
 	s.Version = version

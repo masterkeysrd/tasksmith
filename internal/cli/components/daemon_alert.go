@@ -10,13 +10,12 @@ import (
 	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
+	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
 type DaemonAlertStyles struct {
-	Offline      style.Style
-	Restarting   style.Style
 	Header       style.Style
 	ErrorTitle   style.Style
 	WarningTitle style.Style
@@ -25,20 +24,8 @@ type DaemonAlertStyles struct {
 
 func NewDaemonAlertStyles(s *theme.Scheme) DaemonAlertStyles {
 	c := styles.NewCommon(s)
-	border := style.SingleBorder().
-		Top(false).
-		Bottom(false).
-		Right(false).
-		Left(true)
-	container := c.Column.
-		Display(style.DisplayFlex).
-		Width(style.Pct(100)).
-		PaddingLeft(1).
-		MarginBottom(1)
 
 	return DaemonAlertStyles{
-		Offline:    container.Border(border.Color(s.Color.Border.Error)),
-		Restarting: container.Border(border.Color(s.Color.Border.Warning)),
 		Header: c.Row.
 			Display(style.DisplayFlex).
 			Width(style.Pct(100)).
@@ -63,7 +50,7 @@ var DaemonAlert = kx.FC("DaemonAlert", func(_ kx.NoProps) kx.Node {
 		return nil
 	}
 
-	var container style.Style
+	var tone uicomponents.Tone
 	var line1Text string
 	var title style.Style
 	var line2Text string
@@ -72,7 +59,7 @@ var DaemonAlert = kx.FC("DaemonAlert", func(_ kx.NoProps) kx.Node {
 
 	switch conn.Status {
 	case state.DaemonDisconnected:
-		container = sheet.Offline
+		tone = uicomponents.ToneError
 		line1Text = "⚠ Brain Daemon is offline"
 		title = sheet.ErrorTitle
 
@@ -85,7 +72,7 @@ var DaemonAlert = kx.FC("DaemonAlert", func(_ kx.NoProps) kx.Node {
 			line2Text = "Waiting to reconnect automatically, or run /daemon restart"
 		}
 	case state.DaemonRestarting:
-		container = sheet.Restarting
+		tone = uicomponents.ToneWarning
 		line1Text = "↻ Restarting Brain Daemon..."
 		title = sheet.WarningTitle
 		line2Text = cmp.Or(conn.Detail, "Spawning background process and syncing session state")
@@ -93,8 +80,11 @@ var DaemonAlert = kx.FC("DaemonAlert", func(_ kx.NoProps) kx.Node {
 		return nil
 	}
 
-	return term.Box.Style(
-		container,
+	return uicomponents.Alert.Props(
+		uicomponents.AlertProps{
+			Tone:         tone,
+			MarginBottom: 1,
+		},
 		term.Box.Style(sheet.Header,
 			term.Span.Style(
 				title, kx.Text(line1Text)),

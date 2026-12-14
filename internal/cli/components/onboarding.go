@@ -692,7 +692,7 @@ var OAuthWaiter = kx.FC("OAuthWaiter", func(props OAuthWaiterProps) kx.Node {
 				st.SetOnboardingOAuth("error", "", "", resp.Error)
 			}
 		}
-	}, 500*time.Millisecond, st, props.Client, props.Provider)
+	}, 500*time.Millisecond)
 
 	options := []uicomponents.Option{
 		{

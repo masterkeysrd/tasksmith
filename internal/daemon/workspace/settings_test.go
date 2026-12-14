@@ -191,3 +191,52 @@ func TestWorkspaceLoadsAttributionAndDegradesOnMalformedSettings(t *testing.T) {
 		t.Fatalf("expected disabled fallback on malformed settings.json, got %+v", attr)
 	}
 }
+
+func TestUpdateGlobalAttributionPreservesCLISettings(t *testing.T) {
+	testutils.SetupXDG(t, "settings-preserve-cli")
+
+	globalPath, err := workspace.GlobalSettingsPath()
+	if err != nil {
+		t.Fatalf("GlobalSettingsPath: %v", err)
+	}
+
+	if err := os.MkdirAll(filepath.Dir(globalPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	seed := "{\n  \"cli\": {\n    \"tips\": false\n  },\n  \"extra\": \"keep-me\"\n}\n"
+	if err := os.WriteFile(globalPath, []byte(seed), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := workspace.UpdateGlobalAttribution(api.DefaultAttributionSettings()); err != nil {
+		t.Fatalf("UpdateGlobalAttribution: %v", err)
+	}
+
+	loaded, err := workspace.LoadGlobalSettings()
+	if err != nil {
+		t.Fatalf("LoadGlobalSettings: %v", err)
+	}
+
+	if loaded.CLI == nil || loaded.CLI.TipsEnabled() {
+		t.Fatalf("expected cli.tips=false preserved, got %+v", loaded.CLI)
+	}
+
+	if loaded.Attribution == nil || !loaded.Attribution.IsEnabled() {
+		t.Fatalf("expected enabled attribution, got %+v", loaded.Attribution)
+	}
+
+	raw, err := os.ReadFile(globalPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	content := string(raw)
+	if !strings.Contains(content, `"extra": "keep-me"`) {
+		t.Fatalf("expected unknown top-level key preserved, got:\n%s", content)
+	}
+
+	if !strings.Contains(content, api.DefaultCommitAttribution) || strings.Contains(content, `\u003c`) {
+		t.Fatalf("expected unescaped angle brackets in settings.json, got:\n%s", content)
+	}
+}

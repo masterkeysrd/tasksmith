@@ -140,6 +140,8 @@ func (acc *conversationAccumulator) publishLocked() {
 		sessionStatus = api.StatusIdle
 	}
 
+	settled := false
+
 	if isStreaming && !acc.wasStreaming {
 		totals := acc.store.Session.Get().Usage.Totals
 		if acc.turnStart.IsZero() {
@@ -149,8 +151,13 @@ func (acc *conversationAccumulator) publishLocked() {
 		acc.callInput, acc.callOutput = 0, 0
 	} else if !isStreaming && acc.wasStreaming {
 		acc.endTurnLocked()
+		settled = true
 	}
 	acc.wasStreaming = isStreaming
+
+	if settled && acc.hooks.onTurnSettled != nil {
+		acc.hooks.onTurnSettled(time.Now())
+	}
 
 	// A session with running delegated-command children but no turn of its own is
 	// waiting on them, which is a different thing to tell the user than "I am

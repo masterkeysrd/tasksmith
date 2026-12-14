@@ -107,3 +107,21 @@ Custom color schemes live in `$XDG_CONFIG_HOME/tasksmith/themes/<name>.json` and
   - `transcript`: `user_bg`, `user_hover_bg`, `bash_bg`, `system_text`, `queued_text`
   - `meter`: `fill`, `warn`, `danger`, `empty`
   - `syntax`: `keyword`, `function`, `string`, `number`, `type`, `comment`, `operator`, `variable`, `punctuation`
+
+---
+
+## Interactive CLI tips (`/tips` & `settings.json`)
+
+Interactive tips render as a single left-bordered muted line above the composer (outside scrollback) and hide automatically when a `/command` view or permission/question/plan prompt is active:
+
+- **Idle session nudges** (idle session with conversation history, including resumed or switched sessions): after **3m**, recommends `/compact` before sending the next prompt; after **1h**, upgrades to `/clear` to start a fresh context.
+- **Draft & long-turn tips**: shows one context-filtered workflow/shortcut tip in draft sessions (rotating on `/clear`) and after **5s** of an active streaming turn.
+- **Toggle**: run `/tips` to inspect status, or `/tips on` / `/tips off` to update immediately and persist `cli.tips` in `$XDG_CONFIG_HOME/tasksmith/settings.json` (preserving sibling settings such as `"attribution"`):
+  ```json
+  {
+    "cli": {
+      "tips": true
+    }
+  }
+  ```
+  Defaults to `true` when `settings.json` or `cli.tips` is omitted.

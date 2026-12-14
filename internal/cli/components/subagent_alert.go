@@ -9,6 +9,7 @@ import (
 	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
+	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
@@ -16,33 +17,20 @@ import (
 const maxSubagentAlertTargetRunes = 80
 
 type SubagentAlertStyles struct {
-	Container style.Style
-	Header    style.Style
-	Warning   style.Style
-	Title     style.Style
-	Agent     style.Style
-	Detail    style.Style
+	Header  style.Style
+	Warning style.Style
+	Title   style.Style
+	Agent   style.Style
+	Detail  style.Style
 }
 
 func NewSubagentAlertStyles(s *theme.Scheme) SubagentAlertStyles {
 	c := styles.NewCommon(s)
-	border := style.SingleBorder().
-		Top(false).
-		Bottom(false).
-		Right(false).
-		Left(true).
-		Color(s.Color.Border.Warning)
 	agent := style.S().
 		Bold(true).
 		WhiteSpace(style.WhiteSpacePre)
 
 	return SubagentAlertStyles{
-		Container: c.Column.
-			Display(style.DisplayFlex).
-			Width(style.Pct(100)).
-			PaddingLeft(1).
-			MarginBottom(1).
-			Border(border),
 		Header: c.Row.
 			Display(style.DisplayFlex).
 			Width(style.Pct(100)).
@@ -155,6 +143,11 @@ var SubagentAlert = kx.FC("SubagentAlert", func(_ kx.NoProps) kx.Node {
 		))
 	}
 
-	return term.Box.Style(
-		sheet.Container, lines...)
+	return uicomponents.Alert.Props(
+		uicomponents.AlertProps{
+			Tone:         uicomponents.ToneWarning,
+			MarginBottom: 1,
+		},
+		lines...,
+	)
 })

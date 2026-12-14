@@ -40,6 +40,7 @@ The session status shows the model resolved by the daemon and the thinking that 
 | **`/setup`** | | *(none)* | Opens the interactive workspace onboarding and configuration wizard to reconfigure providers, scopes, permissions, tools, MCP servers, or git/PR attribution. |
 | **`/login`** | `/auth`, `/signin` | `[provider]` | Opens the provider sign-in screen to authorize an OAuth provider (e.g. Antigravity) through the daemon. With no provider, resolves automatically when exactly one OAuth provider exists. See [Provider Sign-In (`/login`)](#provider-sign-in-login). |
 | **`/statusline`** | `/status` | *(none)* | Opens the interactive editor to toggle, reorder, and move segments between rows, with a compact option and live preview; saves to `statusline.json`. See [Status Line Editor](#status-line-editor-statusline). |
+| **`/tips`** | | `[on\|off]` | Reports whether interactive CLI tips are enabled, or toggles them live and persists `cli.tips` in `~/.config/tasksmith/settings.json`. |
 | **`/warnings`** | | *(none)* | Opens the interactive list of active workspace and MCP warnings. See [Warnings View](#warnings-view-warnings). |
 | **`/init`** | | *(none)* | Invokes the built-in `system:init` command to inspect codebase conventions and interactively generate or update `AGENTS.md`. |
 | **`/review`** | | `[pr, branch, commit, or diff scope]` | Starts a clean, read-only `code-reviewer` session. See [Code reviews](../../guides/cli.md). |

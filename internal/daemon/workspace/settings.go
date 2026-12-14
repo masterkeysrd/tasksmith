@@ -1,28 +1,26 @@
 package workspace
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/fsutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 )
 
 const settingsFileName = "settings.json"
-
-var settingsFileLocks sync.Map
 
 // Settings is the persisted JSON document stored at
 // $XDG_CONFIG_HOME/tasksmith/settings.json (global) and
 // $XDG_DATA_HOME/tasksmith/workspaces/<hash>/settings.json (project override).
 type Settings struct {
 	Attribution *api.AttributionSettings `json:"attribution,omitempty"`
+	CLI         *api.CLISettings         `json:"cli,omitempty"`
 }
 
 // Attribution holds the resolved git commit trailer and pull request footer
@@ -95,25 +93,34 @@ func LoadEffectiveAttribution(rootDir string) (Attribution, error) {
 }
 
 // UpdateGlobalAttribution persists attribution preferences into
-// $XDG_CONFIG_HOME/tasksmith/settings.json using an atomic file replace.
+// $XDG_CONFIG_HOME/tasksmith/settings.json using an atomic file replace while
+// preserving all other top-level settings (such as "cli").
 func UpdateGlobalAttribution(attr *api.AttributionSettings) error {
 	globalPath, err := GlobalSettingsPath()
 	if err != nil {
 		return fmt.Errorf("workspace: resolve global settings path: %w", err)
 	}
 
-	mu := settingsLock(globalPath)
-	mu.Lock()
-	defer mu.Unlock()
+	if err := fsutils.UpdateJSONObjectFile(globalPath, 0o600, func(doc map[string]json.RawMessage) error {
+		normalized := normalizeAttributionInput(attr)
+		if normalized == nil {
+			delete(doc, "attribution")
+			return nil
+		}
 
-	current, err := readSettingsFile(globalPath)
-	if err != nil {
-		return err
+		rawAttr, err := fsutils.MarshalRawJSON(normalized)
+		if err != nil {
+			return fmt.Errorf("workspace: marshal attribution settings: %w", err)
+		}
+
+		doc["attribution"] = rawAttr
+
+		return nil
+	}); err != nil {
+		return fmt.Errorf("workspace: update settings %q: %w", globalPath, err)
 	}
 
-	current.Attribution = normalizeAttributionInput(attr)
-
-	return writeSettingsFile(globalPath, current)
+	return nil
 }
 
 func mergeAttribution(layers ...*api.AttributionSettings) Attribution {
@@ -176,66 +183,4 @@ func readSettingsFile(path string) (Settings, error) {
 	}
 
 	return s, nil
-}
-
-func writeSettingsFile(path string, s Settings) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("workspace: create settings dir %q: %w", dir, err)
-	}
-
-	var buf bytes.Buffer
-
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	enc.SetIndent("", "  ")
-
-	if err := enc.Encode(s); err != nil {
-		return fmt.Errorf("workspace: marshal settings: %w", err)
-	}
-
-	data := buf.Bytes()
-
-	tmp, err := os.CreateTemp(dir, ".settings.*.tmp")
-	if err != nil {
-		return fmt.Errorf("workspace: create temp settings file: %w", err)
-	}
-
-	tmpPath := tmp.Name()
-	cleanup := true
-
-	defer func() {
-		if cleanup {
-			_ = os.Remove(tmpPath)
-		}
-	}()
-
-	if err := tmp.Chmod(0o600); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("workspace: chmod temp settings file: %w", err)
-	}
-
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("workspace: write temp settings file: %w", err)
-	}
-
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("workspace: close temp settings file: %w", err)
-	}
-
-	if err := os.Rename(tmpPath, path); err != nil {
-		return fmt.Errorf("workspace: replace settings %q: %w", path, err)
-	}
-
-	cleanup = false
-
-	return nil
-}
-
-func settingsLock(path string) *sync.Mutex {
-	cleaned := filepath.Clean(path)
-	actual, _ := settingsFileLocks.LoadOrStore(cleaned, &sync.Mutex{})
-
-	return actual.(*sync.Mutex)
 }

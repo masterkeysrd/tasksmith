@@ -26,6 +26,7 @@ type WorkspaceState struct {
 	// connection status and everything discovered on each server.
 	MCPServers   []api.MCPServer
 	DefaultAgent string
+	HasAgentsMD  bool
 }
 
 // UseWorkspace subscribes a component to a selection from WorkspaceState.
@@ -66,6 +67,10 @@ func (state *WorkspaceState) SetMCPServers(servers []api.MCPServer) {
 
 func (state *WorkspaceState) SetDefaultAgent(agent string) {
 	state.DefaultAgent = agent
+}
+
+func (state *WorkspaceState) SetHasAgentsMD(has bool) {
+	state.HasAgentsMD = has
 }
 
 type WarningItem struct {
@@ -143,6 +148,8 @@ func (s WorkspaceState) SelectCommands() []api.Command { return s.Commands }
 func (s WorkspaceState) SelectMCPServers() []api.MCPServer { return s.MCPServers }
 
 func (s WorkspaceState) SelectDefaultAgent() string { return s.DefaultAgent }
+
+func (s WorkspaceState) SelectHasAgentsMD() bool { return s.HasAgentsMD }
 
 func (s *WorkspaceState) SetRestricted(restricted bool) bool {
 	changed := s.IsRestricted != restricted

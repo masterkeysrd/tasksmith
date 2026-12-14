@@ -2490,3 +2490,123 @@ func TestForkSessionWithoutActiveSessionWarns(t *testing.T) {
 		t.Errorf("expected warning about forking without an active session, got %+v", st.Items)
 	}
 }
+
+func TestSetSessionDoesNotResetLastActivityAtOnSameSessionMetadataUpdate(t *testing.T) {
+	st := testStore(t)
+	past := time.Date(2026, 12, 14, 10, 0, 0, 0, time.UTC)
+	newer := past.Add(45 * time.Minute)
+
+	st.SetSession(&api.Session{
+		ID:        "sess-meta",
+		Title:     "Original",
+		UpdatedAt: past,
+	})
+
+	if got := st.Session.Get().LastActivityAt; !got.Equal(past) {
+		t.Fatalf("initial LastActivityAt = %v, want %v", got, past)
+	}
+
+	st.SetSession(&api.Session{
+		ID:        "sess-meta",
+		Title:     "Renamed",
+		UpdatedAt: newer,
+		Config: api.SessionConfig{
+			Mode:  api.ModePlan,
+			Model: "anthropic/claude",
+		},
+	})
+
+	if got := st.Session.Get().LastActivityAt; !got.Equal(past) {
+		t.Fatalf("LastActivityAt after same-session metadata update = %v, want preserved %v", got, past)
+	}
+
+	// Switching to another session seeds LastActivityAt from the new session.
+	otherTime := past.Add(10 * time.Minute)
+	st.SetSession(&api.Session{
+		ID:        "sess-other",
+		UpdatedAt: otherTime,
+	})
+
+	if got := st.Session.Get().LastActivityAt; !got.Equal(otherTime) {
+		t.Fatalf("LastActivityAt after session switch = %v, want %v", got, otherTime)
+	}
+}
+
+func TestInitSessionResumeWithMetadataPreservesPreUpdateLastActivityAt(t *testing.T) {
+	st := testStore(t)
+	past := time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
+	updatedNow := past.Add(2 * time.Hour)
+
+	var updateCalled atomic.Bool
+
+	rt := &mockSessionRoundTripper{handler: func(req *http.Request) (*http.Response, error) {
+		body := `{}`
+
+		switch {
+		case req.Method == http.MethodGet && req.URL.Path == "/v1/sessions/resumed-idle":
+			raw, err := json.Marshal(api.Session{
+				ID:        "resumed-idle",
+				Title:     "Old Title",
+				CreatedAt: past.Add(-30 * time.Minute),
+				UpdatedAt: past,
+			})
+			if err != nil {
+				return nil, err
+			}
+
+			body = string(raw)
+		case req.Method == http.MethodPatch && req.URL.Path == "/v1/sessions/resumed-idle":
+			updateCalled.Store(true)
+
+			raw, err := json.Marshal(api.Session{
+				ID:        "resumed-idle",
+				Title:     "New Title",
+				CreatedAt: past.Add(-30 * time.Minute),
+				UpdatedAt: updatedNow,
+				Config: api.SessionConfig{
+					Model: "openai/gpt-5",
+				},
+			})
+			if err != nil {
+				return nil, err
+			}
+
+			body = string(raw)
+		case req.URL.Path == "/v1/sessions/resumed-idle/timeline":
+			body = `[]`
+		}
+
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Body:       io.NopCloser(strings.NewReader(body)),
+		}, nil
+	}}
+
+	c, err := client.New(
+		"daemon.sock",
+		client.WithCWD(t.TempDir()),
+		client.WithHTTPClient(&http.Client{Transport: rt}),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	st.InitSession(t.Context(), c, InitSessionOptions{
+		SessionID: "resumed-idle",
+		Title:     "New Title",
+		Model:     "openai/gpt-5",
+	})
+
+	if !updateCalled.Load() {
+		t.Fatal("expected InitSession to call UpdateSession when resume flags are set")
+	}
+
+	got := st.Session.Get()
+	if got.Session == nil || got.Session.Title != "New Title" {
+		t.Fatalf("expected updated session metadata, got %+v", got.Session)
+	}
+
+	if !got.LastActivityAt.Equal(past) {
+		t.Fatalf("LastActivityAt after resumed metadata update = %v, want pre-update %v", got.LastActivityAt, past)
+	}
+}

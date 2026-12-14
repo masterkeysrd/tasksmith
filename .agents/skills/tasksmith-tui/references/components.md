@@ -16,6 +16,7 @@ transcripts, or the daemon belongs in `cli/components`.
 
 | Component | Kind | Props that matter |
 | --- | --- | --- |
+| `Alert` | `kx.FCC` | `Tone`, `Icon`, `Title`, `Message`, `Inline`, `MarginBottom`, optional variadic `children` (thick `┃` left-bordered callout with optional hanging-indent icon gutter) |
 | `Panel` | `kx.FCC` | `Title`, `Subtitle`, `Header`, `Notice`, `Error`, `Bindings`, variadic `children` |
 | `KVList` | `kx.FC` | `Indent`, `Items []KVItem` (`Label`, `Value`, `ValueNode`, `Tone`, `OmitEmpty`) |
 | `Badge` | `kx.FC` | `Icon`, `Label`, `Tone` (`ToneMuted`, `ToneAccent`, `ToneSuccess`, `ToneWarning`, `ToneError`, `ToneInfo`) |

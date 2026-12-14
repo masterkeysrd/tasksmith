@@ -170,6 +170,22 @@ func (a *AttributionSettings) Clone() *AttributionSettings {
 	return out
 }
 
+// CLISettings configures interactive CLI user preferences stored in
+// $XDG_CONFIG_HOME/tasksmith/settings.json under "cli".
+type CLISettings struct {
+	Tips *bool `json:"tips,omitempty"`
+}
+
+// TipsEnabled reports whether interactive CLI tips are enabled, defaulting to
+// true when unset.
+func (c *CLISettings) TipsEnabled() bool {
+	if c == nil || c.Tips == nil {
+		return true
+	}
+
+	return *c.Tips
+}
+
 // DefaultAttributionSettings returns the default enabled attribution strings.
 func DefaultAttributionSettings() *AttributionSettings {
 	commit := DefaultCommitAttribution

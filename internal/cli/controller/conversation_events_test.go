@@ -2,6 +2,7 @@ package controller_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/masterkeysrd/kite/kites"
 	"github.com/masterkeysrd/tasksmith/api"
@@ -96,5 +97,93 @@ func TestTurnTokensSumFullInputOfEveryCall(t *testing.T) {
 
 	if in, _ := turnTokens(st); in != 100_000 {
 		t.Fatalf("five 20k calls summed to %d, want 100000", in)
+	}
+}
+
+func TestLastActivityAtLifecycle(t *testing.T) {
+	st := testStore(t)
+
+	// Loading a resumed session initializes LastActivityAt from UpdatedAt.
+	past := time.Now().Add(-20 * time.Minute).Truncate(time.Second)
+	st.SetSession(&api.Session{
+		ID:        "sess-resumed",
+		UpdatedAt: past,
+	})
+
+	if got := st.Session.Get().LastActivityAt; !got.Equal(past) {
+		t.Fatalf("LastActivityAt after SetSession = %v, want %v", got, past)
+	}
+
+	// Settling a turn updates LastActivityAt to a recent timestamp.
+	beforeTurn := time.Now()
+	st.ApplyEvent(api.Event{
+		Type: api.EventStatusChanged,
+		Payload: api.StatusChangedEvent{
+			SessionID: "sess-resumed",
+			Status:    api.StatusThinking,
+		},
+	})
+	st.ApplyEvent(api.Event{
+		Type: api.EventCompleted,
+		Payload: api.CompletedEvent{
+			SessionID: "sess-resumed",
+		},
+	})
+
+	settledAt := st.Session.Get().LastActivityAt
+	if settledAt.Before(beforeTurn) {
+		t.Fatalf("LastActivityAt after turn settled = %v, expected >= %v", settledAt, beforeTurn)
+	}
+
+	// Starting a new draft clears LastActivityAt and increments DraftGen.
+	prevGen := st.Session.Get().DraftGen
+	st.NewDraftSession("")
+
+	afterClear := st.Session.Get()
+	if !afterClear.LastActivityAt.IsZero() {
+		t.Fatalf("expected zero LastActivityAt after NewDraftSession, got %v", afterClear.LastActivityAt)
+	}
+
+	if afterClear.DraftGen != prevGen+1 {
+		t.Fatalf("DraftGen = %d, want %d", afterClear.DraftGen, prevGen+1)
+	}
+}
+
+func TestFailedPreSessionSendDoesNotArmLastActivityAt(t *testing.T) {
+	st := testStore(t)
+
+	// Send with no active client/session freezes the transcript and cancels the
+	// pending user message; this must not record a settled turn or arm idle nudges.
+	st.Send("hello before session exists")
+
+	if !st.Transcript.Get().Frozen {
+		t.Fatal("expected transcript to be frozen after Send")
+	}
+
+	if got := st.Session.Get(); got.Session != nil || !got.LastActivityAt.IsZero() {
+		t.Fatalf(
+			"expected nil Session and zero LastActivityAt after failed Send, got session=%v lastActivity=%v",
+			got.Session,
+			got.LastActivityAt,
+		)
+	}
+
+	// Even a direct turn completion event while no session exists must not arm LastActivityAt.
+	st.ApplyEvent(api.Event{
+		Type: api.EventStatusChanged,
+		Payload: api.StatusChangedEvent{
+			SessionID: "orphan",
+			Status:    api.StatusThinking,
+		},
+	})
+	st.ApplyEvent(api.Event{
+		Type: api.EventCompleted,
+		Payload: api.CompletedEvent{
+			SessionID: "orphan",
+		},
+	})
+
+	if got := st.Session.Get().LastActivityAt; !got.IsZero() {
+		t.Fatalf("expected zero LastActivityAt when Session is nil, got %v", got)
 	}
 }

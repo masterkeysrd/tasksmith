@@ -46,6 +46,15 @@ type SessionState struct {
 	// SandboxMode is the sandbox isolation backend the active or draft session
 	// runs under ("native" or "local").
 	SandboxMode api.SandboxMode
+
+	// LastActivityAt records when the active session last settled to idle
+	// (either from turn/compaction completion or from a loaded session's
+	// UpdatedAt timestamp). Zero for fresh drafts.
+	LastActivityAt time.Time
+
+	// DraftGen increments each time a new draft session starts (/clear or /new)
+	// so draft-surface tips rotate even when already in a draft.
+	DraftGen uint64
 }
 
 // ActiveModelID reports which model the session actually runs on. A draft
@@ -249,6 +258,14 @@ func (s SessionState) SelectTasks() []api.Task { return s.Tasks }
 func (s SessionState) SelectSubagents() []api.Session { return s.Subagents }
 
 func (s SessionState) SelectMode() api.PermissionMode { return s.Config.Mode }
+
+func (s SessionState) SelectLastActivityAt() time.Time { return s.LastActivityAt }
+
+func (s SessionState) SelectDraftGen() uint64 { return s.DraftGen }
+
+func (s *SessionState) SetLastActivityAt(at time.Time) {
+	s.LastActivityAt = at
+}
 
 func (s SessionState) SubagentByID(id string) api.Session {
 	if id == "" {

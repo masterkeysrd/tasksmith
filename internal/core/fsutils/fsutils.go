@@ -1,6 +1,7 @@
 package fsutils
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
 // ErrEmptyPath is returned when a provided path is blank or consists only of whitespace.
@@ -379,4 +381,98 @@ func WriteJSONAtomic(path string, v any, perm fs.FileMode) error {
 	}
 
 	return WriteFileAtomic(path, append(data, '\n'), perm)
+}
+
+var jsonObjectFileLocks sync.Map
+
+// MarshalRawJSON encodes v as compact JSON without HTML escaping.
+func MarshalRawJSON(v any) (json.RawMessage, error) {
+	var buf bytes.Buffer
+
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+
+	return json.RawMessage(bytes.TrimSpace(buf.Bytes())), nil
+}
+
+// UpdateJSONObjectFile atomically updates a top-level JSON object file at path
+// under an in-process per-path mutex. Missing, empty, or JSON-null files start
+// from an empty object map. Unknown top-level keys left untouched by update are
+// preserved, and the result is written atomically with perm and HTML escaping
+// disabled.
+func UpdateJSONObjectFile(
+	path string,
+	perm fs.FileMode,
+	update func(doc map[string]json.RawMessage) error,
+) error {
+	mu := jsonObjectFileLock(path)
+	mu.Lock()
+	defer mu.Unlock()
+
+	doc, err := readRawJSONObjectFile(path)
+	if err != nil {
+		return err
+	}
+
+	if err := update(doc); err != nil {
+		return err
+	}
+
+	return writeRawJSONObjectFile(path, doc, perm)
+}
+
+func jsonObjectFileLock(path string) *sync.Mutex {
+	cleaned := filepath.Clean(path)
+	actual, _ := jsonObjectFileLocks.LoadOrStore(cleaned, &sync.Mutex{})
+
+	return actual.(*sync.Mutex)
+}
+
+func readRawJSONObjectFile(path string) (map[string]json.RawMessage, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return make(map[string]json.RawMessage), nil
+		}
+
+		return nil, fmt.Errorf("fsutils: read %q: %w", path, err)
+	}
+
+	if strings.TrimSpace(string(data)) == "" {
+		return make(map[string]json.RawMessage), nil
+	}
+
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return nil, fmt.Errorf("fsutils: parse %q: %w", path, err)
+	}
+
+	if doc == nil {
+		return make(map[string]json.RawMessage), nil
+	}
+
+	return doc, nil
+}
+
+func writeRawJSONObjectFile(path string, doc map[string]json.RawMessage, perm fs.FileMode) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("fsutils: create dir %q: %w", dir, err)
+	}
+
+	var buf bytes.Buffer
+
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+
+	if err := enc.Encode(doc); err != nil {
+		return fmt.Errorf("fsutils: marshal %q: %w", path, err)
+	}
+
+	return WriteFileAtomic(path, buf.Bytes(), perm)
 }

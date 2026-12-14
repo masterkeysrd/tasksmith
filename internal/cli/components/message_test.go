@@ -289,6 +289,7 @@ func TestMessageToolGenericRenderers(t *testing.T) {
 
 func TestWarningNoticeStyle(t *testing.T) {
 	st := testStore(t)
+	colors := theme.Get().Color
 
 	for _, tc := range []struct {
 		name     string
@@ -308,15 +309,16 @@ func TestWarningNoticeStyle(t *testing.T) {
 			if frame == nil || !strings.Contains(env.DumpText(), "Warning: example") {
 				t.Fatal("notice was not rendered")
 			}
+
 			found := false
 			for y := 0; y < frame.Height; y++ {
 				for x := 0; x < frame.Width; x++ {
 					cell := frame.CellAt(x, y)
-					if cell.Content == "│" {
+					if cell.Content == "┃" {
 						found = true
 
-						if cell.Fg != theme.Get().Color.Border.Warning {
-							t.Errorf("border color = %v, want %v", cell.Fg, theme.Get().Color.Border.Warning)
+						if cell.Fg != colors.Border.Warning {
+							t.Errorf("border color = %v, want %v", cell.Fg, colors.Border.Warning)
 						}
 					}
 				}
@@ -324,6 +326,26 @@ func TestWarningNoticeStyle(t *testing.T) {
 
 			if found != tc.border {
 				t.Fatalf("warning border = %v, want %v; output: %q", found, tc.border, env.DumpText())
+			}
+
+			if tc.border {
+				if !strings.Contains(env.DumpText(), "┃ Warning: example") {
+					t.Fatalf("expected warning border gutter without icon, got %q", env.DumpText())
+				}
+
+				if strings.Contains(env.DumpText(), "⚠") {
+					t.Fatalf("unexpected warning icon in %q", env.DumpText())
+				}
+
+				bodyCell := frame.CellAt(2, 0)
+				if bodyCell.Content != "W" || bodyCell.Fg != colors.Text.Secondary {
+					t.Fatalf(
+						"body cell = (%q, %v), want (W, neutral secondary %v)",
+						bodyCell.Content,
+						bodyCell.Fg,
+						colors.Text.Secondary,
+					)
+				}
 			}
 		})
 	}
@@ -346,8 +368,65 @@ func TestWarningNoticeWraps(t *testing.T) {
 		}
 	}
 
-	if strings.Count(got, "│") < 2 {
-		t.Fatalf("wrapped warning is missing its border: %q", got)
+	lines := testutils.TrimmedLines(got)
+	if len(lines) < 2 {
+		t.Fatalf("wrapped warning is missing multiple lines: %q", got)
+	}
+
+	for i, line := range lines {
+		if !strings.HasPrefix(line, "┃ ") || strings.HasPrefix(line, "┃  ") {
+			t.Fatalf("line %d = %q, want padded border prefix %q;\n%s", i, line, "┃ ", got)
+		}
+	}
+}
+
+func TestWarningNoticeMultiline(t *testing.T) {
+	st := testStore(t)
+	colors := theme.Get().Color
+
+	env := testutils.NewEnv(t, 120, 6)
+	env.Render(controller.Provider(st, Notice.Props(NoticeProps{
+		Text: "Daemon version v0.0.6 differs from TaskSmith v0.0.0-dev.\n" +
+			"Restart the daemon when it is safe to update it: run `tasksmith daemon stop` or press r in /daemon.",
+		Severity: state.NoticeSeverityWarning,
+	})))
+
+	frame := env.Backend.LastFrame().Surface
+	if frame == nil {
+		t.Fatal("expected rendered surface frame")
+	}
+
+	lines := testutils.TrimmedLines(strings.TrimSpace(env.DumpText()))
+	if len(lines) != 2 ||
+		lines[0] != "┃ Daemon version v0.0.6 differs from TaskSmith v0.0.0-dev." ||
+		lines[1] != "┃ Restart the daemon when it is safe to update it: "+
+			"run `tasksmith daemon stop` or press r in /daemon." {
+		t.Fatalf("unexpected multiline warning lines=%q:\n%s", lines, env.DumpText())
+	}
+
+	for y, wantChar := range []string{"D", "R"} {
+		borderCell := frame.CellAt(0, y)
+		if borderCell.Content != "┃" || borderCell.Fg != colors.Border.Warning {
+			t.Fatalf(
+				"row %d border cell = (%q, %v), want (┃, %v)",
+				y,
+				borderCell.Content,
+				borderCell.Fg,
+				colors.Border.Warning,
+			)
+		}
+
+		bodyCell := frame.CellAt(2, y)
+		if bodyCell.Content != wantChar || bodyCell.Fg != colors.Text.Secondary {
+			t.Fatalf(
+				"row %d body cell = (%q, %v), want (%s, %v)",
+				y,
+				bodyCell.Content,
+				bodyCell.Fg,
+				wantChar,
+				colors.Text.Secondary,
+			)
+		}
 	}
 }
 
@@ -362,7 +441,7 @@ func TestNoticeAndErrorBannerAndCommandOutput(t *testing.T) {
 
 	// ErrorBanner
 	got = render(ErrorBanner.Props(state.ErrorData{Title: "Failure", Message: "Something broke"}))
-	if !strings.Contains(got, "Failure: Something broke") {
+	if !strings.Contains(got, "┃ ✖ Failure: Something broke") {
 		t.Fatalf("unexpected error banner output: %q", got)
 	}
 

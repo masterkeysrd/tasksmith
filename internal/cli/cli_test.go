@@ -41,6 +41,65 @@ func TestAppSwitchesBetweenShellAndOnboarding(t *testing.T) {
 	})
 }
 
+func TestAppRendersTipBarDirectlyAboveComposer(t *testing.T) {
+	st := controller.New()
+	t.Cleanup(st.Close)
+
+	app := testutils.NewApp(t, App.Props(AppProps{Controller: st}), 80, 24)
+	out := app.Text()
+
+	lines := strings.Split(out, "\n")
+	tipIdx := -1
+	composerTopIdx := -1
+
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if tipIdx == -1 && strings.Contains(trimmed, "┃ Tip: ") {
+			tipIdx = i
+		}
+
+		rule := strings.TrimLeft(trimmed, "└┕┖┗├┝┠┣┌┍┎┏")
+		if tipIdx != -1 && composerTopIdx == -1 &&
+			strings.HasPrefix(rule, "───") && strings.Trim(rule, "─") == "" {
+			composerTopIdx = i
+		}
+	}
+
+	if tipIdx == -1 || composerTopIdx != tipIdx+1 {
+		t.Fatalf("expected left-bordered TipBar flush above Composer top rule (tip=%d, top=%d):\n%s",
+			tipIdx, composerTopIdx, out)
+	}
+}
+
+func TestSetupRestrictedModePreservesHasAgentsMD(t *testing.T) {
+	st := controller.New()
+	t.Cleanup(st.Close)
+
+	app := testutils.NewApp(t, App.Props(AppProps{Controller: st}), 100, 40)
+
+	st.StartOnboarding(t.TempDir(), api.WorkspaceStatus{
+		IsTrusted:   false,
+		HasAgentsMD: false,
+	}, true)
+
+	app.WaitFor(func(out string) bool {
+		return strings.Contains(out, "Do you trust the files in this folder?")
+	})
+
+	// Move from "Trust this folder" -> "Trust all folders" -> "Restricted mode" and select.
+	app.Press(key.Key{Code: key.KeyDown})
+	app.Press(key.Key{Code: key.KeyDown})
+	app.Press(key.Key{Code: key.KeyEnter})
+
+	waitFor(t, func() bool {
+		return st.App.Get().Onboarding == nil
+	}, "onboarding close after choosing Restricted mode")
+
+	if st.Workspace.Get().HasAgentsMD {
+		t.Fatal("expected WorkspaceState.HasAgentsMD to remain false after choosing Restricted mode")
+	}
+}
+
 func TestSetupEscClosesOnboardingWithoutExitingApp(t *testing.T) {
 	b := mock.New(100, 40)
 
@@ -574,7 +633,7 @@ func TestRunStartupNoticesRenderAsWarnings(t *testing.T) {
 		Version:   "0.2.0",
 		Backend:   b,
 		StartupNotices: []string{
-			"Daemon version v0.0.1 differs from TaskSmith v0.0.3. " +
+			"Daemon version v0.0.1 differs from TaskSmith v0.0.3.\n" +
 				"Restart the daemon when it is safe to update it: run `tasksmith daemon stop` or press r " +
 				"in /daemon.",
 		},
@@ -585,7 +644,8 @@ func TestRunStartupNoticesRenderAsWarnings(t *testing.T) {
 	waitFor(t, func() bool {
 		frame := testutils.SurfaceText(b)
 
-		return strings.Contains(frame, "Daemon version v0.0.1 differs from TaskSmith v0.0.3") &&
+		return strings.Contains(frame, "Daemon version v0.0.1 differs from TaskSmith v0.0.3.") &&
+			strings.Contains(frame, "Restart the daemon when it is safe to update it:") &&
 			strings.Contains(frame, "tasksmith daemon stop")
 	}, "startup skew warning notice on screen")
 }

@@ -151,7 +151,7 @@ return uicomponents.KeyboardHint(uicomponents.KeyboardHintProps{Bindings: bindin
   loop, or a closure that may be skipped. Put the condition *inside* the hook body instead.
 - Hooks are legal only directly inside a component render body.
 - `UseEffect` / `UseEffectCleanup` / `UseAsyncEffect` / `UseLayoutEffect` / `UseLayoutEffectCleanup`
-  / `UseMemo` / `UseCallback` / `UseInterval` / `UseTimeout` / `UseKeyboard` take **variadic
+  / `UseMemo` / `UseCallback` / `UseTimeout` / `UseKeyboard` take **variadic
   `deps ...any`**, compared with `reflect.DeepEqual` (length and order matter):
 
   | Call form | Behavior |
@@ -161,6 +161,10 @@ return uicomponents.KeyboardHint(uicomponents.KeyboardHintProps{Bindings: bindin
   | `kx.UseEffectEveryRender(fn)` | Explicit every-render post-commit effect (use sparingly). |
   | `kx.UseEffectCleanup(fn, deps...)` | Returns a cleanup function invoked before re-run and on unmount. |
   | `kx.UseAsyncEffect(func(ctx context.Context), deps...)` | Runs cancellable async work on Kite's scheduler; `ctx` cancels automatically when deps change or on unmount. Always guard state writes with `ctx.Err() == nil`. |
+
+- `kx.UseInterval(fn, interval)` does **not** take `deps`: each tick invokes the latest `fn` from
+  the most recent render, the timer restarts only when `interval` changes, and `interval <= 0`
+  pauses without starting a ticker.
 
 - `kx.UseRef[T](nil)` holds a mutable value (typically a `dom.Element`) without triggering a
   re-render. Reading `.Current` does not make the UI reactive.

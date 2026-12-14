@@ -14,7 +14,7 @@ TaskSmith adheres to the XDG Base Directory Specification for state persistence,
 | **Global Providers** | `~/.config/tasksmith/agents/providers/*.yaml` | User-tier model provider manifests available across all workspaces. | Permanent |
 | **Global Agents** | `~/.config/tasksmith/agents/agents/*.agent.md` | User-tier custom agent personas and instructions. | Permanent |
 | **Global Rules** | `~/.config/tasksmith/permissions.json` | Persistent machine-wide permission allow and deny rules. | Permanent |
-| **Global Settings** | `~/.config/tasksmith/settings.json` | Machine-wide daemon preferences such as git commit and PR attribution trailers (`0600`). | Permanent |
+| **Global Settings** | `~/.config/tasksmith/settings.json` | Machine-wide daemon and CLI preferences such as git commit/PR attribution trailers and interactive CLI tips (`0600`). | Permanent |
 | **Provider Credentials** | `$XDG_DATA_HOME/tasksmith/credentials/` | OAuth 2.0 PKCE credentials with restricted permissions (`0600`). | Permanent |
 | **Trust Store** | `~/.local/share/tasksmith/trust.json` | Machine-wide trusted directories registry, trust scopes (`folder` / `parent`), and executable fingerprints (`$XDG_DATA_HOME`). | Permanent |
 | **Workspace Metadata** | `~/.local/share/tasksmith/workspaces/<hash>/workspace.json` | Workspace schema version and binary version for automated upgrade migrations. | Permanent |
@@ -77,20 +77,23 @@ IDs are trimmed and matched case-insensitively. Unknown IDs, duplicates after th
 | Global | `$XDG_CONFIG_HOME/tasksmith/sandbox.json` | `/sandbox` → Global |
 | Project | `$XDG_DATA_HOME/tasksmith/workspaces/<hash>/sandbox.json` | `/sandbox` → Project |
 
-## Daemon settings (`settings.json`)
+## Daemon and CLI settings (`settings.json`)
 
-Optional dual-scope JSON settings for daemon-wide runtime preferences, read live without modifying the repository:
+Optional JSON settings for daemon-wide runtime preferences and global CLI user preferences, read live without modifying the repository:
 
 | Scope | Path | Precedence |
 | :--- | :--- | :--- |
-| Project | `$XDG_DATA_HOME/tasksmith/workspaces/<hash>/settings.json` | Highest (overrides global per field) |
-| Global | `$XDG_CONFIG_HOME/tasksmith/settings.json` | User-wide default (written by `/setup`) |
+| Project | `$XDG_DATA_HOME/tasksmith/workspaces/<hash>/settings.json` | Highest (overrides global per daemon field) |
+| Global | `$XDG_CONFIG_HOME/tasksmith/settings.json` | User-wide default (written by `/setup` and `/tips`) |
 
 ```json
 {
   "attribution": {
     "commit": "Co-Authored-By: TaskSmith <tasksmith-agentic[bot]@users.noreply.github.com>",
     "pr": "*Generated with [TaskSmith](https://github.com/masterkeysrd/tasksmith)*"
+  },
+  "cli": {
+    "tips": true
   }
 }
 ```
@@ -99,6 +102,7 @@ Optional dual-scope JSON settings for daemon-wide runtime preferences, read live
 | :--- | :--- | :--- | :--- |
 | `attribution.commit` | string (optional) | `""` (disabled) | Trailer appended to `git commit` guidance in the `bash` tool. Omit to inherit from global; set to `""` to explicitly disable and instruct agents not to add AI co-author trailers. |
 | `attribution.pr` | string (optional) | `""` (disabled) | Footer appended below a `---` rule in `gh pr create` guidance. Omit to inherit from global; set to `""` to explicitly disable PR attribution footers. |
+| `cli.tips` | boolean (optional) | `true` (enabled) | Global CLI preference controlling interactive tips above the composer (draft/streaming workflow hints plus idle-session `/compact` after 3m and `/clear` after 1h nudges). Toggled live with `/tips [on\|off]`. |
 
 During first-run onboarding and `/setup`, the **Git & PR Attribution** step defaults to enabled (showing the exact commit trailer and PR footer preview) and writes the user's choice to `$XDG_CONFIG_HOME/tasksmith/settings.json`. Unconfigured headless runs default to disabled.
 

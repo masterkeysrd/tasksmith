@@ -25,24 +25,24 @@ func TestDaemonAlert(t *testing.T) {
 	st.App.Update(kites.Bind((*state.AppState).SetDaemonStatus, state.DaemonDisconnected))
 
 	got := render(DaemonAlert())
-	if !strings.Contains(got, "Brain Daemon is offline") {
-		t.Fatalf("expected offline alert title, got %q", got)
+	if !strings.Contains(got, "┃ ⚠ Brain Daemon is offline") {
+		t.Fatalf("expected offline alert title with thick left border, got %q", got)
 	}
 
-	if !strings.Contains(got, "Waiting to reconnect automatically, or run /daemon restart") {
-		t.Fatalf("expected offline alert help text, got %q", got)
+	if !strings.Contains(got, "┃ Waiting to reconnect automatically, or run /daemon restart") {
+		t.Fatalf("expected offline alert help text with thick left border, got %q", got)
 	}
 
 	// 3. DaemonRestarting -> shows restarting message
 	st.App.Update(kites.Bind((*state.AppState).SetDaemonStatus, state.DaemonRestarting))
 
 	got = render(DaemonAlert())
-	if !strings.Contains(got, "Restarting Brain Daemon...") {
-		t.Fatalf("expected restarting alert title, got %q", got)
+	if !strings.Contains(got, "┃ ↻ Restarting Brain Daemon...") {
+		t.Fatalf("expected restarting alert title with thick left border, got %q", got)
 	}
 
-	if !strings.Contains(got, "Spawning background process and syncing session state") {
-		t.Fatalf("expected restarting alert help text, got %q", got)
+	if !strings.Contains(got, "┃ Spawning background process and syncing session state") {
+		t.Fatalf("expected restarting alert help text with thick left border, got %q", got)
 	}
 
 	st.App.Update(kites.Bind((*state.AppState).SetDaemonReconnectState, state.DaemonConnectionState{

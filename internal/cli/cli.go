@@ -78,6 +78,7 @@ func runWithStore(ctx context.Context, opts Options, st *controller.Controller) 
 	theme.SetClient(theme.ClientCLI)
 	sl := uistate.NewStatusLine()
 	uistate.LoadStatusLine(sl)
+	uistate.LoadCLISettings(st.App)
 
 	if opts.Client.CWD() == "" && opts.Workspace != "" {
 		opts.Client = opts.Client.WithCWD(opts.Workspace)

@@ -99,11 +99,15 @@ var TasksBar = kx.FC("TasksBar", func(props TasksBarProps) kx.Node {
 	scheme := theme.UseTheme()
 
 	_, setTick := kx.UseState(0)
+
+	tickInterval := time.Duration(0)
+	if len(props.Subagents) > 0 {
+		tickInterval = time.Second
+	}
+
 	kx.UseInterval(func() {
-		if len(props.Subagents) > 0 {
-			setTick.Update(func(tick int) int { return tick + 1 })
-		}
-	}, time.Second, len(props.Subagents))
+		setTick.Update(func(tick int) int { return tick + 1 })
+	}, tickInterval)
 
 	rows := make([]kx.Node, 0, len(props.Subagents)+len(props.Tasks))
 

@@ -9,28 +9,23 @@ import (
 	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/ui/components"
+	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
 type NoticeStyles struct {
-	Normal, Warning style.Style
+	Normal style.Style
 }
 
 func NewNoticeStyles(s *theme.Scheme) NoticeStyles {
 	common := styles.NewCommon(s)
-	normal := common.Secondary.
-		FlexDirection(style.FlexRow).
-		MarginBottom(1)
 
 	return NoticeStyles{
-		Normal: normal,
-		Warning: normal.
-			PaddingLeft(1).
-			BorderLeft(true, style.SingleBorder(), s.Color.Border.Warning).
-			Foreground(s.Color.Text.Warning),
+		Normal: common.Secondary.
+			FlexDirection(style.FlexRow).
+			MarginBottom(1),
 	}
 }
 
@@ -40,46 +35,36 @@ type NoticeProps = state.NoticeData
 var Notice = kx.FC("Notice", func(props NoticeProps) kx.Node {
 	sheet := styles.Use(NewNoticeStyles)
 
-	s := sheet.Normal
 	if props.Severity == state.NoticeSeverityWarning {
-		s = sheet.Warning
+		return uicomponents.Alert.Props(uicomponents.AlertProps{
+			Tone:         uicomponents.ToneWarning,
+			MarginBottom: 1,
+			Message:      props.Text,
+		})
 	}
 
-	return term.Box.Style(s,
+	return term.Box.Style(sheet.Normal,
 		term.Span(term.SpanProps{}, kx.Text(props.Text)),
 	)
 })
-
-type ErrorBannerStyles struct {
-	Row, Badge, Message style.Style
-}
-
-func NewErrorBannerStyles(s *theme.Scheme) ErrorBannerStyles {
-	common := styles.NewCommon(s)
-
-	return ErrorBannerStyles{
-		Row:     common.Row.MarginBottom(1),
-		Badge:   common.Error.Bold(true),
-		Message: common.Error,
-	}
-}
 
 type ErrorBannerProps = state.ErrorData
 
 // ErrorBanner is a trail functional component rendering a styled error notification.
 var ErrorBanner = kx.FC("ErrorBanner", func(props ErrorBannerProps) kx.Node {
-	sheet := styles.Use(NewErrorBannerStyles)
-
 	title := props.Title
 	if title == "" {
 		title = "error"
 	}
 
-	return term.Box.Style(
-		sheet.Row,
-		term.Span.Style(sheet.Badge, kx.Text(title+": ")),
-		term.Span.Style(sheet.Message, kx.Text(props.Message)),
-	)
+	return uicomponents.Alert.Props(uicomponents.AlertProps{
+		Tone:         uicomponents.ToneError,
+		Icon:         "✖",
+		Title:        title,
+		Message:      props.Message,
+		Inline:       true,
+		MarginBottom: 1,
+	})
 })
 
 type CommandOutputStyles struct {
@@ -164,7 +149,7 @@ var BashCommand = kx.FC("BashCommand", func(record BashCommandProps) kx.Node {
 	headerChildren := []kx.Node{
 		term.Span.Style(sheet.Marker, kx.Text("! ")),
 		term.Span.Style(sheet.Command,
-			components.HighlightShellSpans(record.Command, scheme, scheme.Color.Text.Primary)...),
+			uicomponents.HighlightShellSpans(record.Command, scheme, scheme.Color.Text.Primary)...),
 	}
 	if record.ExitCode != 0 {
 		headerChildren = append(headerChildren, term.Span.Style(

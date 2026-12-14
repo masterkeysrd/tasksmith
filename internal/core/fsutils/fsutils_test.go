@@ -1,9 +1,11 @@
 package fsutils
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -306,5 +308,106 @@ func TestEnsureSymlink(t *testing.T) {
 
 	if err := EnsureSymlink(target, " ", 0o700); !errors.Is(err, ErrEmptyPath) {
 		t.Fatalf("empty linkPath error = %v, want ErrEmptyPath", err)
+	}
+}
+
+func TestUpdateJSONObjectFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "nested", "settings.json")
+
+	// Missing file creates parent directory, writes unescaped JSON with 0600 perms.
+	if err := UpdateJSONObjectFile(path, 0o600, func(doc map[string]json.RawMessage) error {
+		raw, err := MarshalRawJSON("Bot <bot@example.com>")
+		if err != nil {
+			return err
+		}
+
+		doc["author"] = raw
+
+		return nil
+	}); err != nil {
+		t.Fatalf("UpdateJSONObjectFile (create): %v", err)
+	}
+
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat settings.json: %v", err)
+	}
+
+	if perm := info.Mode().Perm(); perm != 0o600 {
+		t.Fatalf("mode = %o, want 0600", perm)
+	}
+
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read settings.json: %v", err)
+	}
+
+	if !strings.Contains(string(raw), "Bot <bot@example.com>") || strings.Contains(string(raw), `\u003c`) {
+		t.Fatalf("expected unescaped angle brackets, got:\n%s", raw)
+	}
+
+	// Updating another section preserves existing keys.
+	if err := UpdateJSONObjectFile(path, 0o600, func(doc map[string]json.RawMessage) error {
+		doc["extra"] = json.RawMessage(`{"enabled":true}`)
+		return nil
+	}); err != nil {
+		t.Fatalf("UpdateJSONObjectFile (preserve): %v", err)
+	}
+
+	raw, err = os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read preserved settings.json: %v", err)
+	}
+
+	content := string(raw)
+	if !strings.Contains(content, `"author": "Bot <bot@example.com>"`) || !strings.Contains(content, `"extra"`) {
+		t.Fatalf("expected both sections preserved, got:\n%s", content)
+	}
+
+	// Empty and JSON-null files start cleanly from an empty object map.
+	for _, seed := range []string{"   \n", "null\n"} {
+		if err := os.WriteFile(path, []byte(seed), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := UpdateJSONObjectFile(path, 0o600, func(doc map[string]json.RawMessage) error {
+			doc["ok"] = json.RawMessage(`true`)
+			return nil
+		}); err != nil {
+			t.Fatalf("UpdateJSONObjectFile (seed=%q): %v", seed, err)
+		}
+
+		after, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if !strings.Contains(string(after), `"ok": true`) {
+			t.Fatalf("unexpected content after seed %q:\n%s", seed, after)
+		}
+	}
+
+	// Callback error aborts without modifying the file.
+	beforeErr, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sentinel := errors.New("abort update")
+	if err := UpdateJSONObjectFile(path, 0o600, func(doc map[string]json.RawMessage) error {
+		doc["mutated"] = json.RawMessage(`true`)
+		return sentinel
+	}); !errors.Is(err, sentinel) {
+		t.Fatalf("expected sentinel error, got %v", err)
+	}
+
+	afterErr, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if string(afterErr) != string(beforeErr) {
+		t.Fatalf("file modified despite update error:\nbefore:\n%s\nafter:\n%s", beforeErr, afterErr)
 	}
 }

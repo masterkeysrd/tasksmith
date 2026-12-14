@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -198,6 +200,12 @@ func (s *Controller) InitSession(ctx context.Context, c *client.Client, opts Ini
 
 		if loaded, err := c.GetSession(subCtx, sid); err == nil && loaded != nil {
 			sess = loaded
+
+			loadedActivity := loaded.UpdatedAt
+			if loadedActivity.IsZero() {
+				loadedActivity = loaded.CreatedAt
+			}
+
 			title := strings.TrimSpace(opts.Title)
 			agent := strings.TrimSpace(opts.Agent)
 
@@ -231,7 +239,7 @@ func (s *Controller) InitSession(ctx context.Context, c *client.Client, opts Ini
 					),
 				)
 			}
-			s.SetSession(sess)
+			s.setSession(sess, loadedActivity)
 			s.conversation.reset()
 			s.conversation.setSessionID(sid)
 		}
@@ -251,6 +259,15 @@ func (s *Controller) InitSession(ctx context.Context, c *client.Client, opts Ini
 		s.Workspace.Update(
 			kites.Bind((*uistate.WorkspaceState).SetDefaultAgent, strings.TrimSpace(ws.DefaultAgent)),
 		)
+	}
+
+	if opts.WorkspaceStatus != nil {
+		s.Workspace.Update(
+			kites.Bind((*uistate.WorkspaceState).SetHasAgentsMD, opts.WorkspaceStatus.HasAgentsMD),
+		)
+	} else if ws != nil && strings.TrimSpace(ws.RootDir) != "" {
+		_, statErr := os.Stat(filepath.Join(ws.RootDir, "AGENTS.md"))
+		s.Workspace.Update(kites.Bind((*uistate.WorkspaceState).SetHasAgentsMD, statErr == nil))
 	}
 	// MCP servers connect in the background when the workspace opens, so the
 	// workspace payload fetched above can still describe them as connecting. Cache
@@ -480,12 +497,17 @@ func (s *Controller) showSessionDiagnostics(sess *api.Session, force bool) {
 // SetSession updates the session and its configuration. If sess is non-nil,
 // Mode defaults to api.ModeDefault if empty.
 func (s *Controller) SetSession(sess *api.Session) {
+	s.setSession(sess, time.Time{})
+}
+
+func (s *Controller) setSession(sess *api.Session, activitySeed time.Time) {
 	s.sessMu.Lock()
 	s.cancelModeDebounceLocked()
 	s.sessMu.Unlock()
 
 	s.Session.Set(func(snapshot uistate.SessionState) uistate.SessionState {
-		if sess == nil || snapshot.Session == nil || snapshot.Session.ID != sess.ID {
+		sameSession := sess != nil && snapshot.Session != nil && snapshot.Session.ID == sess.ID
+		if !sameSession {
 			snapshot.Usage = api.SessionUsage{}
 		}
 		quotaBilled := sess != nil && sess.Model != nil && sess.Model.QuotaBilled
@@ -507,6 +529,18 @@ func (s *Controller) SetSession(sess *api.Session) {
 			snapshot.Ready = true
 			snapshot.Context = sess.Context
 
+			sessActivity := activitySeed
+			if sessActivity.IsZero() {
+				sessActivity = sess.UpdatedAt
+				if sessActivity.IsZero() {
+					sessActivity = sess.CreatedAt
+				}
+			}
+
+			if !sameSession || snapshot.LastActivityAt.IsZero() {
+				snapshot.LastActivityAt = sessActivity
+			}
+
 			snapshot.Config = sess.Config
 			if snapshot.Config.Mode == "" {
 				snapshot.Config.Mode = api.ModeDefault
@@ -523,6 +557,7 @@ func (s *Controller) SetSession(sess *api.Session) {
 			snapshot.Tasks = nil
 			snapshot.Subagents = nil
 			snapshot.SandboxMode = ""
+			snapshot.LastActivityAt = time.Time{}
 		}
 
 		return snapshot
@@ -573,6 +608,8 @@ func (s *Controller) NewDraftSession(modelOverride string) {
 		// previous session belongs to a model this draft may never run.
 		state.ModelQuotaBilled = false
 		state.Quota = nil
+		state.LastActivityAt = time.Time{}
+		state.DraftGen++
 
 		return state
 	})

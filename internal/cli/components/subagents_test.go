@@ -314,16 +314,16 @@ func TestSubagentAlert(t *testing.T) {
 	st.Session.Update(kites.Bind((*state.SessionState).UpsertSubagent, subPerm))
 
 	got := render(SubagentAlert())
-	if !strings.Contains(got, "⚠ Subagent @explore (Install dependencies) requires permission") {
-		t.Fatalf("expected permission warning line, got %q", got)
+	if !strings.Contains(got, "┃ ⚠ Subagent @explore (Install dependencies) requires permission") {
+		t.Fatalf("expected permission warning line with thick left border, got %q", got)
 	}
 
-	if !strings.Contains(got, "bash · npm install express") {
-		t.Fatalf("expected tool and target line, got %q", got)
+	if !strings.Contains(got, "┃ bash · npm install express") {
+		t.Fatalf("expected tool and target line with thick left border, got %q", got)
 	}
 
-	if !strings.Contains(got, "ctrl+y allow once • ctrl+g manage subagent") {
-		t.Fatalf("expected action hints, got %q", got)
+	if !strings.Contains(got, "┃ ctrl+y allow once • ctrl+g manage subagent") {
+		t.Fatalf("expected action hints with thick left border, got %q", got)
 	}
 
 	// Active slot hides the alert

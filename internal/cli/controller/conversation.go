@@ -71,6 +71,7 @@ type conversationHooks struct {
 	onTaskUpdated      func(task api.Task)
 	onError            func(title, detail string)
 	onRefreshWarnings  func()
+	onTurnSettled      func(at time.Time)
 }
 
 // conversationAccumulator folds TimelineEntries and SSE events into view messages,
@@ -228,11 +229,20 @@ func (s *Controller) newConversationAccumulator() *conversationAccumulator {
 						Thinking: entry.Effort.To,
 					}))
 				}
+			case api.TimelineKindCompacted:
+				if s.Session.Get().Session != nil {
+					s.Session.Update(kites.Bind((*uistate.SessionState).SetLastActivityAt, time.Now()))
+				}
 			}
 		},
 		onTaskUpdated:     kites.Action(s.Session, (*uistate.SessionState).UpsertTask),
 		onError:           s.AppendError,
 		onRefreshWarnings: s.RefreshWorkspaceWarnings,
+		onTurnSettled: func(at time.Time) {
+			if s.Session.Get().Session != nil {
+				s.Session.Update(kites.Bind((*uistate.SessionState).SetLastActivityAt, at))
+			}
+		},
 	}
 
 	return acc
@@ -522,6 +532,7 @@ func (acc *conversationAccumulator) cancelPendingUser(id string, err error) {
 		acc.status = uistate.StreamFailed
 		acc.sessionStatus = api.StatusIdle
 		acc.err = err
+		acc.endTurnLocked()
 	}
 	acc.publishLocked()
 	acc.store.AppendError("Error", err.Error())

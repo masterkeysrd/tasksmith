@@ -1,0 +1,117 @@
+package state_test
+
+import (
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
+	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
+)
+
+func TestCLISettingsTipsRoundTripPreservesAttribution(t *testing.T) {
+	testutils.SetupXDG(t, "cli-settings-tips")
+
+	app := state.NewApp()
+	if !app.Get().TipsEnabled {
+		t.Fatal("expected TipsEnabled default to be true")
+	}
+
+	if !state.LoadTipsEnabled() {
+		t.Fatal("expected LoadTipsEnabled default to be true when settings.json is absent")
+	}
+
+	// Seed settings.json via daemon UpdateGlobalAttribution with angle brackets.
+	if err := workspace.UpdateGlobalAttribution(api.DefaultAttributionSettings()); err != nil {
+		t.Fatalf("UpdateGlobalAttribution: %v", err)
+	}
+
+	// Disable tips from CLI and verify attribution + unescaped angle brackets survive.
+	if err := state.SaveTipsEnabled(app, false); err != nil {
+		t.Fatalf("SaveTipsEnabled(false): %v", err)
+	}
+
+	if app.Get().TipsEnabled {
+		t.Fatal("expected reactive AppState.TipsEnabled to become false")
+	}
+
+	if state.LoadTipsEnabled() {
+		t.Fatal("expected LoadTipsEnabled() to return false after save")
+	}
+
+	globalPath, err := workspace.GlobalSettingsPath()
+	if err != nil {
+		t.Fatalf("GlobalSettingsPath: %v", err)
+	}
+
+	info, err := os.Stat(globalPath)
+	if err != nil {
+		t.Fatalf("stat settings.json: %v", err)
+	}
+
+	if perm := info.Mode().Perm(); perm != 0o600 {
+		t.Errorf("settings.json mode = %o, want 0600", perm)
+	}
+
+	raw, err := os.ReadFile(globalPath)
+	if err != nil {
+		t.Fatalf("read settings.json: %v", err)
+	}
+
+	content := string(raw)
+	if !strings.Contains(content, api.DefaultCommitAttribution) || strings.Contains(content, `\u003c`) {
+		t.Fatalf("expected unescaped attribution angle brackets after CLI write, got:\n%s", content)
+	}
+
+	wsSettings, err := workspace.LoadGlobalSettings()
+	if err != nil {
+		t.Fatalf("workspace.LoadGlobalSettings: %v", err)
+	}
+
+	if wsSettings.Attribution == nil ||
+		wsSettings.Attribution.Commit == nil ||
+		*wsSettings.Attribution.Commit != api.DefaultCommitAttribution {
+		t.Fatalf("expected attribution preserved, got %+v", wsSettings.Attribution)
+	}
+
+	if wsSettings.CLI == nil || wsSettings.CLI.TipsEnabled() {
+		t.Fatalf("expected cli.tips=false in workspace settings, got %+v", wsSettings.CLI)
+	}
+
+	// Now update attribution from daemon side and verify cli.tips=false survives.
+	if err := workspace.UpdateGlobalAttribution(api.DisabledAttributionSettings()); err != nil {
+		t.Fatalf("UpdateGlobalAttribution(disabled): %v", err)
+	}
+
+	if state.LoadTipsEnabled() {
+		t.Fatal("expected cli.tips=false to survive daemon attribution update")
+	}
+
+	// LoadCLISettings populates a fresh AppStore from disk.
+	fresh := state.NewApp()
+	state.LoadCLISettings(fresh)
+
+	if fresh.Get().TipsEnabled {
+		t.Fatal("expected LoadCLISettings to load false from disk")
+	}
+
+	// Re-enabling tips preserves disabled attribution and updates store.
+	if err := state.SaveTipsEnabled(fresh, true); err != nil {
+		t.Fatalf("SaveTipsEnabled(true): %v", err)
+	}
+
+	if !fresh.Get().TipsEnabled || !state.LoadTipsEnabled() {
+		t.Fatal("expected tips to be re-enabled")
+	}
+
+	wsSettings, err = workspace.LoadGlobalSettings()
+	if err != nil {
+		t.Fatalf("workspace.LoadGlobalSettings after re-enable: %v", err)
+	}
+
+	if wsSettings.Attribution == nil || wsSettings.Attribution.Commit == nil || *wsSettings.Attribution.Commit != "" {
+		t.Fatalf("expected disabled attribution preserved after re-enabling tips, got %+v", wsSettings.Attribution)
+	}
+}
