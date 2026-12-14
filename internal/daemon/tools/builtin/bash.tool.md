@@ -94,19 +94,24 @@ Commands normally run inside the OS sandbox. Some commands genuinely need host a
 - **Creating commits** (only when explicitly asked):
   1. Run `git status`, `git diff`, and `git log -n 5` in parallel in a single message.
   2. Stage only relevant files (do not stage unrelated pre-existing changes or secrets; never update `git config`, never use `-i` or empty commits, use `-m` on rebase, and do not push unless asked).
-  3. Commit via HEREDOC, fix + retry once if a pre-commit hook fails, and verify with `git status`:
+  3. Commit via HEREDOC, fix + retry once if a pre-commit hook fails, and verify with `git status`{{if and .Attribution .Attribution.Commit}} (always include the attribution trailer below){{else}} (do not add `Co-Authored-By` or AI attribution trailers to commit messages){{end}}:
      ```sh
      git commit -m "$(cat <<'EOF'
-     Commit message here.
+     Commit message here.{{if and .Attribution .Attribution.Commit}}
+
+     {{.Attribution.Commit}}{{end}}
      EOF
      )"
      ```{{if .Environment.GhAvailable}}
 - **Pull requests** (`gh`, when asked):
   1. Run `git status`, `git diff`, remote tracking check, and `git log` + `git diff main...HEAD` in parallel.
-  2. Create a branch, commit, and push with `-u` if needed; summarize **all** changes since diverging from `main` (1–2 "why"-focused bullets):
+  2. Create a branch, commit, and push with `-u` if needed; summarize **all** changes since diverging from `main` (1–2 "why"-focused bullets){{if and .Attribution .Attribution.PR}} and include the attribution footer below{{else}} (do not add AI attribution footers to pull request bodies){{end}}:
      ```sh
      gh pr create --title "title" --body "$(cat <<'EOF'
-     Summary here.
+     Summary here.{{if and .Attribution .Attribution.PR}}
+
+     ---
+     {{.Attribution.PR}}{{end}}
      EOF
      )"
      ```{{end}}

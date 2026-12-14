@@ -23,35 +23,37 @@ const (
 	StepCredentials  OnboardingStep = "credentials"
 	StepMode         OnboardingStep = "mode"
 	StepTools        OnboardingStep = "tools"
+	StepAttribution  OnboardingStep = "attribution"
 	StepReview       OnboardingStep = "review"
 	StepDone         OnboardingStep = "done"
 )
 
 // OnboardingState encapsulates the mutable draft state of the onboarding wizard.
 type OnboardingState struct {
-	Active           bool
-	IsSetupCmd       bool
-	Step             OnboardingStep
-	History          []OnboardingStep
-	Workspace        string
-	Status           api.WorkspaceStatus
-	Scope            string // "user", "workspace", "project"
-	SelectedProvider string
-	APIKey           string
-	Endpoint         string
-	AuthType         string
-	AuthEnv          string
-	DefaultMode      api.PermissionMode
-	DisabledTools    map[string]bool
-	DisabledMCPs     map[string]bool
-	Verifying        bool
-	VerifyError      string
-	OAuthAuthURL     string
-	OAuthStatus      string // "idle", "authorizing", "authenticated", "error"
-	OAuthAccount     string
-	OAuthError       string
-	OfferInit        bool
-	Completed        bool
+	Active             bool
+	IsSetupCmd         bool
+	Step               OnboardingStep
+	History            []OnboardingStep
+	Workspace          string
+	Status             api.WorkspaceStatus
+	Scope              string // "user", "workspace", "project"
+	SelectedProvider   string
+	APIKey             string
+	Endpoint           string
+	AuthType           string
+	AuthEnv            string
+	DefaultMode        api.PermissionMode
+	AttributionEnabled bool
+	DisabledTools      map[string]bool
+	DisabledMCPs       map[string]bool
+	Verifying          bool
+	VerifyError        string
+	OAuthAuthURL       string
+	OAuthStatus        string // "idle", "authorizing", "authenticated", "error"
+	OAuthAccount       string
+	OAuthError         string
+	OfferInit          bool
+	Completed          bool
 }
 
 func newOnboardingStore(req state.OnboardingRequest) *kites.Store[OnboardingState] {
@@ -73,18 +75,24 @@ func newOnboardingStore(req state.OnboardingRequest) *kites.Store[OnboardingStat
 		firstStep = StepProviderSrc
 	}
 
+	attributionEnabled := true
+	if status.Attribution != nil {
+		attributionEnabled = status.Attribution.IsEnabled()
+	}
+
 	return kites.Create(OnboardingState{
-		Active:           true,
-		IsSetupCmd:       req.IsSetupCmd,
-		Step:             firstStep,
-		History:          nil,
-		Workspace:        req.Workspace,
-		Status:           status,
-		Scope:            scope,
-		DefaultMode:      api.ModeDefault,
-		DisabledTools:    make(map[string]bool),
-		DisabledMCPs:     make(map[string]bool),
-		SelectedProvider: defaultProviderFromStatus(status),
+		Active:             true,
+		IsSetupCmd:         req.IsSetupCmd,
+		Step:               firstStep,
+		History:            nil,
+		Workspace:          req.Workspace,
+		Status:             status,
+		Scope:              scope,
+		DefaultMode:        api.ModeDefault,
+		AttributionEnabled: attributionEnabled,
+		DisabledTools:      make(map[string]bool),
+		DisabledMCPs:       make(map[string]bool),
+		SelectedProvider:   defaultProviderFromStatus(status),
 	})
 }
 
@@ -154,6 +162,15 @@ func (state *OnboardingState) SetOnboardingMode(mode api.PermissionMode) {
 	state.DefaultMode = mode
 }
 
+// SetOnboardingAttribution updates whether git commit and PR attribution is enabled.
+func (s onboardingActions) SetOnboardingAttribution(enabled bool) {
+	s.Update(kites.Bind((*OnboardingState).SetOnboardingAttribution, enabled))
+}
+
+func (state *OnboardingState) SetOnboardingAttribution(enabled bool) {
+	state.AttributionEnabled = enabled
+}
+
 // ToggleOnboardingTool toggles a tool between enabled and disabled.
 func (s onboardingActions) ToggleOnboardingTool(tool string) {
 	s.Update(kites.Bind((*OnboardingState).ToggleOnboardingTool, tool))
@@ -193,26 +210,43 @@ func (s onboardingActions) GoToStep(targetStep OnboardingStep) {
 
 func (state *OnboardingState) GoToStep(targetStep OnboardingStep) {
 	if targetStep == StepTools && state.Scope == "user" {
-		targetStep = StepReview
+		targetStep = StepAttribution
 	}
 
 	if state.Step != targetStep {
-		state.History = append(state.History, state.Step)
+		state.History = append(slices.Clone(state.History), state.Step)
 		state.Step = targetStep
 	}
 }
 
-// GoBack pops the previous step from History, or cancels if history is empty.
+// GoBack pops the previous step from History, or returns false if history is empty.
 func (s onboardingActions) GoBack() bool {
-	state := s.Get()
+	if len(s.Get().History) == 0 {
+		return false
+	}
+
+	var moved bool
+	s.Update(func(snapshot *OnboardingState) {
+		moved = snapshot.GoBack()
+	})
+
+	return moved
+}
+
+// GoBack pops the previous step from History immutably, returning false when at the first step.
+func (state *OnboardingState) GoBack() bool {
 	if len(state.History) == 0 {
 		return false
 	}
-	prev := state.History[len(state.History)-1]
-	s.Update(func(snapshot *OnboardingState) {
-		snapshot.History = snapshot.History[:len(snapshot.History)-1]
-		snapshot.Step = prev
-	})
+
+	last := len(state.History) - 1
+	state.Step = state.History[last]
+
+	if last == 0 {
+		state.History = nil
+	} else {
+		state.History = slices.Clone(state.History[:last])
+	}
 
 	return true
 }
@@ -252,6 +286,7 @@ func CompleteOnboarding(
 		AuthType:      state.AuthType,
 		AuthEnv:       state.AuthEnv,
 		DefaultMode:   state.DefaultMode,
+		Attribution:   resolvedOnboardingAttribution(state),
 		DisabledTools: disabledTools,
 		DisabledMCPs:  disabledMcps,
 	}
@@ -291,4 +326,16 @@ func (s OnboardingState) ProviderSummary(providerName string) *api.ProviderSumma
 	}
 
 	return nil
+}
+
+func resolvedOnboardingAttribution(state OnboardingState) *api.AttributionSettings {
+	if !state.AttributionEnabled {
+		return api.DisabledAttributionSettings()
+	}
+
+	if state.Status.Attribution != nil && state.Status.Attribution.IsEnabled() {
+		return state.Status.Attribution.Clone()
+	}
+
+	return api.DefaultAttributionSettings()
 }

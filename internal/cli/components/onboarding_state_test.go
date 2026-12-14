@@ -129,6 +129,51 @@ func TestOnboardingNavigationAndToggles(t *testing.T) {
 	}
 }
 
+func TestOnboardingHistoryImmutability(t *testing.T) {
+	s := OnboardingState{
+		Step:    StepProviderSrc,
+		Scope:   "workspace",
+		History: make([]OnboardingStep, 0, 4),
+	}
+
+	s.GoToStep(StepMode)
+	firstHist := s.History
+
+	s.GoToStep(StepTools)
+	secondHist := s.History
+
+	// Going back and branching to a different step must not overwrite earlier snapshots.
+	if !s.GoBack() {
+		t.Fatal("expected GoBack to succeed")
+	}
+
+	if s.Step != StepMode {
+		t.Fatalf("expected StepMode after GoBack, got %v", s.Step)
+	}
+
+	s.GoToStep(StepAttribution)
+
+	if len(firstHist) != 1 || firstHist[0] != StepProviderSrc {
+		t.Fatalf("first history snapshot mutated: %+v", firstHist)
+	}
+
+	if len(secondHist) != 2 || secondHist[0] != StepProviderSrc || secondHist[1] != StepMode {
+		t.Fatalf("second history snapshot mutated: %+v", secondHist)
+	}
+
+	if !s.GoBack() || s.Step != StepMode {
+		t.Fatalf("expected StepMode after GoBack, got %v", s.Step)
+	}
+
+	if !s.GoBack() || s.Step != StepProviderSrc || len(s.History) != 0 {
+		t.Fatalf("expected StepProviderSrc with empty history, got step=%v hist=%+v", s.Step, s.History)
+	}
+
+	if s.GoBack() {
+		t.Fatal("expected GoBack to return false when history is empty")
+	}
+}
+
 // TestOnboardingUserScopeSkipsToolsStep pins the deterministic-availability
 // behavior: the user scope has no repository to write WORKSPACE.md policies
 // into, so the tool-selection step is skipped entirely.
@@ -150,8 +195,95 @@ func TestOnboardingUserScopeSkipsToolsStep(t *testing.T) {
 	st.GoToStep(StepTools)
 
 	s := st.Get()
-	if s.Step != StepReview {
-		t.Fatalf("expected user scope to skip StepTools and land on review, got %v", s.Step)
+	if s.Step != StepAttribution {
+		t.Fatalf("expected user scope to skip StepTools and land on attribution, got %v", s.Step)
+	}
+
+	st.GoToStep(StepReview)
+
+	if s := st.Get(); s.Step != StepReview {
+		t.Fatalf("expected StepReview after StepAttribution, got %v", s.Step)
+	}
+}
+
+func TestOnboardingAttributionStateAndResolution(t *testing.T) {
+	// 1. First-run setup (nil Attribution) defaults to enabled in the wizard.
+	firstRun := onboardingActions{
+		newOnboardingStore(state.OnboardingRequest{
+			Workspace: "/workspace/test",
+			Status:    api.WorkspaceStatus{Path: "/workspace/test", IsTrusted: true},
+		}),
+	}
+
+	if !firstRun.Get().AttributionEnabled {
+		t.Fatal("expected first-run onboarding to default AttributionEnabled=true")
+	}
+
+	got := resolvedOnboardingAttribution(firstRun.Get())
+	if got == nil || !got.IsEnabled() ||
+		got.Commit == nil || *got.Commit != api.DefaultCommitAttribution ||
+		got.PR == nil || *got.PR != api.DefaultPRAttribution {
+		t.Fatalf("resolvedOnboardingAttribution (first-run default) = %+v", got)
+	}
+
+	firstRun.SetOnboardingAttribution(false)
+
+	disabled := resolvedOnboardingAttribution(firstRun.Get())
+	if disabled == nil || disabled.IsEnabled() ||
+		disabled.Commit == nil || *disabled.Commit != "" ||
+		disabled.PR == nil || *disabled.PR != "" {
+		t.Fatalf("resolvedOnboardingAttribution (disabled) = %+v", disabled)
+	}
+
+	// 2. Re-running /setup preserves custom enabled attribution when kept enabled.
+	customCommit := "Assisted-by: Custom"
+	customPR := "Custom PR footer"
+	reRunEnabled := onboardingActions{
+		newOnboardingStore(state.OnboardingRequest{
+			Workspace: "/workspace/test",
+			Status: api.WorkspaceStatus{
+				Path:      "/workspace/test",
+				IsTrusted: true,
+				Attribution: &api.AttributionSettings{
+					Commit: &customCommit,
+					PR:     &customPR,
+				},
+			},
+		}),
+	}
+
+	if !reRunEnabled.Get().AttributionEnabled {
+		t.Fatal("expected re-run with enabled attribution to start enabled")
+	}
+
+	preserved := resolvedOnboardingAttribution(reRunEnabled.Get())
+	if preserved.Commit == nil || *preserved.Commit != customCommit ||
+		preserved.PR == nil || *preserved.PR != customPR {
+		t.Fatalf("expected custom attribution to be preserved, got %+v", preserved)
+	}
+
+	// 3. Re-running /setup after disabling starts disabled and restores defaults if re-enabled.
+	reRunDisabled := onboardingActions{
+		newOnboardingStore(state.OnboardingRequest{
+			Workspace: "/workspace/test",
+			Status: api.WorkspaceStatus{
+				Path:        "/workspace/test",
+				IsTrusted:   true,
+				Attribution: api.DisabledAttributionSettings(),
+			},
+		}),
+	}
+
+	if reRunDisabled.Get().AttributionEnabled {
+		t.Fatal("expected re-run with disabled attribution to start disabled")
+	}
+
+	reRunDisabled.SetOnboardingAttribution(true)
+
+	restored := resolvedOnboardingAttribution(reRunDisabled.Get())
+	if restored.Commit == nil || *restored.Commit != api.DefaultCommitAttribution ||
+		restored.PR == nil || *restored.PR != api.DefaultPRAttribution {
+		t.Fatalf("expected default attribution when re-enabling, got %+v", restored)
 	}
 }
 

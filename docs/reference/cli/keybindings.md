@@ -195,7 +195,8 @@ While browsing history, the composer's bottom border is replaced by a centered r
 | `Enter` | Setup Wizard | Selects current option, confirms input, verifies credentials, or advances to the next step. |
 | `Tab` | Setup Wizard | Toggles between options (such as trust scope `Folder` vs `Parent`, or provider scope `User` vs `Workspace`). |
 | `Space` | Setup Wizard | Toggles selection checkbox for individual tools or MCP servers on the tools screen. |
-| `Esc` | Setup Wizard | Navigates back to the previous screen or exits the setup wizard. |
+| `Esc` / `Backspace` | Setup Wizard (step 2+) | Navigates back to the previous screen (outside text inputs). |
+| `Esc` | Setup Wizard (first step) | Closes `/setup` and returns to the REPL (or exits during initial startup onboarding). |
 
 ## Sandbox Editor (`/sandbox`)
 

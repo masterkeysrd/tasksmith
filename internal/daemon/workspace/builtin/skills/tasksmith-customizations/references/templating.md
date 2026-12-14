@@ -27,8 +27,9 @@ Common metadata is available as `Name`, `DisplayName` (falling back to `Name`), 
 | `.Skill`, `.Command`, `.Decision`, `.Rule` | Resource-specific metadata, directory, path, and relevant argument or routing fields. |
 | `.Environment` | Non-secret host metadata, working directory, Git state, and CLI tool availability probes (see below). Distinct from `{{.Env}}`, which holds a `Tool` or `MCP` manifest's own `spec.env` map. |
 | `.Limits` | Active tool output-spilling thresholds, built-in filesystem caps, and active model context/output token limits (see below). |
+| `.Attribution` | Resolved git commit trailer (`.Attribution.Commit`) and PR body footer (`.Attribution.PR`) merged from `$XDG_CONFIG_HOME/tasksmith/settings.json` and `$XDG_DATA_HOME/tasksmith/workspaces/<hash>/settings.json` (empty strings when disabled or unconfigured). |
 
-TaskSmith passes the active workspace, project, `.Environment`, and `.Limits` to its Agent, Tool (built-in and custom), Skill, Command, Rule, and Workspace renderers. Only agent rendering supplies a resolved agent (`HasTool`, `DeferredTools`, `ConditionalRules`); do not assume a skill or command receives the invoking agent's resolved capabilities. Context exists only when the project has one. Template `Path` values for resource objects may be constructed from a resource name and directory rather than the original manifest filename; use the skill directory returned by `load_skill` when accessing supporting files. Workspace rendering receives workspace context but not a project from TaskSmith.
+TaskSmith passes the active workspace, project, `.Environment`, `.Limits`, and `.Attribution` to its Agent, Tool (built-in and custom), Skill, Command, Rule, and Workspace renderers. Only agent rendering supplies a resolved agent (`HasTool`, `DeferredTools`, `ConditionalRules`); do not assume a skill or command receives the invoking agent's resolved capabilities. Context exists only when the project has one. Template `Path` values for resource objects may be constructed from a resource name and directory rather than the original manifest filename; use the skill directory returned by `load_skill` when accessing supporting files. Workspace rendering receives workspace context but not a project from TaskSmith.
 
 ### `.Environment` fields
 
@@ -70,6 +71,15 @@ Binary probes inspect the effective subprocess `PATH` (falling back to the sandb
 | `.Limits.ListMaxLimit` | int | Maximum `ls` entry limit (`500`). |
 | `.Limits.ContextTokens` | int | Active session model context window in tokens (`0` when unresolved). |
 | `.Limits.OutputTokens` | int | Active session model max output tokens (`0` when unresolved). |
+
+### `.Attribution` fields
+
+Configured in user-owned XDG `settings.json` files (`$XDG_CONFIG_HOME/tasksmith/settings.json` globally, optionally overridden per workspace in `$XDG_DATA_HOME/tasksmith/workspaces/<hash>/settings.json`, never in WARP manifests). Unconfigured fields default to `""` (disabled); setting a field to `""` in a project override disables a globally configured value.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `.Attribution.Commit` | string | Resolved git commit trailer line (e.g. `Co-Authored-By: TaskSmith <tasksmith-agentic[bot]@users.noreply.github.com>`), or `""` when disabled. |
+| `.Attribution.PR` | string | Resolved pull request body footer line (e.g. `*Generated with [TaskSmith](https://github.com/masterkeysrd/tasksmith)*`), or `""` when disabled. |
 
 A caller can supply additional globals through render options, but they are not universally available. For example, a custom agent or tool can adapt instructions to available CLI tools and active limits:
 

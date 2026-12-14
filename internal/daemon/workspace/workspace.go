@@ -164,6 +164,7 @@ type Workspace struct {
 	env           map[string]string
 	subprocessEnv map[string]string
 	runtimeEnv    RuntimeEnv
+	attribution   Attribution
 	catalog       *Catalog
 	mcp           MCPService
 }
@@ -233,6 +234,7 @@ func (w *Workspace) PrepareReload(ctx context.Context) (*Workspace, func(), erro
 		w.env = next.env
 		w.subprocessEnv = next.subprocessEnv
 		w.runtimeEnv = next.runtimeEnv
+		w.attribution = next.attribution
 		w.catalog = next.catalog
 		w.mcp = next.mcp
 	}
@@ -313,12 +315,18 @@ func (w *Workspace) Reload(ctx context.Context) error {
 		Restricted:    w.opts.restricted,
 	})
 
+	attribution, attrErr := LoadEffectiveAttribution(rootDir)
+	if attrErr != nil {
+		slog.Warn("workspace: unable to load attribution settings; defaulting to disabled", "error", attrErr)
+	}
+
 	w.registry = reg
 	w.rootDir = rootDir
 	w.env = loadedEnv
 	w.subprocessEnv = subEnv
 	w.runtimeEnv = runtimeEnv
-	w.catalog = newCatalogWithEnv(reg, w.cwd, rootDir, &runtimeEnv)
+	w.attribution = attribution
+	w.catalog = newCatalogWithEnv(reg, w.cwd, rootDir, &runtimeEnv, &attribution)
 	// The catalog is freshly built, so it carries no resource probe; re-install it
 	// against the runtime this workspace already has attached. The caller holds the
 	// workspace write lock, so w.mcp is read directly rather than through MCP().
@@ -673,4 +681,24 @@ func (w *Workspace) RuntimeEnvForDir(ctx context.Context, workDir string) Runtim
 	w.mu.RUnlock()
 
 	return env.ForDir(ctx, workDir, restricted)
+}
+
+// Attribution returns the effective git commit and pull request attribution
+// preferences for this workspace by merging global and per-workspace
+// settings.json files, falling back to the cached reload snapshot on read error.
+func (w *Workspace) Attribution() Attribution {
+	rootDir := w.RootDir()
+
+	attr, err := LoadEffectiveAttribution(rootDir)
+	if err != nil {
+		slog.Warn("workspace: load attribution settings", "root", rootDir, "error", err)
+
+		w.mu.RLock()
+		cached := w.attribution
+		w.mu.RUnlock()
+
+		return cached
+	}
+
+	return attr
 }

@@ -231,3 +231,76 @@ func TestScanGlobalMCPsIncludesHomeAgents(t *testing.T) {
 		t.Fatalf("scanGlobalMCPs() = %v, want %v", got, want)
 	}
 }
+
+func TestInitWorkspacePersistsAttributionSettings(t *testing.T) {
+	testutils.SetupXDG(t, "init-attribution")
+	ctx := t.Context()
+	dir := t.TempDir()
+	d := newTestDaemon(t)
+
+	// 1. Fresh status reports nil attribution (unconfigured -> disabled at runtime).
+	status, err := d.GetWorkspaceStatus(ctx, dir)
+	if err != nil {
+		t.Fatalf("GetWorkspaceStatus (initial): %v", err)
+	}
+
+	if status.Attribution != nil {
+		t.Fatalf("expected nil initial attribution, got %+v", status.Attribution)
+	}
+
+	// 2. InitWorkspace with enabled attribution persists to global settings.json
+	//    without creating any settings file inside the workspace root directory.
+	_, err = d.InitWorkspace(ctx, api.InitWorkspaceRequest{
+		CWD:         dir,
+		Scope:       "user",
+		Provider:    "ollama",
+		DefaultMode: api.ModeDefault,
+		Attribution: api.DefaultAttributionSettings(),
+	})
+	if err != nil {
+		t.Fatalf("InitWorkspace (enable): %v", err)
+	}
+
+	if _, statErr := os.Stat(filepath.Join(dir, "settings.json")); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("unexpected settings.json inside workspace root: %v", statErr)
+	}
+
+	status, err = d.GetWorkspaceStatus(ctx, dir)
+	if err != nil {
+		t.Fatalf("GetWorkspaceStatus (after enable): %v", err)
+	}
+
+	if status.Attribution == nil || !status.Attribution.IsEnabled() {
+		t.Fatalf("expected enabled attribution in workspace status, got %+v", status.Attribution)
+	}
+
+	eff, err := workspace.LoadEffectiveAttribution(dir)
+	if err != nil {
+		t.Fatalf("LoadEffectiveAttribution: %v", err)
+	}
+
+	if eff.Commit != api.DefaultCommitAttribution || eff.PR != api.DefaultPRAttribution {
+		t.Fatalf("effective attribution = %+v, want defaults", eff)
+	}
+
+	// 3. Re-running InitWorkspace with disabled attribution writes explicit empty strings.
+	_, err = d.InitWorkspace(ctx, api.InitWorkspaceRequest{
+		CWD:         dir,
+		Scope:       "user",
+		Provider:    "ollama",
+		DefaultMode: api.ModeDefault,
+		Attribution: api.DisabledAttributionSettings(),
+	})
+	if err != nil {
+		t.Fatalf("InitWorkspace (disable): %v", err)
+	}
+
+	status, err = d.GetWorkspaceStatus(ctx, dir)
+	if err != nil {
+		t.Fatalf("GetWorkspaceStatus (after disable): %v", err)
+	}
+
+	if status.Attribution == nil || status.Attribution.IsEnabled() {
+		t.Fatalf("expected disabled attribution in workspace status, got %+v", status.Attribution)
+	}
+}

@@ -119,11 +119,19 @@ func New(cfg Config) ([]tools.Tool, error) {
 	renderGlobals := maps.Clone(cfg.RenderGlobals)
 	if renderGlobals == nil {
 		var env workspace.RuntimeEnv
+		var attr workspace.Attribution
+
 		if cfg.Workspace != nil && cfg.Workspace.Catalog() != nil {
-			env = cfg.Workspace.Catalog().RuntimeEnv()
+			cat := cfg.Workspace.Catalog()
+			env = cat.RuntimeEnv()
+			attr = cat.Attribution()
 		}
 
-		renderGlobals = workspace.RenderGlobals(env, tools.DefaultRuntimeLimits(nil))
+		renderGlobals = workspace.RenderGlobals(
+			env,
+			tools.DefaultRuntimeLimits(nil),
+			workspace.AttributionGlobals(attr),
+		)
 	}
 
 	isAllowed := func(name string) bool {

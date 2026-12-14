@@ -14,11 +14,13 @@ TaskSmith adheres to the XDG Base Directory Specification for state persistence,
 | **Global Providers** | `~/.config/tasksmith/agents/providers/*.yaml` | User-tier model provider manifests available across all workspaces. | Permanent |
 | **Global Agents** | `~/.config/tasksmith/agents/agents/*.agent.md` | User-tier custom agent personas and instructions. | Permanent |
 | **Global Rules** | `~/.config/tasksmith/permissions.json` | Persistent machine-wide permission allow and deny rules. | Permanent |
+| **Global Settings** | `~/.config/tasksmith/settings.json` | Machine-wide daemon preferences such as git commit and PR attribution trailers (`0600`). | Permanent |
 | **Provider Credentials** | `$XDG_DATA_HOME/tasksmith/credentials/` | OAuth 2.0 PKCE credentials with restricted permissions (`0600`). | Permanent |
 | **Trust Store** | `~/.local/share/tasksmith/trust.json` | Machine-wide trusted directories registry, trust scopes (`folder` / `parent`), and executable fingerprints (`$XDG_DATA_HOME`). | Permanent |
 | **Workspace Metadata** | `~/.local/share/tasksmith/workspaces/<hash>/workspace.json` | Workspace schema version and binary version for automated upgrade migrations. | Permanent |
 | **Workspace DB** | `~/.local/share/tasksmith/workspaces/<hash>/tasksmith.db` | SQLite database storing turn journals, messages, and session state (`$XDG_DATA_HOME`). | Permanent |
 | **Project Rules** | `~/.local/share/tasksmith/workspaces/<hash>/permissions.json` | Project-scoped persistent permission allow and deny rules. | Permanent |
+| **Project Settings** | `~/.local/share/tasksmith/workspaces/<hash>/settings.json` | Project-scoped daemon preference overrides (e.g., per-workspace attribution overrides; never committed to git). | Permanent |
 | **Runtime Socket** | `$XDG_RUNTIME_DIR/tasksmith/brain.sock` | Active Unix domain IPC socket used by CLI and daemon. | Ephemeral |
 | **Fallback Socket** | `~/.local/state/tasksmith/run/brain.sock` | Socket location when `XDG_RUNTIME_DIR` is unset (runtime home resolves under `$XDG_STATE_HOME`). | Ephemeral |
 | **Process Lock** | `$XDG_RUNTIME_DIR/tasksmith/brain.lock` | File lock ensuring a single background daemon runs per user. | Ephemeral |
@@ -74,6 +76,31 @@ IDs are trimmed and matched case-insensitively. Unknown IDs, duplicates after th
 | :--- | :--- | :--- |
 | Global | `$XDG_CONFIG_HOME/tasksmith/sandbox.json` | `/sandbox` → Global |
 | Project | `$XDG_DATA_HOME/tasksmith/workspaces/<hash>/sandbox.json` | `/sandbox` → Project |
+
+## Daemon settings (`settings.json`)
+
+Optional dual-scope JSON settings for daemon-wide runtime preferences, read live without modifying the repository:
+
+| Scope | Path | Precedence |
+| :--- | :--- | :--- |
+| Project | `$XDG_DATA_HOME/tasksmith/workspaces/<hash>/settings.json` | Highest (overrides global per field) |
+| Global | `$XDG_CONFIG_HOME/tasksmith/settings.json` | User-wide default (written by `/setup`) |
+
+```json
+{
+  "attribution": {
+    "commit": "Co-Authored-By: TaskSmith <tasksmith-agentic[bot]@users.noreply.github.com>",
+    "pr": "*Generated with [TaskSmith](https://github.com/masterkeysrd/tasksmith)*"
+  }
+}
+```
+
+| Field | Type | Default (unconfigured) | Behavior |
+| :--- | :--- | :--- | :--- |
+| `attribution.commit` | string (optional) | `""` (disabled) | Trailer appended to `git commit` guidance in the `bash` tool. Omit to inherit from global; set to `""` to explicitly disable and instruct agents not to add AI co-author trailers. |
+| `attribution.pr` | string (optional) | `""` (disabled) | Footer appended below a `---` rule in `gh pr create` guidance. Omit to inherit from global; set to `""` to explicitly disable PR attribution footers. |
+
+During first-run onboarding and `/setup`, the **Git & PR Attribution** step defaults to enabled (showing the exact commit trailer and PR footer preview) and writes the user's choice to `$XDG_CONFIG_HOME/tasksmith/settings.json`. Unconfigured headless runs default to disabled.
 
 ## See Also
 

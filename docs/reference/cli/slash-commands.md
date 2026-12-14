@@ -37,7 +37,7 @@ The session status shows the model resolved by the daemon and the thinking that 
 | **`/tools`** | | *(none)* | Opens the interactive tools browser to inspect tool status, scope, safety annotations, and JSON schemas, and to reload workspace tools. See [Tools Browser](#tools-browser-tools). |
 | **`/mcp`** | `/mcps` | `[auth <name>\|restart <name>]` | With no subcommand, opens the interactive MCP browser to inspect servers, run prompts, attach resources, authorize, and restart. `auth` and `restart` act directly on one named server without a confirmation. See [MCP Browser](#mcp-browser-mcp). |
 | **`/providers`** | `/provider` | *(none)* | Opens the interactive provider browser to enable/disable, manage models, browse catalogs, and add configured model providers from their WARP manifests, with an `F2` alias editor shared with `/model`. See [Providers Browser](#providers-browser-providers). |
-| **`/setup`** | | *(none)* | Opens the interactive workspace onboarding and configuration wizard to reconfigure providers, scopes, permissions, tools, or MCP servers. |
+| **`/setup`** | | *(none)* | Opens the interactive workspace onboarding and configuration wizard to reconfigure providers, scopes, permissions, tools, MCP servers, or git/PR attribution. |
 | **`/login`** | `/auth`, `/signin` | `[provider]` | Opens the provider sign-in screen to authorize an OAuth provider (e.g. Antigravity) through the daemon. With no provider, resolves automatically when exactly one OAuth provider exists. See [Provider Sign-In (`/login`)](#provider-sign-in-login). |
 | **`/statusline`** | `/status` | *(none)* | Opens the interactive editor to toggle, reorder, and move segments between rows, with a compact option and live preview; saves to `statusline.json`. See [Status Line Editor](#status-line-editor-statusline). |
 | **`/warnings`** | | *(none)* | Opens the interactive list of active workspace and MCP warnings. See [Warnings View](#warnings-view-warnings). |
@@ -342,7 +342,7 @@ The inspector shows the tool name with its scope, status, and estimated token co
 
 ## Onboarding & Setup Wizard (`/setup`)
 
-When TaskSmith is launched for the first time in an unconfigured directory, or when explicitly invoking `/setup`, the interactive wizard shows the animated TaskSmith mascot and the current workspace path in its header. It guides configuration across seven screens:
+When TaskSmith is launched for the first time in an unconfigured directory, or when explicitly invoking `/setup`, the interactive wizard shows the animated TaskSmith mascot and the current workspace path in its header. It guides configuration across eight screens:
 
 1. **Trust Prompt**: Review detected executable configurations (`.agents/tools/`, `.agents/mcps/`, `.env`) and grant folder or parent trust, or proceed in restricted mode.
 2. **Provider Source**: Choose whether to reuse machine-wide global providers or configure project-specific credentials.
@@ -350,7 +350,8 @@ When TaskSmith is launched for the first time in an unconfigured directory, or w
 4. **Credentials**: Enter and verify provider API keys, authenticate via browser OAuth (e.g. Google Cloud Code for Antigravity), or configure custom endpoints with real-time verification.
 5. **Default Mode**: Choose the initial permission mode (`default`, `accept_edits`, `plan`, `ask`, `auto`).
 6. **Tools & MCPs**: Selectively enable or disable built-in tools and global MCP servers. Skipped when the chosen provider scope is `User`, since these choices are recorded as repository `WORKSPACE.md` policy exclusions.
-7. **Review & Write**: Review configured settings, write out manifests, and optionally offer `/init`.
+7. **Git & PR Attribution**: Preview and choose whether to include TaskSmith's git commit trailer and PR body footer (enabled by default during first setup; can be disabled here or customized anytime in `$XDG_CONFIG_HOME/tasksmith/settings.json`).
+8. **Review & Write**: Review configured settings, write out manifests and user settings, and optionally offer `/init`.
 
 For the **Claude Code** and **GitHub Copilot** presets, install `claude` or `copilot` on the daemon host before setup and complete the vendor's sign-in in the browser there. See [Provider Sign-In](#provider-sign-in-login).
 

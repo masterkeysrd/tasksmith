@@ -135,8 +135,29 @@ func (s *Session) runtimeLimits() workspace.RuntimeLimits {
 	return limits
 }
 
+func (s *Session) attribution() workspace.Attribution {
+	rootDir := s.workspace.RootDir()
+
+	attr, err := workspace.LoadEffectiveAttribution(rootDir)
+	if err != nil {
+		s.logger.Warn(
+			"failed to load attribution settings",
+			log.String("root", rootDir),
+			log.String("error", err.Error()),
+		)
+
+		return s.workspace.Catalog().Attribution()
+	}
+
+	return attr
+}
+
 func (s *Session) baseRenderGlobals() map[string]any {
-	return workspace.RenderGlobals(s.runtimeEnv(), s.runtimeLimits())
+	return workspace.RenderGlobals(
+		s.runtimeEnv(),
+		s.runtimeLimits(),
+		workspace.AttributionGlobals(s.attribution()),
+	)
 }
 
 func (s *Session) renderSystemPrompt(agentName string, baseGlobals map[string]any) string {

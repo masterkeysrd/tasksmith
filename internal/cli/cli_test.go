@@ -41,6 +41,126 @@ func TestAppSwitchesBetweenShellAndOnboarding(t *testing.T) {
 	})
 }
 
+func TestSetupEscClosesOnboardingWithoutExitingApp(t *testing.T) {
+	b := mock.New(100, 40)
+
+	c, err := client.New("/tmp/mock.sock")
+	if err != nil {
+		t.Fatalf("failed to create client: %v", err)
+	}
+
+	ui, errCh, _ := startRun(t, Options{
+		Client:    c,
+		Workspace: "/tmp/ws",
+		Backend:   b,
+	})
+
+	waitFor(t, func() bool {
+		return b.LastFrame().Surface != nil
+	}, "initial REPL render")
+
+	ui.StartOnboarding("/tmp/ws", api.WorkspaceStatus{
+		Path:        "/tmp/ws",
+		IsTrusted:   true,
+		Attribution: api.DefaultAttributionSettings(),
+		GlobalProviders: []api.ProviderSummary{
+			{Name: "anthropic", HasKey: true},
+		},
+	}, true)
+
+	waitFor(t, func() bool {
+		out := testutils.SurfaceText(b)
+
+		return strings.Contains(out, "How should this workspace connect to models?") &&
+			strings.Contains(out, "esc cancel")
+	}, "/setup first step")
+
+	// Advance to ModeStep, then mutate AppState (deep-cloning Attribution pointer)
+	// to verify the wizard does not reset its store or lose history.
+	b.PostEvent(&backend.RawKeyEvent{Code: key.KeyEnter})
+
+	waitFor(t, func() bool {
+		return strings.Contains(testutils.SurfaceText(b), "Default permission mode")
+	}, "ModeStep render")
+
+	ui.App.Update(kites.Bind((*state.AppState).SetHint, "daemon reconnected"))
+	time.Sleep(30 * time.Millisecond)
+
+	if out := testutils.SurfaceText(b); !strings.Contains(out, "Default permission mode") {
+		t.Fatalf("AppState update reset onboarding wizard off ModeStep:\n%s", out)
+	}
+
+	// Esc steps back to ProviderSourceStep.
+	b.PostEvent(&backend.RawKeyEvent{Code: key.KeyEscape})
+
+	waitFor(t, func() bool {
+		return strings.Contains(testutils.SurfaceText(b), "How should this workspace connect to models?")
+	}, "return to ProviderSourceStep")
+
+	// Esc on the first step of /setup closes onboarding and returns to the REPL.
+	b.PostEvent(&backend.RawKeyEvent{Code: key.KeyEscape})
+
+	waitFor(t, func() bool {
+		out := testutils.SurfaceText(b)
+
+		return ui.App.Get().Onboarding == nil &&
+			!strings.Contains(out, "TaskSmith setup") &&
+			strings.Contains(out, "daemon reconnected") &&
+			strings.Contains(out, ">")
+	}, "return to REPL after /setup Esc")
+
+	select {
+	case runErr := <-errCh:
+		t.Fatalf("pressing Esc on /setup first step exited the CLI (err=%v)", runErr)
+	default:
+	}
+}
+
+func TestStartupOnboardingEscExitsApp(t *testing.T) {
+	b := mock.New(100, 40)
+
+	c, err := client.New("/tmp/mock.sock")
+	if err != nil {
+		t.Fatalf("failed to create client: %v", err)
+	}
+
+	ui, errCh, _ := startRun(t, Options{
+		Client:    c,
+		Workspace: "/tmp/ws",
+		Backend:   b,
+	})
+
+	waitFor(t, func() bool {
+		return b.LastFrame().Surface != nil
+	}, "initial REPL render")
+
+	ui.StartOnboarding("/tmp/ws", api.WorkspaceStatus{
+		Path:      "/tmp/ws",
+		IsTrusted: true,
+		GlobalProviders: []api.ProviderSummary{
+			{Name: "anthropic", HasKey: true},
+		},
+	}, false)
+
+	waitFor(t, func() bool {
+		out := testutils.SurfaceText(b)
+
+		return strings.Contains(out, "How should this workspace connect to models?") &&
+			strings.Contains(out, "esc exit")
+	}, "startup onboarding first step")
+
+	b.PostEvent(&backend.RawKeyEvent{Code: key.KeyEscape})
+
+	select {
+	case runErr := <-errCh:
+		if runErr != nil {
+			t.Fatalf("expected nil error on startup onboarding Esc exit, got: %v", runErr)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for app to exit on startup onboarding Esc")
+	}
+}
+
 func waitFor(t *testing.T, condition func() bool, msg string) {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)

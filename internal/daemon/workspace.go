@@ -413,6 +413,14 @@ func (d *Daemon) GetWorkspaceStatus(ctx context.Context, rawWS string) (*api.Wor
 		missingCredentials = d.checkMissingCredentials(cleanDir)
 	}
 
+	var attribution *api.AttributionSettings
+
+	if globalSettings, settingsErr := workspace.LoadGlobalSettings(); settingsErr != nil {
+		d.logger.Warn("failed to load global settings for workspace status", log.String("error", settingsErr.Error()))
+	} else {
+		attribution = globalSettings.Attribution.Clone()
+	}
+
 	needsOnboarding := (!isTrusted || fpChanged || !isConfigured || len(missingCredentials) > 0)
 
 	return &api.WorkspaceStatus{
@@ -430,6 +438,7 @@ func (d *Daemon) GetWorkspaceStatus(ctx context.Context, rawWS string) (*api.Wor
 		GlobalProviders:    globalProviders,
 		GlobalMCPs:         globalMCPs,
 		MissingCredentials: missingCredentials,
+		Attribution:        attribution,
 		NeedsOnboarding:    needsOnboarding,
 	}, nil
 }
@@ -505,6 +514,12 @@ func (d *Daemon) InitWorkspace(ctx context.Context, req api.InitWorkspaceRequest
 	if req.DefaultMode != "" {
 		if err := permissions.UpdateGlobal(req.DefaultMode); err != nil {
 			return nil, fmt.Errorf("daemon: update default permission mode: %w", err)
+		}
+	}
+
+	if req.Attribution != nil {
+		if err := workspace.UpdateGlobalAttribution(req.Attribution); err != nil {
+			return nil, fmt.Errorf("daemon: update attribution settings: %w", err)
 		}
 	}
 

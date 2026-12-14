@@ -3,6 +3,7 @@ package components
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -43,8 +44,10 @@ func NewOnboardingWizardStyles(s *theme.Scheme) OnboardingWizardStyles {
 			Border(style.RoundedBorder().Color(s.Color.Border.Default)).
 			Padding(1).
 			MarginBottom(1),
-		Row:     c.Row,
-		Summary: c.Column.MarginBottom(1),
+		Row: c.Row,
+		Summary: c.Column.
+			Display(style.DisplayFlex).
+			MarginBottom(1),
 	}
 }
 
@@ -62,7 +65,7 @@ var OnboardingWizard = kx.FC("OnboardingWizard", func(props OnboardingWizardProp
 	appStore := controller.Use()
 	obStore := kx.UseMemo(func() *kites.Store[OnboardingState] {
 		return newOnboardingStore(props.Request)
-	}, props.Request)
+	}, props.Request.ID, props.Request.Workspace, props.Request.IsSetupCmd)
 	st := onboardingActions{obStore}
 	state := kites.Use(obStore, func(s OnboardingState) OnboardingState { return s })
 	step := state.Step
@@ -97,6 +100,7 @@ var OnboardingWizard = kx.FC("OnboardingWizard", func(props OnboardingWizardProp
 		content = ProviderSourceStep.Props(ProviderSourceStepProps{
 			Draft:  st,
 			Wizard: props,
+			State:  state,
 		})
 	case StepProviderPick:
 		content = ProviderPickStep.Props(ProviderPickStepProps{
@@ -114,9 +118,16 @@ var OnboardingWizard = kx.FC("OnboardingWizard", func(props OnboardingWizardProp
 		content = ModeStep.Props(ModeStepProps{
 			Draft:  st,
 			Wizard: props,
+			State:  state,
 		})
 	case StepTools:
 		content = ToolsStep.Props(ToolsStepProps{
+			Draft:  st,
+			Wizard: props,
+			State:  state,
+		})
+	case StepAttribution:
+		content = AttributionStep.Props(AttributionStepProps{
 			Draft:  st,
 			Wizard: props,
 			State:  state,
@@ -159,11 +170,13 @@ var WizardHeader = kx.FC("WizardHeader", func(props WizardHeaderProps) kx.Node {
 		stepIndex = 2
 	case StepTools:
 		stepIndex = 3
-	case StepReview:
+	case StepAttribution:
 		stepIndex = 4
+	case StepReview:
+		stepIndex = 5
 	}
 
-	labels := []string{"Trust", "Provider", "Mode", "Tools", "Review"}
+	labels := []string{"Trust", "Provider", "Mode", "Tools", "Attribution", "Review"}
 	breadcrumbs := kx.Map(labels, func(label string, i int) kx.Node {
 		dot := "○ "
 		if i <= stepIndex {
@@ -269,6 +282,7 @@ var TrustStep = kx.FC("TrustStep", func(props TrustStepProps) kx.Node {
 type ProviderSourceStepProps struct {
 	Draft  onboardingActions
 	Wizard OnboardingWizardProps
+	State  OnboardingState
 }
 
 var ProviderSourceStep = kx.FC("ProviderSourceStep", func(props ProviderSourceStepProps) kx.Node {
@@ -294,11 +308,8 @@ var ProviderSourceStep = kx.FC("ProviderSourceStep", func(props ProviderSourceSt
 		Title:    "How should this workspace connect to models?",
 		Subtitle: "Choose how to configure model providers for this directory.",
 		Options:  options,
-		Bindings: []uicomponents.KeyBinding{
-			{Key: "↑/↓", Label: "navigate"},
-			{Key: "enter", Label: "select"},
-			{Key: "esc", Label: "back"},
-		},
+		Bindings: onboardingStepBindings(props.State, "select"),
+		Keys:     onboardingBackKeys(props.Draft, props.State, nil),
 		OnSelect: func(opt uicomponents.Option) {
 			switch opt.Value {
 			case "global":
@@ -378,13 +389,12 @@ var ProviderPickStep = kx.FC("ProviderPickStep", func(props ProviderPickStepProp
 		Title:    "Choose a provider",
 		Subtitle: scopeHint,
 		Options:  options,
-		Bindings: []uicomponents.KeyBinding{
-			{Key: "↑/↓", Label: "navigate"},
-			{Key: "tab", Label: "cycle scope"},
-			{Key: "enter", Label: "select"},
-			{Key: "esc", Label: "back"},
-		},
-		Keys: map[string]func(uicomponents.Option){
+		Bindings: onboardingStepBindings(
+			props.State,
+			"select",
+			uicomponents.KeyBinding{Key: "tab", Label: "cycle scope"},
+		),
+		Keys: onboardingBackKeys(props.Draft, props.State, map[string]func(uicomponents.Option){
 			"tab": func(_ uicomponents.Option) {
 				switch props.State.Scope {
 				case "user":
@@ -395,7 +405,7 @@ var ProviderPickStep = kx.FC("ProviderPickStep", func(props ProviderPickStepProp
 					props.Draft.SetOnboardingScope("user")
 				}
 			},
-		},
+		}),
 		OnSelect: func(opt uicomponents.Option) {
 			props.Draft.SetOnboardingProvider(opt.Value)
 			summary := props.State.ProviderSummary(opt.Value)
@@ -449,6 +459,8 @@ var CredentialsStep = kx.FC("CredentialsStep", func(props CredentialsStepProps) 
 		Title:    fmt.Sprintf("Configure %s credentials", ProviderDisplayName(prov, "")),
 		Subtitle: "Enter the required API key or credentials.",
 		Options:  options,
+		Bindings: onboardingStepBindings(props.State, "select"),
+		Keys:     onboardingBackKeys(props.Draft, props.State, nil),
 		InputActions: map[string]InputAction{
 			"key": {
 				Prompt: "API Key: ",
@@ -574,6 +586,8 @@ var OAuthCredentialsStep = kx.FC("OAuthCredentialsStep", func(props OAuthCredent
 			Title:    fmt.Sprintf("%s Credentials", titleName),
 			Subtitle: fmt.Sprintf("✓ %s", accountDesc),
 			Options:  options,
+			Bindings: onboardingStepBindings(props.State, "select"),
+			Keys:     onboardingBackKeys(props.Draft, props.State, nil),
 			InputActions: map[string]InputAction{
 				"env": {
 					Prompt: fmt.Sprintf("%s: ", envVar),
@@ -631,6 +645,8 @@ var OAuthCredentialsStep = kx.FC("OAuthCredentialsStep", func(props OAuthCredent
 		Title:    fmt.Sprintf("Configure %s Credentials", titleName),
 		Subtitle: subtitle,
 		Options:  options,
+		Bindings: onboardingStepBindings(props.State, "select"),
+		Keys:     onboardingBackKeys(props.Draft, props.State, nil),
 		InputActions: map[string]InputAction{
 			"env": {
 				Prompt: fmt.Sprintf("%s: ", envVar),
@@ -697,6 +713,10 @@ var OAuthWaiter = kx.FC("OAuthWaiter", func(props OAuthWaiterProps) kx.Node {
 		Title:    fmt.Sprintf("Authenticating with %s", titleName),
 		Subtitle: subtitle,
 		Options:  options,
+		Bindings: []uicomponents.KeyBinding{
+			{Key: "enter", Label: "cancel"},
+			{Key: "esc", Label: "back"},
+		},
 		OnSelect: func(_ uicomponents.Option) {
 			st.SetOnboardingOAuth("idle", "", "", "")
 		},
@@ -709,6 +729,7 @@ var OAuthWaiter = kx.FC("OAuthWaiter", func(props OAuthWaiterProps) kx.Node {
 type ModeStepProps struct {
 	Draft  onboardingActions
 	Wizard OnboardingWizardProps
+	State  OnboardingState
 }
 
 var ModeStep = kx.FC("ModeStep", func(props ModeStepProps) kx.Node {
@@ -744,6 +765,8 @@ var ModeStep = kx.FC("ModeStep", func(props ModeStepProps) kx.Node {
 		Title:    "Default permission mode",
 		Subtitle: "Change any time with /mode or shift+tab (session only).",
 		Options:  options,
+		Bindings: onboardingStepBindings(props.State, "select"),
+		Keys:     onboardingBackKeys(props.Draft, props.State, nil),
 		OnSelect: func(opt uicomponents.Option) {
 			props.Draft.SetOnboardingMode(api.PermissionMode(opt.Value))
 			props.Draft.GoToStep(StepTools)
@@ -819,12 +842,12 @@ var ToolsStep = kx.FC("ToolsStep", func(props ToolsStepProps) kx.Node {
 		Title:    "Which tools can agents use?",
 		Subtitle: "space to toggle · enter to continue · esc to go back",
 		Options:  options,
-		Bindings: []uicomponents.KeyBinding{
-			{Key: "space", Label: "toggle"},
-			{Key: "enter", Label: "continue"},
-			{Key: "esc", Label: "back"},
-		},
-		Keys: map[string]func(uicomponents.Option){
+		Bindings: onboardingStepBindings(
+			props.State,
+			"continue",
+			uicomponents.KeyBinding{Key: "space", Label: "toggle"},
+		),
+		Keys: onboardingBackKeys(props.Draft, props.State, map[string]func(uicomponents.Option){
 			"space": func(opt uicomponents.Option) {
 				if after, ok := strings.CutPrefix(opt.Value, "mcp:"); ok {
 					props.Draft.ToggleOnboardingMCP(after)
@@ -832,8 +855,85 @@ var ToolsStep = kx.FC("ToolsStep", func(props ToolsStepProps) kx.Node {
 					props.Draft.ToggleOnboardingTool(opt.Value)
 				}
 			},
-		},
+		}),
 		OnSelect: func(opt uicomponents.Option) {
+			props.Draft.GoToStep(StepAttribution)
+		},
+		OnCancel: func() {
+			if !props.Draft.GoBack() && props.Wizard.OnExit != nil {
+				props.Wizard.OnExit()
+			}
+		},
+	})
+})
+
+type AttributionStepProps struct {
+	Draft  onboardingActions
+	Wizard OnboardingWizardProps
+	State  OnboardingState
+}
+
+var AttributionStep = kx.FC("AttributionStep", func(props AttributionStepProps) kx.Node {
+	sheet := styles.Use(NewOnboardingWizardStyles)
+
+	commitPreview, prPreview := attributionPreviewStrings(props.State.Status.Attribution)
+	hasExisting := props.State.Status.Attribution != nil
+	existingEnabled := hasExisting && props.State.Status.Attribution.IsEnabled()
+
+	enableOpt := uicomponents.Option{
+		Value:       "enable",
+		Label:       "Yes, include attribution",
+		Description: "Append the trailer and PR footer above",
+	}
+	disableOpt := uicomponents.Option{
+		Value:       "disable",
+		Label:       "No, disable attribution",
+		Description: "Keep commits and PRs unattributed",
+	}
+
+	var options []uicomponents.Option
+
+	switch {
+	case !hasExisting:
+		enableOpt.Label = "Yes, include attribution (default)"
+		options = []uicomponents.Option{enableOpt, disableOpt}
+	case existingEnabled:
+		enableOpt.Label = "Yes, include attribution (current)"
+		options = []uicomponents.Option{enableOpt, disableOpt}
+	default:
+		disableOpt.Label = "No, disable attribution (current)"
+		options = []uicomponents.Option{disableOpt, enableOpt}
+	}
+
+	headerNode := term.Box.Style(
+		sheet.Summary,
+		term.Box.Style(sheet.Row, term.Span.Style(sheet.Muted, kx.Text("Preview when enabled:"))),
+		uicomponents.KVList.Props(uicomponents.KVListProps{
+			Indent: 2,
+			Items: []uicomponents.KVItem{
+				{
+					Label:     "Commit",
+					Value:     commitPreview,
+					OmitEmpty: true,
+				},
+				{
+					Label:     "PR",
+					Value:     prPreview,
+					OmitEmpty: true,
+				},
+			},
+		}),
+	)
+
+	return Picker.Props(PickerProps{
+		Title:    "Git commit & PR attribution",
+		Subtitle: "Saved to ~/.config/tasksmith/settings.json — disable now or edit anytime.",
+		Header:   headerNode,
+		Options:  options,
+		Bindings: onboardingStepBindings(props.State, "select"),
+		Keys:     onboardingBackKeys(props.Draft, props.State, nil),
+		OnSelect: func(opt uicomponents.Option) {
+			props.Draft.SetOnboardingAttribution(opt.Value == "enable")
 			props.Draft.GoToStep(StepReview)
 		},
 		OnCancel: func() {
@@ -876,6 +976,16 @@ var ReviewStep = kx.FC("ReviewStep", func(props ReviewStepProps) kx.Node {
 		changes,
 		"• ~/.config/tasksmith/permissions.json (defaultMode: "+string(props.State.DefaultMode)+")",
 	)
+
+	attrSummary := "disabled"
+	if props.State.AttributionEnabled {
+		attrSummary = "enabled"
+	}
+
+	changes = append(
+		changes,
+		"• ~/.config/tasksmith/settings.json (attribution: "+attrSummary+")",
+	)
 	if excluded := countToggledOff(
 		props.State.DisabledTools,
 	) + countToggledOff(
@@ -908,7 +1018,7 @@ var ReviewStep = kx.FC("ReviewStep", func(props ReviewStepProps) kx.Node {
 	}
 
 	summaryNode := term.Box.Style(sheet.Summary, kx.Map(changes, func(change string, _ int) kx.Node {
-		return term.Span.Style(sheet.Primary, kx.Textf("  %s", change))
+		return term.Box.Style(sheet.Row, term.Span.Style(sheet.Primary, kx.Textf("  %s", change)))
 	}))
 	headerNode := kx.Fragment(
 		summaryNode,
@@ -926,8 +1036,10 @@ var ReviewStep = kx.FC("ReviewStep", func(props ReviewStepProps) kx.Node {
 
 			return "Review configuration before writing to disk."
 		}(),
-		Header:  headerNode,
-		Options: options,
+		Header:   headerNode,
+		Options:  options,
+		Bindings: onboardingStepBindings(props.State, "confirm"),
+		Keys:     onboardingBackKeys(props.Draft, props.State, nil),
 		OnSelect: func(opt uicomponents.Option) {
 			if opt.Value == "write" {
 				if writing() {
@@ -1004,4 +1116,66 @@ func toTrustStatus(s api.WorkspaceStatus) api.TrustStatus {
 		FingerprintChanged: s.FingerprintChanged,
 		Executables:        s.Executables,
 	}
+}
+
+func attributionPreviewStrings(existing *api.AttributionSettings) (string, string) {
+	if existing != nil && existing.IsEnabled() {
+		var commit, pr string
+
+		if existing.Commit != nil {
+			commit = strings.TrimSpace(*existing.Commit)
+		}
+
+		if existing.PR != nil {
+			pr = strings.TrimSpace(*existing.PR)
+		}
+
+		return commit, pr
+	}
+
+	return api.DefaultCommitAttribution, api.DefaultPRAttribution
+}
+
+func onboardingStepBindings(
+	state OnboardingState,
+	enterLabel string,
+	extra ...uicomponents.KeyBinding,
+) []uicomponents.KeyBinding {
+	bindings := make([]uicomponents.KeyBinding, 0, len(extra)+3)
+	bindings = append(bindings, uicomponents.KeyBinding{Key: "↑/↓", Label: "navigate"})
+	bindings = append(bindings, extra...)
+	bindings = append(bindings, uicomponents.KeyBinding{Key: "enter", Label: enterLabel})
+	bindings = append(bindings, onboardingCancelBinding(state))
+
+	return bindings
+}
+
+func onboardingCancelBinding(state OnboardingState) uicomponents.KeyBinding {
+	if len(state.History) > 0 {
+		return uicomponents.KeyBinding{Key: "esc", Label: "back"}
+	}
+
+	if state.IsSetupCmd {
+		return uicomponents.KeyBinding{Key: "esc", Label: "cancel"}
+	}
+
+	return uicomponents.KeyBinding{Key: "esc", Label: "exit"}
+}
+
+func onboardingBackKeys(
+	draft onboardingActions,
+	state OnboardingState,
+	extra map[string]func(uicomponents.Option),
+) map[string]func(uicomponents.Option) {
+	if len(state.History) == 0 {
+		return extra
+	}
+
+	keys := make(map[string]func(uicomponents.Option), len(extra)+1)
+	maps.Copy(keys, extra)
+	keys["backspace"] = func(_ uicomponents.Option) {
+		_ = draft.GoBack()
+	}
+
+	return keys
 }

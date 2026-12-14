@@ -9,7 +9,7 @@ func (r *Registry) registerSetupCommands() {
 	r.Register(Command{
 		Name:        "setup",
 		Usage:       "/setup",
-		Description: "Configure workspace trust, providers, permissions, and tools",
+		Description: "Configure workspace trust, providers, permissions, tools, and attribution",
 		Handler:     r.handleSetup,
 	})
 }

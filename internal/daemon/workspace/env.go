@@ -171,12 +171,14 @@ func (e RuntimeEnv) withCurrentDate() RuntimeEnv {
 	return e
 }
 
-// RenderGlobals builds a fresh WARP template globals map containing Environment
-// and Limits overlaid with any additional caller-supplied global maps in order.
+// RenderGlobals builds a fresh WARP template globals map containing Environment,
+// Limits, and Attribution overlaid with any additional caller-supplied global
+// maps in order.
 func RenderGlobals(env RuntimeEnv, limits RuntimeLimits, extra ...map[string]any) map[string]any {
 	out := map[string]any{
 		"Environment": env,
 		"Limits":      limits,
+		"Attribution": Attribution{},
 	}
 
 	for _, m := range extra {
@@ -184,6 +186,14 @@ func RenderGlobals(env RuntimeEnv, limits RuntimeLimits, extra ...map[string]any
 	}
 
 	return out
+}
+
+// AttributionGlobals returns a template globals overlay publishing attr under
+// {{.Attribution.*}} for [RenderGlobals] or [MergeGlobals].
+func AttributionGlobals(attr Attribution) map[string]any {
+	return map[string]any{
+		"Attribution": attr,
+	}
 }
 
 // MergeGlobals returns a fresh map merging layers in order without mutating any

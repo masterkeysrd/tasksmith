@@ -151,11 +151,18 @@ func NewContainer(cfg Config) (Container, error) {
 	renderGlobals := maps.Clone(cfg.RenderGlobals)
 	if renderGlobals == nil {
 		var env workspace.RuntimeEnv
+		var attr workspace.Attribution
+
 		if cat := cfg.Workspace.Catalog(); cat != nil {
 			env = cat.RuntimeEnv()
+			attr = cat.Attribution()
 		}
 
-		renderGlobals = workspace.RenderGlobals(env, DefaultRuntimeLimits(sp))
+		renderGlobals = workspace.RenderGlobals(
+			env,
+			DefaultRuntimeLimits(sp),
+			workspace.AttributionGlobals(attr),
+		)
 	}
 
 	c := &container{

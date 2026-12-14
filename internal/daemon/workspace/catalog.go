@@ -126,18 +126,27 @@ type Catalog struct {
 	mcpResources atomic.Pointer[func() bool]
 
 	// runtimeEnv caches the workspace's probed host and CLI capabilities so
-	// catalog-level prompt rendering and token estimates see consistent {{.Env.*}}
-	// values without re-probing on each render.
+	// catalog-level prompt rendering and token estimates see consistent
+	// {{.Environment.*}} values without re-probing on each render.
 	runtimeEnv atomic.Pointer[RuntimeEnv]
+
+	// attribution caches the workspace's effective git commit/PR attribution
+	// settings from global and per-workspace settings.json.
+	attribution atomic.Pointer[Attribution]
 }
 
 // NewCatalog constructs a Catalog proxying reg for the given cwd and rootDir,
 // pre-materializing all effective resources in lock-free memdb stores.
 func NewCatalog(reg *warp.Registry, cwd, rootDir string) *Catalog {
-	return newCatalogWithEnv(reg, cwd, rootDir, nil)
+	return newCatalogWithEnv(reg, cwd, rootDir, nil, nil)
 }
 
-func newCatalogWithEnv(reg *warp.Registry, cwd, rootDir string, env *RuntimeEnv) *Catalog {
+func newCatalogWithEnv(
+	reg *warp.Registry,
+	cwd, rootDir string,
+	env *RuntimeEnv,
+	attr *Attribution,
+) *Catalog {
 	c := &Catalog{
 		registry:   reg,
 		cwd:        cwd,
@@ -158,10 +167,32 @@ func newCatalogWithEnv(reg *warp.Registry, cwd, rootDir string, env *RuntimeEnv)
 		c.runtimeEnv.Store(&cp)
 	}
 
+	if attr != nil {
+		cp := *attr
+		c.attribution.Store(&cp)
+	}
+
 	c.state.Store(&catalogState{toolTokens: make(map[string]int)})
 	c.populate()
 
 	return c
+}
+
+// SetAttribution replaces the cached attribution snapshot used when rendering
+// templates through this catalog.
+func (c *Catalog) SetAttribution(attr Attribution) {
+	cp := attr
+	c.attribution.Store(&cp)
+}
+
+// Attribution returns the catalog's cached git commit and pull request
+// attribution snapshot. Defaults to disabled (empty strings) when unset.
+func (c *Catalog) Attribution() Attribution {
+	if attr := c.attribution.Load(); attr != nil {
+		return *attr
+	}
+
+	return Attribution{}
 }
 
 // SetRuntimeEnv replaces the cached runtime environment snapshot used when

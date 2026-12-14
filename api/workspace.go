@@ -114,6 +114,85 @@ type TrustFolderRequest struct {
 	Scope TrustScope `json:"scope,omitempty"`
 }
 
+// Default git commit and pull request attribution strings offered during setup
+// when the user opts into TaskSmith attribution. Daemon runtime behavior
+// defaults to disabled (empty strings) when no settings.json configures them.
+const (
+	DefaultCommitAttribution = "Co-Authored-By: TaskSmith <tasksmith-agentic[bot]@users.noreply.github.com>"
+	DefaultPRAttribution     = "*Generated with [TaskSmith](https://github.com/masterkeysrd/tasksmith)*"
+)
+
+// AttributionSettings configures optional git commit trailers and PR body
+// footers stored in settings.json. Nil fields inherit from a lower-precedence
+// scope (project -> global -> disabled default); an explicit empty string
+// disables attribution on that surface.
+type AttributionSettings struct {
+	Commit *string `json:"commit,omitempty"`
+	PR     *string `json:"pr,omitempty"`
+}
+
+// IsEnabled reports whether at least one attribution surface has a non-empty
+// value configured.
+func (a *AttributionSettings) IsEnabled() bool {
+	if a == nil {
+		return false
+	}
+
+	if a.Commit != nil && strings.TrimSpace(*a.Commit) != "" {
+		return true
+	}
+
+	if a.PR != nil && strings.TrimSpace(*a.PR) != "" {
+		return true
+	}
+
+	return false
+}
+
+// Clone returns a deep copy of a, or nil when a is nil.
+func (a *AttributionSettings) Clone() *AttributionSettings {
+	if a == nil {
+		return nil
+	}
+
+	out := &AttributionSettings{}
+
+	if a.Commit != nil {
+		v := *a.Commit
+		out.Commit = &v
+	}
+
+	if a.PR != nil {
+		v := *a.PR
+		out.PR = &v
+	}
+
+	return out
+}
+
+// DefaultAttributionSettings returns the default enabled attribution strings.
+func DefaultAttributionSettings() *AttributionSettings {
+	commit := DefaultCommitAttribution
+	pr := DefaultPRAttribution
+
+	return &AttributionSettings{
+		Commit: &commit,
+		PR:     &pr,
+	}
+}
+
+// DisabledAttributionSettings returns explicit empty strings disabling both
+// commit and pull request attribution.
+func DisabledAttributionSettings() *AttributionSettings {
+	emptyCommit := ""
+	emptyPR := ""
+
+	return &AttributionSettings{
+		Commit: &emptyCommit,
+		PR:     &emptyPR,
+	}
+}
+
 // WorkspaceStatus summarizes the onboarding and configuration state of a workspace directory.
 type WorkspaceStatus struct {
 	Path               string                  `json:"path"`
@@ -125,21 +204,23 @@ type WorkspaceStatus struct {
 	GlobalProviders    []ProviderSummary       `json:"global_providers,omitempty"`
 	GlobalMCPs         []string                `json:"global_mcps,omitempty"`
 	MissingCredentials []string                `json:"missing_credentials,omitempty"`
+	Attribution        *AttributionSettings    `json:"attribution,omitempty"`
 	NeedsOnboarding    bool                    `json:"needs_onboarding"`
 }
 
 // InitWorkspaceRequest represents the payload for POST /v1/workspace/init.
 type InitWorkspaceRequest struct {
-	CWD           string            `json:"cwd"`
-	Scope         string            `json:"scope,omitempty"` // "user", "workspace", "project"
-	ProjectName   string            `json:"project_name,omitempty"`
-	Provider      string            `json:"provider,omitempty"`
-	APIKey        string            `json:"api_key,omitempty"`
-	Endpoint      string            `json:"endpoint,omitempty"`
-	AuthType      string            `json:"auth_type,omitempty"`
-	AuthEnv       string            `json:"auth_env,omitempty"`
-	DefaultModels map[string]string `json:"default_models,omitempty"`
-	DefaultMode   PermissionMode    `json:"default_mode,omitempty"`
+	CWD           string               `json:"cwd"`
+	Scope         string               `json:"scope,omitempty"` // "user", "workspace", "project"
+	ProjectName   string               `json:"project_name,omitempty"`
+	Provider      string               `json:"provider,omitempty"`
+	APIKey        string               `json:"api_key,omitempty"`
+	Endpoint      string               `json:"endpoint,omitempty"`
+	AuthType      string               `json:"auth_type,omitempty"`
+	AuthEnv       string               `json:"auth_env,omitempty"`
+	DefaultModels map[string]string    `json:"default_models,omitempty"`
+	DefaultMode   PermissionMode       `json:"default_mode,omitempty"`
+	Attribution   *AttributionSettings `json:"attribution,omitempty"`
 	// DisabledTools and DisabledMCPs are onboarding choices. They are written
 	// deterministically into the workspace's WORKSPACE.md policies
 	// (spec.policies.tools.exclude / spec.policies.mcps.exclude), never into

@@ -3145,3 +3145,101 @@ git={{.Environment.GitAvailable}} maxBytes={{.Limits.OutputMaxBytes}}`
 		t.Errorf("load_rule output = %q, want git=true maxBytes=16384", rlRes.Content.Text())
 	}
 }
+
+func TestBashToolDescriptionRendersAttribution(t *testing.T) {
+	dir, _, stdLib, sb, ws := setupBuiltinEnv(t, false)
+	guard := shellguard.New(shellguard.Config{WorkspaceDir: dir})
+	env := workspace.RuntimeEnv{GitAvailable: true, GhAvailable: true}
+	limits := tools.DefaultRuntimeLimits(nil)
+
+	cases := []struct {
+		name           string
+		attr           workspace.Attribution
+		wantContains   []string
+		wantNotContain []string
+	}{
+		{
+			name: "disabled by default",
+			attr: workspace.Attribution{},
+			wantContains: []string{
+				"do not add `Co-Authored-By` or AI attribution trailers to commit messages",
+				"do not add AI attribution footers to pull request bodies",
+			},
+			wantNotContain: []string{
+				api.DefaultCommitAttribution,
+				api.DefaultPRAttribution,
+				"\n     ---\n",
+			},
+		},
+		{
+			name: "both enabled with defaults",
+			attr: workspace.Attribution{
+				Commit: api.DefaultCommitAttribution,
+				PR:     api.DefaultPRAttribution,
+			},
+			wantContains: []string{
+				"always include the attribution trailer below",
+				api.DefaultCommitAttribution,
+				"and include the attribution footer below",
+				"---\n     " + api.DefaultPRAttribution,
+			},
+			wantNotContain: []string{
+				"do not add `Co-Authored-By`",
+				"do not add AI attribution footers",
+			},
+		},
+		{
+			name: "commit only",
+			attr: workspace.Attribution{
+				Commit: "Assisted-by: TaskSmith",
+				PR:     "",
+			},
+			wantContains: []string{
+				"always include the attribution trailer below",
+				"Assisted-by: TaskSmith",
+				"do not add AI attribution footers to pull request bodies",
+			},
+			wantNotContain: []string{
+				"and include the attribution footer below",
+				"\n     ---\n",
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			built, err := builtin.New(builtin.Config{
+				Std:          stdLib,
+				Sandbox:      sb,
+				Guard:        guard,
+				Workspace:    ws,
+				AllowedTools: []string{builtin.ToolBash},
+				RenderGlobals: workspace.RenderGlobals(
+					env,
+					limits,
+					workspace.AttributionGlobals(tc.attr),
+				),
+			})
+			if err != nil {
+				t.Fatalf("builtin.New: %v", err)
+			}
+
+			desc := built[0].Definition().Description
+			if strings.Contains(desc, "<no value>") {
+				t.Fatalf("bash description contains <no value>:\n%s", desc)
+			}
+
+			for _, want := range tc.wantContains {
+				if !strings.Contains(desc, want) {
+					t.Errorf("bash description missing %q:\n%s", want, desc)
+				}
+			}
+
+			for _, unwanted := range tc.wantNotContain {
+				if strings.Contains(desc, unwanted) {
+					t.Errorf("bash description unexpectedly contained %q:\n%s", unwanted, desc)
+				}
+			}
+		})
+	}
+}

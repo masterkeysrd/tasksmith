@@ -275,7 +275,11 @@ func (s *Service) Review(ctx context.Context, req ReviewRequest) Result {
 	rendered, err := dec.Render(&warp.DecisionRenderOptions{
 		Workspace: cat.WorkspaceSpec(),
 		Project:   cat.Project(),
-		Globals:   workspace.RenderGlobals(cat.RuntimeEnv(), workspace.RuntimeLimits{}),
+		Globals: workspace.RenderGlobals(
+			cat.RuntimeEnv(),
+			workspace.RuntimeLimits{},
+			workspace.AttributionGlobals(cat.Attribution()),
+		),
 	})
 	if err != nil {
 		return deferred(ReasonError, fmt.Sprintf("permission reviewer rubric failed to render: %v", err))

@@ -98,6 +98,11 @@ var AppContent = kx.FC("AppContent", func(_ kx.NoProps) kx.Node {
 					}
 				},
 				OnExit: func() {
+					if onboardingReq.IsSetupCmd {
+						st.App.Update((*state.AppState).CloseOnboarding)
+						return
+					}
+
 					if app != nil {
 						app.Exit(nil)
 					}
