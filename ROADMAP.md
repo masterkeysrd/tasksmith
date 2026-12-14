@@ -4,31 +4,31 @@ High-level overview of TaskSmith's direction and release milestones. Plans and p
 
 ---
 
-## 0.0.5 — "Hardening & TUI Modernization"
+## 0.0.6 — "Cross-Platform & CLI Ergonomics"
 
-Stabilization, security hardening, and architectural cleanup of the `0.0.4` daemon and reactive CLI ahead of major new workspace features.
+Bringing TaskSmith natively to Windows alongside workflow ergonomics, diagnostics, and steady-state efficiency improvements.
 
-- **Security, trust & sandbox hardening**: executable-config trust binding, fail-closed permission policies, explicit grant inspection before persistent rules, stricter sandbox path and `shellguard` checks, and origin-confined provider credentials
-- **Daemon reliability & runtime architecture**: extracted workspace runtime management, explicit service interfaces, hardened concurrent session lifecycles, restart-safe shutdown handoffs, and opt-in Unix-socket profiling (`daemon serve --pprof`)
-- **Structured errors & multi-client resilience**: unified API error envelopes across daemon, TUI, `exec`, and ACP, resilient SSE replay and stream-gap recovery, and subagent plan reviews in `/subagents`
-- **Reactive TUI & Kite overhaul**: decoupled UI state, cached query hooks, and daemon coordination; shared stylesheets, stateful tab views (`/usage`, `/stats`, `/permissions`, `/sandbox`), form-based `/providers` creation, and improved narrow-terminal and clipboard/scroll handling
-- **Three-tier verification & Go 1.27**: dedicated unit, in-process integration, and compiled-binary E2E test suites, Go 1.27 stdlib adoption, and managed verification hooks (`make check`, `lefthook`)
-- **Provider & daemon diagnostics**: structured upstream provider API errors with live OAuth credential reload, and stuck `brain.lock` holder diagnostics and recovery
-- **Permission prompts & provider fixes**: compound shell commands split into per-command grants with step-through approval in the TUI and ACP, assistant citations preserved across clients, native Gemini decisions, persistent Copilot sign-in in isolated profiles, and re-streamed Claude tool calls no longer corrupting arguments
+- **Native Windows support**: Windows file locking (`LockFileEx`), process-tree Job Objects, IPC transport, `os.Root` path confinement, Git Bash auto-detection, Windows CI, AppContainer kernel sandbox (`native_windows.go`), and optional PowerShell support
+- **Configurable commit & PR attribution**: dual-scope XDG `settings.json` preferences (`attribution.commit`, `attribution.pr`) with `/setup` opt-in/opt-out and live `bash` tool rendering
+- **Interactive `/settings` editor**: scoped `Project` / `Global` editor over `settings.json` backed by a daemon `/v1/settings` API
+- **Dynamic capability discovery**: host and sandbox tool probes (`git`, `rg`, `gh`) and runtime limits exposed to WARP prompt and tool templates (`{{.Environment.*}}`, `{{.Limits.*}}`, `{{.Attribution.*}}`)
+- **CLI & TUI ergonomics**: random, contextual, and idle-session CLI tips (`/tips`, `3m` `/compact`, `1h` `/clear`), shared `Alert` callout component, editable & cancellable queued messages (`Up`-arrow recall), scrollable `/changes` file diffs, Mermaid terminal diagrams (`flowchart` & `sequenceDiagram`), quota fetch error diagnostics, and `chroma/v3` syntax highlighting
+- **Memory & startup efficiency**: daemon and CLI `pprof` profiling, lazy subagent hydration, scrollback trimming, and streaming SQLite usage aggregation
 
 ---
 
-## 0.0.6 — "Workspace Intelligence"
+## 0.0.7 — "Workspace Intelligence"
+
+Deep workspace automation, semantic code intelligence, multimodal efficiency, and programmatic tool orchestration.
 
 - **Lifecycle hooks**: deterministic `PreToolUse`, `PostToolUse`, `UserPromptSubmit`, `Stop`, and `SubagentStop` hooks gated by repository trust
 - **LSP diagnostics & code intelligence**: automatic post-edit compiler/typecheck feedback, symbol navigation tools, and live `@sym:` mention resolution
 - **Unified rewind**: `/rewind` timeline picker pairing conversation graph checkpoints with file journal snapshots
 - **Workspace auto-notes**: private per-workspace notes (`MEMORY.md`, `/memory`, `/learn`) separate from git-tracked `AGENTS.md`
 - **Plugin lifecycle & lockfile hardening**: `tasksmith plugin` CLI subcommands, interactive `/plugins` browser, and strict `warp.lock` digest verification
-- **Configurable commit & PR attribution**: workspace and global preferences for git trailers
-- **Dynamic capability discovery**: host and sandbox tool probes (`git`, `rg`, `gh`) exposed to WARP prompt and tool templates
 - **Programmatic tool orchestration ("Code Mode")**: embedded pure-Go JavaScript runtime (`goja`) in the daemon for single-turn tool chaining with full permission, journaling, and multi-client streaming parity
-- **Multimodal & TUI ergonomics**: true PDF page slicing with non-PDF model fallbacks, editable queued messages, contextual/idle CLI tips, scrollable `/changes` diffs, quota error diagnostics, Mermaid terminal diagrams, and CLI scrollback memory trimming
+- **PDF page slicing & non-PDF model fallbacks**: physical PDF page slicing with automatic rendered-image (vision) and Markdown (text-only) conversion fallbacks
+- **Permission reviewer evaluation & cross-mode expansion**: expanded `permreview` evaluation corpus and extending assistive/auto review beyond `auto` mode
 
 ---
 
@@ -47,6 +47,18 @@ Stabilization, security hardening, and architectural cleanup of the `0.0.4` daem
 ---
 
 ## Completed
+
+### 0.0.5 — "Hardening & TUI Modernization"
+
+Stabilization, security hardening, and architectural cleanup of the `0.0.4` daemon and reactive CLI ahead of major new workspace features.
+
+- **Security, trust & sandbox hardening**: executable-config trust binding, fail-closed permission policies, explicit grant inspection before persistent rules, stricter sandbox path and `shellguard` checks, and origin-confined provider credentials
+- **Daemon reliability & runtime architecture**: extracted workspace runtime management, explicit service interfaces, hardened concurrent session lifecycles, restart-safe shutdown handoffs, and opt-in Unix-socket profiling (`daemon serve --pprof`)
+- **Structured errors & multi-client resilience**: unified API error envelopes across daemon, TUI, `exec`, and ACP, resilient SSE replay and stream-gap recovery, and subagent plan reviews in `/subagents`
+- **Reactive TUI & Kite overhaul**: decoupled UI state, cached query hooks, and daemon coordination; shared stylesheets, stateful tab views (`/usage`, `/stats`, `/permissions`, `/sandbox`), form-based `/providers` creation, and improved narrow-terminal and clipboard/scroll handling
+- **Three-tier verification & Go 1.27**: dedicated unit, in-process integration, and compiled-binary E2E test suites, Go 1.27 stdlib adoption, and managed verification hooks (`make check`, `lefthook`)
+- **Provider & daemon diagnostics**: structured upstream provider API errors with live OAuth credential reload, and stuck `brain.lock` holder diagnostics and recovery
+- **Permission prompts & provider fixes**: compound shell commands split into per-command grants with step-through approval in the TUI and ACP, assistant citations preserved across clients, native Gemini decisions, persistent Copilot sign-in in isolated profiles, and re-streamed Claude tool calls no longer corrupting arguments
 
 ### 0.0.4 — "The Daemon Rewrite"
 
