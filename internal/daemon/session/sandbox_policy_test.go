@@ -1,10 +1,14 @@
 package session_test
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
+	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/broker"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/sandbox"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/sandboxcfg"
@@ -63,4 +67,72 @@ func TestSandboxNetworkPolicy(t *testing.T) {
 	if p := sb.policy; !p.Disabled || p.Allowlist {
 		t.Fatalf("disabled policy = %+v", p)
 	}
+}
+
+func TestSandboxFilesystemPolicyReopenWriteUnder(t *testing.T) {
+	testutils.SetupXDG(t, "tasksmith-session-policy-test")
+
+	dataDir, err := xdg.Home(xdg.VarTypeData)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	wsDataDir := filepath.Join(dataDir, "workspaces", "deadbeef12345678")
+	worktreeDir := filepath.Join(wsDataDir, "trees", "child1")
+	normalRepo := t.TempDir()
+
+	for _, dir := range []string{worktreeDir, normalRepo} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	capturePolicy := func(workDir string, settings sandboxcfg.Manager) sandbox.FilesystemPolicy {
+		t.Helper()
+
+		cfg := sessionConfig(t)
+		cfg.WorkDir = workDir
+		cfg.Sandbox = nil
+		cfg.SandboxSettings = settings
+
+		var got sandbox.FilesystemPolicy
+
+		cfg.SandboxFactory = func(sc sandbox.Config) (sandbox.Sandbox, error) {
+			got = sc.Filesystem
+
+			return stateSandbox{}, nil
+		}
+
+		s, err := session.New(t.Context(), cfg)
+		if err != nil {
+			t.Fatalf("session.New(%s): %v", workDir, err)
+		}
+		t.Cleanup(func() { _ = s.Close() })
+
+		return got
+	}
+
+	t.Run("managed worktree authorizes dataDir and survives overlay", func(t *testing.T) {
+		settings := &policySettings{}
+		settings.eff.DeniedWritePaths = []string{filepath.Join(worktreeDir, "vendor")}
+
+		got := capturePolicy(worktreeDir, settings)
+		if !slices.Equal(got.ReopenWriteUnder, []string{filepath.Clean(dataDir)}) {
+			t.Fatalf("ReopenWriteUnder = %v, want [%s]", got.ReopenWriteUnder, filepath.Clean(dataDir))
+		}
+	})
+
+	t.Run("workspace data dir directly leaves ReopenWriteUnder empty", func(t *testing.T) {
+		got := capturePolicy(wsDataDir, nil)
+		if len(got.ReopenWriteUnder) != 0 {
+			t.Fatalf("wsDataDir ReopenWriteUnder = %v, want empty", got.ReopenWriteUnder)
+		}
+	})
+
+	t.Run("normal repo leaves ReopenWriteUnder empty", func(t *testing.T) {
+		got := capturePolicy(normalRepo, nil)
+		if len(got.ReopenWriteUnder) != 0 {
+			t.Fatalf("normalRepo ReopenWriteUnder = %v, want empty", got.ReopenWriteUnder)
+		}
+	})
 }

@@ -727,7 +727,7 @@ func (g *Guard) determineOperation(cmd ParsedCommand, state *trackerState) Opera
 
 				if !state.isCWDUnknown && !check.isDynamic && check.path != "" {
 					resolved = g.resolveTarget(check.path, state.virtualCWD)
-					if g.IsInWriteDirs(resolved) && !guard.IsSensitiveWritePath(resolved, g.homeDir) {
+					if g.isSafeWriteDirDelete(resolved) {
 						safety = api.SafetySafe
 					}
 				}
@@ -1072,6 +1072,19 @@ func (g *Guard) IsInWriteDirs(targetPath string) bool {
 	}
 
 	return false
+}
+
+func (g *Guard) isSafeWriteDirDelete(resolved string) bool {
+	if !g.IsInWriteDirs(resolved) {
+		return false
+	}
+
+	_, safety := guard.EvaluatePathWithConfig(resolved, api.ActionDelete, guard.PathConfig{
+		HomeDir:   g.homeDir,
+		WriteDirs: g.writeDirs,
+	})
+
+	return safety == api.SafetySafe
 }
 
 // IsInReadDirs reports whether targetPath resolves inside one of the Guard's configured ReadDirs.

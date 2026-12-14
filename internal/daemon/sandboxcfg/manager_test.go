@@ -720,6 +720,7 @@ func TestOverlayKeepsBuiltInFloor(t *testing.T) {
 		DeniedReadPaths:  []string{"/built-in/credential"},
 		ExtraWritePaths:  []string{"/built-in/worktree-git"},
 		DeniedWritePaths: []string{"/built-in/protected"},
+		ReopenWriteUnder: []string{"/built-in/xdg-data"},
 	}
 	p := eff.Overlay(base)
 
@@ -741,6 +742,15 @@ func TestOverlayKeepsBuiltInFloor(t *testing.T) {
 
 	if !containsPath(p.DeniedReadPaths, "/built-in/credential") {
 		t.Error("overlay dropped a built-in read mask")
+	}
+
+	if len(p.ReopenWriteUnder) != 1 || p.ReopenWriteUnder[0] != "/built-in/xdg-data" {
+		t.Errorf("overlay did not preserve ReopenWriteUnder: %v", p.ReopenWriteUnder)
+	}
+
+	p.ReopenWriteUnder[0] = "mutated"
+	if base.ReopenWriteUnder[0] != "/built-in/xdg-data" {
+		t.Error("overlay aliased base.ReopenWriteUnder slice")
 	}
 
 	if base.DeniedReadPaths[0] != "/built-in/credential" || len(base.ExtraWritePaths) != 1 {

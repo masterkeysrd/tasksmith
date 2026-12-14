@@ -3,6 +3,8 @@
 package sandbox
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -14,12 +16,15 @@ func TestBuildSeatbeltProfile(t *testing.T) {
 	}
 
 	darwinRW := buildSeatbeltProfile(base)
-	if !strings.Contains(darwinRW, `(allow file-write* (subpath "/tmp/work") (subpath "/private/tmp/work"))`) {
-		t.Fatalf("darwin RW profile missing subpath write allow:\n%s", darwinRW)
-	}
-
-	if !strings.Contains(darwinRW, `(allow file-write* (subpath "/tmp/temp") (subpath "/private/tmp/temp"))`) {
-		t.Fatalf("darwin RW profile missing temp subpath write allow:\n%s", darwinRW)
+	for _, want := range []string{
+		`(allow file-write* (subpath "/tmp/work"))`,
+		`(allow file-write* (subpath "/private/tmp/work"))`,
+		`(allow file-write* (subpath "/tmp/temp"))`,
+		`(allow file-write* (subpath "/private/tmp/temp"))`,
+	} {
+		if !strings.Contains(darwinRW, want) {
+			t.Fatalf("darwin RW profile missing %s:\n%s", want, darwinRW)
+		}
 	}
 
 	if !strings.Contains(darwinRW, "(allow network*)") {
@@ -35,12 +40,15 @@ func TestBuildSeatbeltProfile(t *testing.T) {
 	roParams.NetworkDisabled = true
 
 	darwinRO := buildSeatbeltProfile(roParams)
-	if !strings.Contains(darwinRO, `(deny file-write* (subpath "/tmp/work") (subpath "/private/tmp/work"))`) {
-		t.Fatalf("darwin RO profile missing subpath write deny:\n%s", darwinRO)
-	}
-
-	if !strings.Contains(darwinRO, `(allow file-write* (subpath "/tmp/temp") (subpath "/private/tmp/temp"))`) {
-		t.Fatalf("darwin RO profile missing temp subpath write allow:\n%s", darwinRO)
+	for _, want := range []string{
+		`(deny file-write* (subpath "/tmp/work"))`,
+		`(deny file-write* (subpath "/private/tmp/work"))`,
+		`(allow file-write* (subpath "/tmp/temp"))`,
+		`(allow file-write* (subpath "/private/tmp/temp"))`,
+	} {
+		if !strings.Contains(darwinRO, want) {
+			t.Fatalf("darwin RO profile missing %s:\n%s", want, darwinRO)
+		}
 	}
 
 	if strings.Contains(darwinRO, "(allow network*)") {
@@ -206,4 +214,274 @@ func TestBuildSeatbeltProfileReopensOwnRootsUnderBroadDeny(t *testing.T) {
 	if workIdx <= maskIdx || tempIdx <= maskIdx {
 		t.Fatalf("root re-opens must be emitted after the broader deny so last-match wins:\n%s", profile)
 	}
+}
+
+func TestBuildSeatbeltProfileManagedWorktreeAndExtraWritePrecedence(t *testing.T) {
+	dataDir := "/tmp/xdg/tasksmith"
+	wsDataDir := filepath.Join(dataDir, "workspaces", "h1")
+	workDir := filepath.Join(wsDataDir, "trees", "t1")
+	permFile := filepath.Join(wsDataDir, "permissions.json")
+
+	agents := filepath.Join(workDir, ".agents")
+	wsManifest := filepath.Join(workDir, "WORKSPACE.md")
+	gitHooks := filepath.Join(workDir, ".git", "hooks")
+	gitConfig := filepath.Join(workDir, ".git", "config")
+	bashrc := filepath.Join(workDir, ".bashrc")
+
+	profile := buildSeatbeltProfile(seatbeltParams{
+		WorkDir:     workDir,
+		RealWorkDir: workDir,
+		TempDir:     "/tmp/sbx-temp",
+		RealTempDir: "/tmp/sbx-temp",
+		Filesystem: FilesystemPolicy{
+			ExtraWritePaths: []string{permFile},
+			DeniedWritePaths: []string{
+				dataDir,
+				agents,
+				wsManifest,
+				gitHooks,
+				gitConfig,
+				bashrc,
+			},
+			ReopenWriteUnder: []string{dataDir},
+		},
+	})
+
+	extraIdx := strings.Index(profile, `(allow file-write* (subpath "`+permFile+`"))`)
+	dataDenyIdx := strings.Index(profile, `(deny file-write* (subpath "`+dataDir+`"))`)
+	workAllowIdx := strings.Index(profile, `(allow file-write* (subpath "`+workDir+`"))`)
+
+	if extraIdx < 0 || dataDenyIdx < 0 || workAllowIdx < 0 {
+		t.Fatalf("missing expected rules in profile:\n%s", profile)
+	}
+
+	if extraIdx >= dataDenyIdx {
+		t.Fatalf("user ExtraWritePaths must be overridden by DeniedWritePaths:\n%s", profile)
+	}
+
+	if dataDenyIdx >= workAllowIdx {
+		t.Fatalf("managed worktree allow must follow broader XDG store deny:\n%s", profile)
+	}
+
+	for _, protected := range []string{agents, wsManifest, gitHooks, gitConfig, bashrc} {
+		idx := strings.Index(profile, `(deny file-write* (subpath "`+protected+`"))`)
+		if idx < 0 || idx <= workAllowIdx {
+			t.Fatalf("narrower protected deny %q must follow worktree allow:\n%s", protected, profile)
+		}
+	}
+
+	// An explicit denyWrite on WorkDir itself must still land after WorkDir's allow and win.
+	tieProfile := buildSeatbeltProfile(seatbeltParams{
+		WorkDir:     workDir,
+		RealWorkDir: workDir,
+		Filesystem: FilesystemPolicy{
+			DeniedWritePaths: []string{dataDir, workDir},
+			ReopenWriteUnder: []string{dataDir},
+		},
+	})
+
+	tieAllow := strings.Index(tieProfile, `(allow file-write* (subpath "`+workDir+`"))`)
+	tieDeny := strings.Index(tieProfile, `(deny file-write* (subpath "`+workDir+`"))`)
+
+	if tieAllow < 0 || tieDeny < 0 || tieDeny <= tieAllow {
+		t.Fatalf("explicit deny on workDir must follow allow on equal breadth:\n%s", tieProfile)
+	}
+}
+
+func TestBuildSeatbeltProfileReopenWriteUnderRestrictions(t *testing.T) {
+	dataDir := "/tmp/xdg/tasksmith"
+	wsDataDir := filepath.Join(dataDir, "workspaces", "h1")
+	treesDir := filepath.Join(wsDataDir, "trees")
+	worktree := filepath.Join(treesDir, "child1")
+	worktreeAgents := filepath.Join(worktree, ".agents")
+
+	t.Run("non-worktree XDG workDir stays write-denied", func(t *testing.T) {
+		profile := buildSeatbeltProfile(seatbeltParams{
+			WorkDir:     wsDataDir,
+			RealWorkDir: wsDataDir,
+			TempDir:     "/tmp/sbx-temp",
+			RealTempDir: "/tmp/sbx-temp",
+			Filesystem: FilesystemPolicy{
+				DeniedWritePaths: []string{dataDir},
+			},
+		})
+
+		allowIdx := strings.Index(profile, `(allow file-write* (subpath "`+wsDataDir+`"))`)
+		denyIdx := strings.Index(profile, `(deny file-write* (subpath "`+dataDir+`"))`)
+
+		if allowIdx < 0 || denyIdx < 0 || denyIdx <= allowIdx {
+			t.Fatalf("expected dataDir deny after non-worktree WorkDir allow:\n%s", profile)
+		}
+	})
+
+	t.Run("user denyWrite ancestor wins over WorkDir", func(t *testing.T) {
+		archiveDir := "/tmp/archive"
+		repoDir := filepath.Join(archiveDir, "repo")
+
+		profile := buildSeatbeltProfile(seatbeltParams{
+			WorkDir:     repoDir,
+			RealWorkDir: repoDir,
+			TempDir:     "/tmp/sbx-temp",
+			RealTempDir: "/tmp/sbx-temp",
+			Filesystem: FilesystemPolicy{
+				DeniedWritePaths: []string{archiveDir},
+			},
+		})
+
+		allowIdx := strings.Index(profile, `(allow file-write* (subpath "`+repoDir+`"))`)
+		denyIdx := strings.Index(profile, `(deny file-write* (subpath "`+archiveDir+`"))`)
+
+		if allowIdx < 0 || denyIdx < 0 || denyIdx <= allowIdx {
+			t.Fatalf("expected user denyWrite ancestor after WorkDir allow:\n%s", profile)
+		}
+	})
+
+	t.Run("unauthorized extra deny ancestor blocks ReopenWriteUnder", func(t *testing.T) {
+		profile := buildSeatbeltProfile(seatbeltParams{
+			WorkDir:     worktree,
+			RealWorkDir: worktree,
+			TempDir:     "/tmp/sbx-temp",
+			RealTempDir: "/tmp/sbx-temp",
+			Filesystem: FilesystemPolicy{
+				DeniedWritePaths: []string{dataDir, treesDir, worktreeAgents},
+				ReopenWriteUnder: []string{dataDir},
+			},
+		})
+
+		allowIdx := strings.Index(profile, `(allow file-write* (subpath "`+worktree+`"))`)
+		treesDenyIdx := strings.Index(profile, `(deny file-write* (subpath "`+treesDir+`"))`)
+
+		if allowIdx < 0 || treesDenyIdx < 0 || treesDenyIdx <= allowIdx {
+			t.Fatalf("expected unauthorized treesDir deny after worktree allow:\n%s", profile)
+		}
+	})
+
+	t.Run("authorized managed worktree reopens above dataDir while keeping .agents denied", func(t *testing.T) {
+		profile := buildSeatbeltProfile(seatbeltParams{
+			WorkDir:     worktree,
+			RealWorkDir: worktree,
+			TempDir:     "/tmp/sbx-temp",
+			RealTempDir: "/tmp/sbx-temp",
+			Filesystem: FilesystemPolicy{
+				DeniedWritePaths: []string{dataDir, worktreeAgents},
+				ReopenWriteUnder: []string{dataDir},
+			},
+		})
+
+		dataDenyIdx := strings.Index(profile, `(deny file-write* (subpath "`+dataDir+`"))`)
+		allowIdx := strings.Index(profile, `(allow file-write* (subpath "`+worktree+`"))`)
+		agentsDenyIdx := strings.Index(profile, `(deny file-write* (subpath "`+worktreeAgents+`"))`)
+
+		if dataDenyIdx < 0 || allowIdx < 0 || agentsDenyIdx < 0 {
+			t.Fatalf("missing expected rules in profile:\n%s", profile)
+		}
+
+		if allowIdx <= dataDenyIdx || agentsDenyIdx <= allowIdx {
+			t.Fatalf("expected dataDir(deny) < worktree(allow) < .agents(deny):\n%s", profile)
+		}
+	})
+}
+
+func TestSeatbeltManagedWorktreeRealExecution(t *testing.T) {
+	if err := NativeAvailable(); err != nil {
+		t.Skipf("native backend unavailable: %v", err)
+	}
+
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dataDir := filepath.Join(root, "xdg", "tasksmith")
+	wsDataDir := filepath.Join(dataDir, "workspaces", "h1")
+	workDir := filepath.Join(wsDataDir, "trees", "t1")
+	agentsDir := filepath.Join(workDir, ".agents")
+	gitHooksDir := filepath.Join(workDir, ".git", "hooks")
+	wsManifest := filepath.Join(workDir, "WORKSPACE.md")
+	permFile := filepath.Join(wsDataDir, "permissions.json")
+	newSecret := filepath.Join(wsDataDir, "new-secret.json")
+
+	for _, dir := range []string{agentsDir, gitHooksDir} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := os.WriteFile(permFile, []byte(`{"schema":1}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	sbx, err := New(Config{
+		WorkDir: workDir,
+		Mode:    ModeNative,
+		Filesystem: FilesystemPolicy{
+			ExtraWritePaths: []string{permFile},
+			DeniedWritePaths: []string{
+				dataDir,
+				agentsDir,
+				wsManifest,
+				gitHooksDir,
+			},
+			ReopenWriteUnder: []string{dataDir},
+		},
+	})
+	if err != nil {
+		t.Fatalf("New sandbox: %v", err)
+	}
+	defer checkClose(t, sbx)
+
+	res, err := sbx.Proc().Exec(t.Context(), Command{
+		Name: "/bin/sh",
+		Args: []string{"-c", "mkdir -p foo && touch foo/bar"},
+	})
+	if err != nil || res.ExitCode != 0 {
+		t.Fatalf("expected worktree write to succeed, got exit=%d err=%v stderr=%s", res.ExitCode, err, res.Stderr)
+	}
+
+	if _, err := os.Stat(filepath.Join(workDir, "foo", "bar")); err != nil {
+		t.Fatalf("expected foo/bar to exist in worktree: %v", err)
+	}
+
+	for _, denied := range []string{
+		filepath.Join(agentsDir, "x"),
+		wsManifest,
+		filepath.Join(gitHooksDir, "pre-commit"),
+		permFile,
+		newSecret,
+	} {
+		res, err := sbx.Proc().Exec(t.Context(), Command{
+			Name: "/bin/sh",
+			Args: []string{"-c", `touch "$1"`, "--", denied},
+		})
+		if err == nil && res.ExitCode == 0 {
+			t.Fatalf("expected write to %q to fail under Seatbelt, but it succeeded", denied)
+		}
+	}
+
+	t.Run("non-worktree inside XDG data store stays write-denied", func(t *testing.T) {
+		nonWorktreeSbx, err := New(Config{
+			WorkDir: wsDataDir,
+			Mode:    ModeNative,
+			Filesystem: FilesystemPolicy{
+				DeniedWritePaths: []string{dataDir},
+			},
+		})
+		if err != nil {
+			t.Fatalf("New non-worktree sandbox: %v", err)
+		}
+		defer checkClose(t, nonWorktreeSbx)
+
+		for _, target := range []string{
+			permFile,
+			filepath.Join(wsDataDir, "escalate.txt"),
+		} {
+			res, err := nonWorktreeSbx.Proc().Exec(t.Context(), Command{
+				Name: "/bin/sh",
+				Args: []string{"-c", `touch "$1"`, "--", target},
+			})
+			if err == nil && res.ExitCode == 0 {
+				t.Fatalf("expected write to %q inside non-worktree XDG WorkDir to fail under Seatbelt", target)
+			}
+		}
+	})
 }

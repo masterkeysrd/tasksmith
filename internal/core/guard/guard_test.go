@@ -461,3 +461,156 @@ func TestTasksmithConfigPathsSensitiveForWrites(t *testing.T) {
 		}
 	}
 }
+
+func TestManagedWorktreeProtectedTargetsAndEvaluation(t *testing.T) {
+	testutils.SetupXDG(t, "tasksmith-guard-worktree-test")
+
+	dataDir, err := xdg.Home(xdg.VarTypeData)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	home := filepath.Join(string(filepath.Separator), "mock", "home", "tester")
+	wsDataDir := filepath.Join(dataDir, "workspaces", "deadbeef12345678")
+	workDir := filepath.Join(wsDataDir, "trees", "child-1")
+	otherTree := filepath.Join(wsDataDir, "trees", "child-2")
+
+	if err := os.MkdirAll(filepath.Join(workDir, "src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.MkdirAll(otherTree, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if IsProtectedTarget(filepath.Join(workDir, "src", "main.go"), workDir, home) {
+		t.Errorf("normal worktree file should not be protected")
+	}
+
+	protectedCases := []string{
+		filepath.Join(workDir, ".agents", "foo.md"),
+		filepath.Join(workDir, "WORKSPACE.md"),
+		filepath.Join(workDir, ".git", "hooks", "pre-commit"),
+		filepath.Join(workDir, ".git", "config"),
+		filepath.Join(workDir, ".bashrc"),
+		filepath.Join(workDir, ".env"),
+		filepath.Join(wsDataDir, "permissions.json"),
+		filepath.Join(wsDataDir, "sandbox.json"),
+		filepath.Join(wsDataDir, "settings.json"),
+		filepath.Join(wsDataDir, "tasksmith.db"),
+		filepath.Join(otherTree, "a.go"),
+		filepath.Join(dataDir, "trust.json"),
+		filepath.Join(dataDir, "credentials", "x"),
+	}
+
+	for _, target := range protectedCases {
+		if !IsProtectedTarget(target, workDir, home) {
+			t.Errorf("IsProtectedTarget(%q, %q) = false, want true", target, workDir)
+		}
+	}
+
+	// A symlink inside the managed worktree pointing out to wsDataDir must still be protected.
+	escapeLink := filepath.Join(workDir, "escape.json")
+	if err := os.Symlink(filepath.Join(wsDataDir, "permissions.json"), escapeLink); err != nil {
+		t.Skipf("symlinks unsupported: %v", err)
+	}
+
+	if !IsProtectedTarget(escapeLink, workDir, home) {
+		t.Errorf("symlink escaping worktree to permissions.json must be protected")
+	}
+
+	// Opening wsDataDir (or dataDir / trees) directly must still protect config and DB files.
+	for _, directDir := range []string{wsDataDir, dataDir, filepath.Join(wsDataDir, "trees")} {
+		for _, target := range []string{
+			filepath.Join(wsDataDir, "permissions.json"),
+			filepath.Join(wsDataDir, "sandbox.json"),
+			filepath.Join(wsDataDir, "tasksmith.db"),
+		} {
+			if !IsProtectedTarget(target, directDir, home) {
+				t.Errorf("IsProtectedTarget(%q, %q) = false, want true when opened directly", target, directDir)
+			}
+		}
+	}
+
+	// EvaluatePathWithConfig allows normal worktree mutations while denying protected and sibling paths.
+	cfg := PathConfig{
+		WorkspaceDir: workDir,
+		HomeDir:      home,
+		WriteDirs:    []string{filepath.Join(wsDataDir, "sessions", "s1", "plans")},
+	}
+
+	for _, action := range []api.ActionType{api.ActionRead, api.ActionWrite, api.ActionDelete} {
+		if _, safety := EvaluatePathWithConfig("src/main.go", action, cfg); safety != api.SafetySafe {
+			t.Errorf("EvaluatePathWithConfig(src/main.go, %s) = %s, want SafetySafe", action, safety)
+		}
+	}
+
+	for _, unsafeTarget := range []string{
+		".agents/foo.md",
+		"WORKSPACE.md",
+		".git/hooks/pre-commit",
+		".git/config",
+		".bashrc",
+		".env",
+		"../../permissions.json",
+		"../child-2/a.go",
+		"escape.json",
+	} {
+		if _, safety := EvaluatePathWithConfig(unsafeTarget, api.ActionWrite, cfg); safety != api.SafetyUnsafe {
+			t.Errorf("EvaluatePathWithConfig(%q, write) = %s, want SafetyUnsafe", unsafeTarget, safety)
+		}
+	}
+
+	// Delegating wsDataDir itself as a WriteDir must remain rejected.
+	badCfg := PathConfig{
+		WorkspaceDir: workDir,
+		HomeDir:      home,
+		WriteDirs:    []string{wsDataDir},
+	}
+
+	if _, safety := EvaluatePathWithConfig(
+		filepath.Join(wsDataDir, "permissions.json"),
+		api.ActionWrite,
+		badCfg,
+	); safety != api.SafetyUnsafe {
+		t.Errorf("WriteDirs on wsDataDir itself must not allow permissions.json, got %s", safety)
+	}
+}
+
+func TestIsManagedWorktreeDir(t *testing.T) {
+	testutils.SetupXDG(t, "tasksmith-guard-worktree-dir-test")
+
+	dataDir, err := xdg.Home(xdg.VarTypeData)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	wsDataDir := filepath.Join(dataDir, "workspaces", "deadbeef12345678")
+	treesDir := filepath.Join(wsDataDir, "trees")
+	validTree := filepath.Join(treesDir, "child-1")
+
+	if err := os.MkdirAll(validTree, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name string
+		dir  string
+		want bool
+	}{
+		{name: "empty", dir: "", want: false},
+		{name: "xdg data dir", dir: dataDir, want: false},
+		{name: "workspaces root", dir: filepath.Join(dataDir, "workspaces"), want: false},
+		{name: "ws data dir", dir: wsDataDir, want: false},
+		{name: "trees dir", dir: treesDir, want: false},
+		{name: "valid tree", dir: validTree, want: true},
+		{name: "nested subdir inside tree", dir: filepath.Join(validTree, "sub"), want: false},
+		{name: "unrelated dir", dir: t.TempDir(), want: false},
+	}
+
+	for _, tc := range cases {
+		if got := IsManagedWorktreeDir(tc.dir); got != tc.want {
+			t.Errorf("IsManagedWorktreeDir(%s=%q) = %v, want %v", tc.name, tc.dir, got, tc.want)
+		}
+	}
+}

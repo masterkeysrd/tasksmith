@@ -105,6 +105,14 @@ remove access to an enclosed workspace; a deny on the root itself is different.
 
 Native profiles protect `.agents/`, `WORKSPACE.md`, Git hooks/config, shell
 startup files, and TaskSmith's XDG config and data stores from subprocess writes.
+The working directory only re-opens writes beneath explicitly daemon-authorized
+ancestors (`$XDG_DATA_HOME/tasksmith` for a managed subagent worktree under
+`$XDG_DATA_HOME/tasksmith/workspaces/<hash>/trees/<id>`) and the sandbox temp
+directory, while non-worktree directories inside TaskSmith's XDG stores,
+workspaces beneath a user `denyWrite` ancestor (for example, `denyWrite: ["~/archive"]`
+keeps `~/archive/repo` read-only), sibling TaskSmith stores, user `allowWrite`
+entries covered by a deny, and narrower protected paths inside the worktree
+stay write-denied.
 Credential locations outside the checkout, including `~/.ssh`, `~/.gnupg`,
 `~/.aws`, `~/.kube`, `~/.docker`, and `~/.netrc`, are masked by default.
 You cannot reopen TaskSmith's personal `.env`, `credentials/`, or `mcp/` secret

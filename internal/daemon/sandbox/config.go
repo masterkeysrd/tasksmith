@@ -37,6 +37,13 @@ type FilesystemPolicy struct {
 	// must stay read-only at the kernel level (such as .agents,
 	// WORKSPACE.md, and .git/hooks), overriding the broad write allow.
 	DeniedWritePaths []string `json:"denied_write_paths,omitempty"`
+
+	// ReopenWriteUnder lists ancestor DeniedWritePaths entries beneath which
+	// the daemon explicitly authorizes WorkDir to re-open writes (e.g.
+	// $XDG_DATA_HOME/tasksmith when WorkDir is a daemon-managed worktree under
+	// workspaces/<hash>/trees/<id>). Daemon-only: user sandbox.json can never
+	// set or populate this field.
+	ReopenWriteUnder []string `json:"-"`
 }
 
 // IsZero reports whether the policy carries no path restrictions.
@@ -44,7 +51,8 @@ func (p *FilesystemPolicy) IsZero() bool {
 	return len(p.DeniedReadPaths) == 0 &&
 		len(p.AllowReadPaths) == 0 &&
 		len(p.ExtraWritePaths) == 0 &&
-		len(p.DeniedWritePaths) == 0
+		len(p.DeniedWritePaths) == 0 &&
+		len(p.ReopenWriteUnder) == 0
 }
 
 // Clone returns a deep copy of the policy so callers can extend a shared
@@ -56,6 +64,7 @@ func (p FilesystemPolicy) Clone() FilesystemPolicy {
 		AllowReadPaths:   slices.Clone(p.AllowReadPaths),
 		ExtraWritePaths:  slices.Clone(p.ExtraWritePaths),
 		DeniedWritePaths: slices.Clone(p.DeniedWritePaths),
+		ReopenWriteUnder: slices.Clone(p.ReopenWriteUnder),
 	}
 }
 
@@ -189,13 +198,14 @@ func (c *Config) Fingerprint() string {
 	}
 
 	canonical := struct {
-		Mode           Mode              `json:"mode"`
-		WorkDir        string            `json:"work_dir"`
-		ReadOnly       bool              `json:"read_only"`
-		Env            map[string]string `json:"env,omitempty"`
-		Network        NetworkPolicy     `json:"network"`
-		Filesystem     FilesystemPolicy  `json:"filesystem"`
-		DefaultTimeout time.Duration     `json:"default_timeout,omitempty"`
+		Mode             Mode              `json:"mode"`
+		WorkDir          string            `json:"work_dir"`
+		ReadOnly         bool              `json:"read_only"`
+		Env              map[string]string `json:"env,omitempty"`
+		Network          NetworkPolicy     `json:"network"`
+		Filesystem       FilesystemPolicy  `json:"filesystem"`
+		ReopenWriteUnder []string          `json:"reopen_write_under,omitempty"`
+		DefaultTimeout   time.Duration     `json:"default_timeout,omitempty"`
 	}{
 		Mode:     mode,
 		WorkDir:  workDir,
@@ -207,6 +217,7 @@ func (c *Config) Fingerprint() string {
 			ExtraWritePaths:  canonicalPaths(c.Filesystem.ExtraWritePaths),
 			DeniedWritePaths: canonicalPaths(c.Filesystem.DeniedWritePaths),
 		},
+		ReopenWriteUnder: canonicalPaths(c.Filesystem.ReopenWriteUnder),
 		Network: NetworkPolicy{
 			Disabled:      c.Network.Disabled,
 			AllowedHosts:  allowed,

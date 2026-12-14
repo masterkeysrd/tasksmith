@@ -181,3 +181,212 @@ func TestPlanMountStepsExplicitRootDenyWins(t *testing.T) {
 		t.Fatalf("explicit work dir deny must remain in the plan: %+v", steps)
 	}
 }
+
+func TestMergeWriteRulesManagedWorktreeAndEqualTie(t *testing.T) {
+	dataDir := "/tmp/xdg/tasksmith"
+	workDir := filepath.Join(dataDir, "workspaces", "h1", "trees", "t1")
+	agents := filepath.Join(workDir, ".agents")
+	hooks := filepath.Join(workDir, ".git", "hooks")
+
+	rules := mergeWriteRules(
+		[]string{dataDir, agents, hooks},
+		[]string{workDir, "/tmp/sbx-tmp"},
+	)
+
+	indexOf := func(op, p string) int {
+		for i, r := range rules {
+			if r.Op == op && r.Path == p {
+				return i
+			}
+		}
+
+		return -1
+	}
+
+	dataIdx := indexOf("deny", dataDir)
+	workIdx := indexOf("allow", workDir)
+	agentsIdx := indexOf("deny", agents)
+	hooksIdx := indexOf("deny", hooks)
+
+	if dataIdx < 0 || workIdx < 0 || agentsIdx < 0 || hooksIdx < 0 {
+		t.Fatalf("missing expected write rules: %+v", rules)
+	}
+
+	if dataIdx >= workIdx || workIdx >= agentsIdx || agentsIdx >= hooksIdx {
+		t.Fatalf("write rules must sort dataDir(deny) < workDir(allow) < .agents(deny) < hooks(deny): %+v", rules)
+	}
+
+	tieRules := mergeWriteRules([]string{workDir}, []string{workDir})
+	if indexOfOp := func(op string) int {
+		for i, r := range tieRules {
+			if r.Op == op && r.Path == workDir {
+				return i
+			}
+		}
+
+		return -1
+	}; indexOfOp("deny") <= indexOfOp("allow") {
+		t.Fatalf("equal-breadth deny must land after allow: %+v", tieRules)
+	}
+}
+
+func TestPlanMountStepsManagedWorktreeAndCoveredExtraWrite(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dataDir := filepath.Join(base, "xdg", "tasksmith")
+	wsDataDir := filepath.Join(dataDir, "workspaces", "h1")
+	workDir := filepath.Join(wsDataDir, "trees", "t1")
+	agents := filepath.Join(workDir, ".agents")
+	hooks := filepath.Join(workDir, ".git", "hooks")
+	permFile := filepath.Join(wsDataDir, "permissions.json")
+	tempDir := filepath.Join(base, "tmp")
+
+	writePlannerTree(t, agents, hooks, tempDir)
+
+	if err := os.WriteFile(permFile, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	steps, _ := planMountSteps(mountPlanInput{
+		WorkDir:     workDir,
+		RealWorkDir: workDir,
+		TempDir:     tempDir,
+		RealTempDir: tempDir,
+		Filesystem: FilesystemPolicy{
+			ExtraWritePaths:  []string{permFile},
+			DeniedWritePaths: []string{dataDir, agents, hooks},
+			ReopenWriteUnder: []string{dataDir},
+		},
+	})
+
+	dataIdx := stepIndex(steps, mountDenyWrite, dataDir)
+	workIdx := stepIndex(steps, mountWritable, workDir)
+	agentsIdx := stepIndex(steps, mountDenyWrite, agents)
+	hooksIdx := stepIndex(steps, mountDenyWrite, hooks)
+
+	if dataIdx < 0 || workIdx < 0 || agentsIdx < 0 || hooksIdx < 0 {
+		t.Fatalf("missing expected mount steps: %+v", steps)
+	}
+
+	if dataIdx >= workIdx || workIdx >= agentsIdx || agentsIdx >= hooksIdx {
+		t.Fatalf("mount steps must order dataDir(ro) < workDir(rw) < .agents(ro) < hooks(ro): %+v", steps)
+	}
+
+	if permIdx := stepIndex(steps, mountWritable, permFile); permIdx >= 0 {
+		t.Fatalf("ExtraWritePaths covered by DeniedWritePaths must never mount writable: %+v", steps)
+	}
+}
+
+func TestPlanMountStepsReopenWriteUnderRestrictions(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dataDir := filepath.Join(base, "xdg", "tasksmith")
+	wsDataDir := filepath.Join(dataDir, "workspaces", "h1")
+	treesDir := filepath.Join(wsDataDir, "trees")
+	worktree := filepath.Join(treesDir, "child1")
+	worktreeAgents := filepath.Join(worktree, ".agents")
+	tempDir := filepath.Join(base, "tmp")
+
+	writePlannerTree(t, worktreeAgents, tempDir)
+
+	t.Run("non-worktree XDG workDir stays read-only", func(t *testing.T) {
+		steps, _ := planMountSteps(mountPlanInput{
+			WorkDir:     wsDataDir,
+			RealWorkDir: wsDataDir,
+			TempDir:     tempDir,
+			RealTempDir: tempDir,
+			Filesystem: FilesystemPolicy{
+				DeniedWritePaths: []string{dataDir},
+			},
+		})
+
+		if idx := stepIndex(steps, mountWritable, wsDataDir); idx >= 0 {
+			t.Fatalf("non-worktree XDG WorkDir must not mount writable: %+v", steps)
+		}
+
+		if idx := stepIndex(steps, mountAllowRead, wsDataDir); idx < 0 {
+			t.Fatalf("non-worktree XDG WorkDir must mount read-only: %+v", steps)
+		}
+	})
+
+	t.Run("user denyWrite ancestor keeps WorkDir read-only even under broad denyRead", func(t *testing.T) {
+		home := filepath.Join(base, "home")
+		archiveDir := filepath.Join(home, "archive")
+		repoDir := filepath.Join(archiveDir, "repo")
+		writePlannerTree(t, repoDir)
+
+		steps, _ := planMountSteps(mountPlanInput{
+			WorkDir:     repoDir,
+			RealWorkDir: repoDir,
+			TempDir:     tempDir,
+			RealTempDir: tempDir,
+			Filesystem: FilesystemPolicy{
+				DeniedReadPaths:  []string{home},
+				DeniedWritePaths: []string{archiveDir},
+			},
+		})
+
+		maskIdx := stepIndex(steps, mountDenyRead, home)
+		readIdx := stepIndex(steps, mountAllowRead, repoDir)
+
+		if maskIdx < 0 || readIdx < 0 || readIdx <= maskIdx {
+			t.Fatalf("expected repoDir read-only reopen after broad denyRead mask: %+v", steps)
+		}
+
+		if idx := stepIndex(steps, mountWritable, repoDir); idx >= 0 {
+			t.Fatalf("user denyWrite ancestor must keep repoDir from mounting writable: %+v", steps)
+		}
+	})
+
+	t.Run("unauthorized extra deny ancestor blocks ReopenWriteUnder", func(t *testing.T) {
+		steps, _ := planMountSteps(mountPlanInput{
+			WorkDir:     worktree,
+			RealWorkDir: worktree,
+			TempDir:     tempDir,
+			RealTempDir: tempDir,
+			Filesystem: FilesystemPolicy{
+				DeniedWritePaths: []string{dataDir, treesDir, worktreeAgents},
+				ReopenWriteUnder: []string{dataDir},
+			},
+		})
+
+		if idx := stepIndex(steps, mountWritable, worktree); idx >= 0 {
+			t.Fatalf("unauthorized treesDir deny must prevent worktree writable mount: %+v", steps)
+		}
+
+		if idx := stepIndex(steps, mountAllowRead, worktree); idx < 0 {
+			t.Fatalf("worktree must mount read-only when blocked by unauthorized deny: %+v", steps)
+		}
+	})
+
+	t.Run("authorized managed worktree mounts writable while .agents mounts read-only", func(t *testing.T) {
+		steps, _ := planMountSteps(mountPlanInput{
+			WorkDir:     worktree,
+			RealWorkDir: worktree,
+			TempDir:     tempDir,
+			RealTempDir: tempDir,
+			Filesystem: FilesystemPolicy{
+				DeniedWritePaths: []string{dataDir, worktreeAgents},
+				ReopenWriteUnder: []string{dataDir},
+			},
+		})
+
+		dataIdx := stepIndex(steps, mountDenyWrite, dataDir)
+		workIdx := stepIndex(steps, mountWritable, worktree)
+		agentsIdx := stepIndex(steps, mountDenyWrite, worktreeAgents)
+
+		if dataIdx < 0 || workIdx < 0 || agentsIdx < 0 {
+			t.Fatalf("missing expected mount steps: %+v", steps)
+		}
+
+		if dataIdx >= workIdx || workIdx >= agentsIdx {
+			t.Fatalf("expected dataDir(ro) < worktree(rw) < .agents(ro): %+v", steps)
+		}
+	})
+}

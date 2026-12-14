@@ -669,6 +669,139 @@ func TestInvokeSubagentWorktree(t *testing.T) {
 	_ = parent.Wait(ctx)
 }
 
+func TestInvokeSubagentWorktreeAutoAcceptsEdits(t *testing.T) {
+	ctx := context.Background()
+
+	var step atomic.Int32
+	prov := &fakeProvider{
+		chunkHandler: func(_ context.Context, req *llm.Request) ([]message.AssistantChunk, error) {
+			if step.Add(1) == 1 {
+				return []message.AssistantChunk{
+					{
+						ID:    uuid.NewString(),
+						Model: req.Model,
+						Content: []message.Block{
+							&message.ToolCall{
+								ID:   "tc-worktree-write",
+								Name: "write",
+								Args: map[string]any{
+									"path":    "notes/hello.txt",
+									"content": "from worktree\n",
+								},
+							},
+						},
+						Done: true,
+					},
+				}, nil
+			}
+
+			return []message.AssistantChunk{
+				{
+					ID:    uuid.NewString(),
+					Model: req.Model,
+					Content: []message.Block{
+						&message.TextBlock{Text: "Wrote notes/hello.txt"},
+					},
+					Done: true,
+				},
+			}, nil
+		},
+	}
+
+	db, ws, gw, pub, mgr := setupTestEnv(t, prov)
+	t.Cleanup(func() { _ = mgr.Close() })
+
+	wsDir := ws.RootDir()
+	runSessionTestGit(t, wsDir, "init", "-b", "main")
+	runSessionTestGit(t, wsDir, "add", ".")
+	runSessionTestGit(t, wsDir, "commit", "-m", "initial commit")
+
+	parent, err := session.New(ctx, session.Config{
+		ID:          uuid.NewString(),
+		Title:       "Accept Edits Parent",
+		Session:     api.SessionConfig{Agent: "main", Mode: api.ModeAcceptEdits},
+		DB:          db,
+		Workspace:   ws,
+		Gateway:     func() session.Gateway { return gw },
+		Permissions: wsPermManager(t, ws),
+		Publisher:   pub,
+		Logger:      log.Default(),
+	})
+	if err != nil {
+		t.Fatalf("New parent failed: %v", err)
+	}
+	defer closeTestResource(t, parent)
+
+	out, err := parent.InvokeSubagent(ctx, api.InvokeAgentInput{
+		Agent:     "general",
+		Title:     "Worktree Write Task",
+		Prompt:    "Write notes/hello.txt inside the worktree",
+		Workspace: "worktree",
+	})
+	if err != nil {
+		t.Fatalf("InvokeSubagent worktree failed: %v", err)
+	}
+
+	child, ok := parent.Child(out.SessionID)
+	if !ok {
+		t.Fatalf("child not found in parent")
+	}
+
+	if err := child.Wait(ctx); err != nil {
+		t.Fatalf("child.Wait failed: %v", err)
+	}
+
+	if child.Status == api.StatusWaitingPermission || len(child.PendingPermissions) != 0 {
+		t.Fatalf(
+			"worktree write should auto-run in accept_edits without prompting, status=%s pending=%+v",
+			child.Status,
+			child.PendingPermissions,
+		)
+	}
+
+	got, err := os.ReadFile(filepath.Join(out.WorkDir, "notes", "hello.txt"))
+	if err != nil || string(got) != "from worktree\n" {
+		t.Fatalf("expected worktree file written by subagent, got %q (err=%v)", string(got), err)
+	}
+
+	plan, err := child.Tools.Prepare(ctx, &message.ToolCall{
+		ID:   "tc-prepare-safe",
+		Name: "write",
+		Args: map[string]any{"path": "notes/second.txt", "content": "ok\n"},
+	})
+	if err != nil {
+		t.Fatalf("Prepare worktree write: %v", err)
+	}
+
+	if plan.Safety != api.SafetySafe ||
+		plan.InsideWorkspace == nil ||
+		!*plan.InsideWorkspace ||
+		plan.ProtectedPath {
+		t.Fatalf("unexpected worktree write plan posture: %+v", plan)
+	}
+
+	if dec, _, err := child.PermManager.Evaluate(plan); err != nil || dec != tools.AccessAllow {
+		t.Fatalf("Evaluate worktree write = (%v, %v), want AccessAllow", dec, err)
+	}
+
+	for _, unsafePath := range []string{".agents/evil.md", "../../permissions.json"} {
+		unsafePlan, err := child.Tools.Prepare(ctx, &message.ToolCall{
+			ID:   "tc-prepare-unsafe",
+			Name: "write",
+			Args: map[string]any{"path": unsafePath, "content": "nope\n"},
+		})
+		if err != nil {
+			t.Fatalf("Prepare(%q): %v", unsafePath, err)
+		}
+
+		if unsafePlan.Safety != api.SafetyUnsafe || !unsafePlan.ProtectedPath {
+			t.Fatalf("expected %q to stay SafetyUnsafe and ProtectedPath, got %+v", unsafePath, unsafePlan)
+		}
+	}
+
+	_ = parent.Wait(ctx)
+}
+
 func wsPermManager(t *testing.T, ws *workspace.Workspace) permissions.Manager {
 	t.Helper()
 

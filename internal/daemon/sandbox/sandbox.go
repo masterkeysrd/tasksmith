@@ -425,6 +425,7 @@ func normalizeFilesystemPolicy(policy FilesystemPolicy) *FilesystemPolicy {
 		AllowReadPaths:   normalizeList(policy.AllowReadPaths),
 		ExtraWritePaths:  normalizeList(policy.ExtraWritePaths),
 		DeniedWritePaths: normalizeList(policy.DeniedWritePaths),
+		ReopenWriteUnder: normalizeList(policy.ReopenWriteUnder),
 	}
 }
 
@@ -448,6 +449,7 @@ func (s *session) Filesystem() FilesystemPolicy {
 		AllowReadPaths:   cloneList(p.AllowReadPaths),
 		ExtraWritePaths:  cloneList(p.ExtraWritePaths),
 		DeniedWritePaths: cloneList(p.DeniedWritePaths),
+		ReopenWriteUnder: cloneList(p.ReopenWriteUnder),
 	}
 }
 

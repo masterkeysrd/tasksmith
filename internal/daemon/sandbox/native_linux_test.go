@@ -213,3 +213,178 @@ func TestBuildBwrapArgsRebindsWorkDirUnderBroadMask(t *testing.T) {
 		t.Fatalf("protected read-only overlay must land after the writable work bind: %s", joined)
 	}
 }
+
+func TestBuildBwrapArgsManagedWorktreeAndCoveredExtraWrite(t *testing.T) {
+	base := t.TempDir()
+	dataDir := filepath.Join(base, "xdg", "tasksmith")
+	wsDataDir := filepath.Join(dataDir, "workspaces", "h1")
+	workDir := filepath.Join(wsDataDir, "trees", "t1")
+	agents := filepath.Join(workDir, ".agents")
+	hooks := filepath.Join(workDir, ".git", "hooks")
+	permFile := filepath.Join(wsDataDir, "permissions.json")
+
+	for _, dir := range []string{agents, hooks} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := os.WriteFile(permFile, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	args := buildBwrapArgs(bwrapParams{
+		WorkDir:     workDir,
+		RealWorkDir: workDir,
+		TempDir:     "/tmp/temp",
+		RealTempDir: "/tmp/temp",
+		TargetDir:   workDir,
+		Filesystem: FilesystemPolicy{
+			ExtraWritePaths:  []string{permFile},
+			DeniedWritePaths: []string{dataDir, agents, hooks},
+			ReopenWriteUnder: []string{dataDir},
+		},
+		ResolvedBin: "/bin/sh",
+		Args:        []string{"-c", "id"},
+	})
+	joined := strings.Join(args, " ")
+
+	dataIdx := strings.Index(joined, "--ro-bind "+dataDir+" "+dataDir)
+	workIdx := strings.Index(joined, "--bind "+workDir+" "+workDir)
+	agentsIdx := strings.Index(joined, "--ro-bind "+agents+" "+agents)
+	hooksIdx := strings.Index(joined, "--ro-bind "+hooks+" "+hooks)
+
+	if dataIdx < 0 || workIdx < 0 || agentsIdx < 0 || hooksIdx < 0 {
+		t.Fatalf("missing expected bwrap mounts: %s", joined)
+	}
+
+	if dataIdx >= workIdx || workIdx >= agentsIdx || agentsIdx >= hooksIdx {
+		t.Fatalf("mounts must order dataDir(ro) < workDir(rw) < .agents(ro) < hooks(ro): %s", joined)
+	}
+
+	if strings.Contains(joined, "--bind "+permFile) {
+		t.Fatalf("ExtraWritePaths covered by DeniedWritePaths must not bind writable: %s", joined)
+	}
+}
+
+func TestBuildBwrapArgsReopenWriteUnderRestrictions(t *testing.T) {
+	base := t.TempDir()
+	dataDir := filepath.Join(base, "xdg", "tasksmith")
+	wsDataDir := filepath.Join(dataDir, "workspaces", "h1")
+	treesDir := filepath.Join(wsDataDir, "trees")
+	worktree := filepath.Join(treesDir, "child1")
+	worktreeAgents := filepath.Join(worktree, ".agents")
+
+	if err := os.MkdirAll(worktreeAgents, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("non-worktree XDG workDir stays read-only", func(t *testing.T) {
+		args := buildBwrapArgs(bwrapParams{
+			WorkDir:     wsDataDir,
+			RealWorkDir: wsDataDir,
+			TempDir:     "/tmp/temp",
+			RealTempDir: "/tmp/temp",
+			TargetDir:   wsDataDir,
+			Filesystem: FilesystemPolicy{
+				DeniedWritePaths: []string{dataDir},
+			},
+			ResolvedBin: "/bin/sh",
+			Args:        []string{"-c", "id"},
+		})
+		joined := strings.Join(args, " ")
+
+		if strings.Contains(joined, "--bind "+wsDataDir) {
+			t.Fatalf("non-worktree XDG WorkDir must not bind writable: %s", joined)
+		}
+
+		if !strings.Contains(joined, "--ro-bind "+wsDataDir+" "+wsDataDir) {
+			t.Fatalf("non-worktree XDG WorkDir must bind read-only: %s", joined)
+		}
+	})
+
+	t.Run("user denyWrite ancestor keeps repo read-only", func(t *testing.T) {
+		archiveDir := filepath.Join(base, "archive")
+		repoDir := filepath.Join(archiveDir, "repo")
+
+		if err := os.MkdirAll(repoDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		args := buildBwrapArgs(bwrapParams{
+			WorkDir:     repoDir,
+			RealWorkDir: repoDir,
+			TempDir:     "/tmp/temp",
+			RealTempDir: "/tmp/temp",
+			TargetDir:   repoDir,
+			Filesystem: FilesystemPolicy{
+				DeniedWritePaths: []string{archiveDir},
+			},
+			ResolvedBin: "/bin/sh",
+			Args:        []string{"-c", "id"},
+		})
+		joined := strings.Join(args, " ")
+
+		if strings.Contains(joined, "--bind "+repoDir) {
+			t.Fatalf("user denyWrite ancestor must keep repo from binding writable: %s", joined)
+		}
+
+		if !strings.Contains(joined, "--ro-bind "+repoDir+" "+repoDir) {
+			t.Fatalf("user denyWrite ancestor must bind repo read-only: %s", joined)
+		}
+	})
+
+	t.Run("unauthorized extra deny ancestor blocks ReopenWriteUnder", func(t *testing.T) {
+		args := buildBwrapArgs(bwrapParams{
+			WorkDir:     worktree,
+			RealWorkDir: worktree,
+			TempDir:     "/tmp/temp",
+			RealTempDir: "/tmp/temp",
+			TargetDir:   worktree,
+			Filesystem: FilesystemPolicy{
+				DeniedWritePaths: []string{dataDir, treesDir, worktreeAgents},
+				ReopenWriteUnder: []string{dataDir},
+			},
+			ResolvedBin: "/bin/sh",
+			Args:        []string{"-c", "id"},
+		})
+		joined := strings.Join(args, " ")
+
+		if strings.Contains(joined, "--bind "+worktree) {
+			t.Fatalf("unauthorized treesDir deny must prevent writable worktree bind: %s", joined)
+		}
+
+		if !strings.Contains(joined, "--ro-bind "+worktree+" "+worktree) {
+			t.Fatalf("unauthorized treesDir deny must bind worktree read-only: %s", joined)
+		}
+	})
+
+	t.Run("authorized managed worktree binds writable while .agents binds read-only", func(t *testing.T) {
+		args := buildBwrapArgs(bwrapParams{
+			WorkDir:     worktree,
+			RealWorkDir: worktree,
+			TempDir:     "/tmp/temp",
+			RealTempDir: "/tmp/temp",
+			TargetDir:   worktree,
+			Filesystem: FilesystemPolicy{
+				DeniedWritePaths: []string{dataDir, worktreeAgents},
+				ReopenWriteUnder: []string{dataDir},
+			},
+			ResolvedBin: "/bin/sh",
+			Args:        []string{"-c", "id"},
+		})
+		joined := strings.Join(args, " ")
+
+		dataIdx := strings.Index(joined, "--ro-bind "+dataDir+" "+dataDir)
+		workIdx := strings.Index(joined, "--bind "+worktree+" "+worktree)
+		agentsIdx := strings.Index(joined, "--ro-bind "+worktreeAgents+" "+worktreeAgents)
+
+		if dataIdx < 0 || workIdx < 0 || agentsIdx < 0 {
+			t.Fatalf("missing expected bwrap mounts: %s", joined)
+		}
+
+		if dataIdx >= workIdx || workIdx >= agentsIdx {
+			t.Fatalf("expected dataDir(ro) < worktree(rw) < .agents(ro): %s", joined)
+		}
+	})
+}

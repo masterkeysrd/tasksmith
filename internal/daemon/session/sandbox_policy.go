@@ -3,11 +3,13 @@ package session
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/guard"
 	"github.com/masterkeysrd/tasksmith/internal/core/vcs"
+	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/sandbox"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/sandboxcfg"
 )
@@ -42,14 +44,21 @@ func sandboxNetworkPolicy(eff *sandboxcfg.Effective) sandbox.NetworkPolicy {
 // sandboxFilesystemPolicy assembles the native kernel path policy for a
 // session work directory: the read-masking floor over host credential stores,
 // the non-overridable protected write paths (workspace agent resources, Git
-// hooks/config, shell startup dotfiles, and TaskSmith's own XDG stores), and —
-// when the work directory is a linked git worktree — the shared common git
-// directory so `git add`/`git commit` work inside the worktree while its hooks
-// and repository config stay tamper-proof.
+// hooks/config, shell startup dotfiles, and TaskSmith's own XDG stores),
+// ReopenWriteUnder authorization when workDir is a daemon-managed worktree
+// under $XDG_DATA_HOME/tasksmith, and — when the work directory is a linked
+// git worktree — the shared common git directory so `git add`/`git commit` work
+// inside the worktree while its hooks and repository config stay tamper-proof.
 func sandboxFilesystemPolicy(workDir string) sandbox.FilesystemPolicy {
 	policy := sandbox.FilesystemPolicy{
 		DeniedReadPaths:  guard.HostCredentialPaths(workDir),
 		DeniedWritePaths: guard.ProtectedWorkspaceWritePaths(workDir),
+	}
+
+	if guard.IsManagedWorktreeDir(workDir) {
+		if dataDir, err := xdg.Home(xdg.VarTypeData); err == nil && strings.TrimSpace(dataDir) != "" {
+			policy.ReopenWriteUnder = append(policy.ReopenWriteUnder, dataDir)
+		}
 	}
 
 	commonDir, extraDeniedWrites := linkedGitWorktreePaths(workDir)

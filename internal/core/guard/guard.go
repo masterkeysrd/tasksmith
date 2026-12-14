@@ -228,6 +228,58 @@ var homeStartupDotfiles = []string{
 	".bashrc", ".bash_profile", ".zshrc", ".zprofile", ".profile", ".gitconfig",
 }
 
+// IsManagedWorktreeDir reports whether workDir is a daemon-managed worktree
+// directory under $XDG_DATA_HOME/tasksmith/workspaces/<hash>/trees/<id> (rather
+// than the XDG data root, workspaces root, or a per-workspace data directory
+// itself). Both logical and symlink-resolved forms must match so a symlinked
+// tree directory cannot escape into parent TaskSmith config or database stores.
+func IsManagedWorktreeDir(workDir string) bool {
+	trimmed := strings.TrimSpace(workDir)
+	if trimmed == "" {
+		return false
+	}
+
+	wsHome, err := xdg.WorkspacesHome()
+	if err != nil || strings.TrimSpace(wsHome) == "" {
+		return false
+	}
+
+	cleanWS := filepath.Clean(trimmed)
+	canonWS := fsutils.ResolveDeepestExisting(cleanWS)
+
+	cleanHome := filepath.Clean(wsHome)
+	canonHome := fsutils.ResolveDeepestExisting(cleanHome)
+
+	matches := func(candidate, root string) bool {
+		rel, relErr := filepath.Rel(root, candidate)
+		if relErr != nil || rel == "." || strings.HasPrefix(rel, "..") {
+			return false
+		}
+
+		parts := strings.Split(filepath.ToSlash(rel), "/")
+
+		return len(parts) == 3 && parts[0] != "" && parts[1] == "trees" && parts[2] != ""
+	}
+
+	return (matches(cleanWS, cleanHome) || matches(cleanWS, canonHome)) &&
+		(matches(canonWS, cleanHome) || matches(canonWS, canonHome))
+}
+
+func isConfinedInsideWorktree(p, cleanWS, canonWS string) bool {
+	if fsutils.IsInsideDir(p, cleanWS) && !fsutils.HasDanglingSymlinkUnder(p, cleanWS) {
+		return true
+	}
+
+	if canonWS != "" &&
+		canonWS != cleanWS &&
+		fsutils.IsInsideDir(p, canonWS) &&
+		!fsutils.HasDanglingSymlinkUnder(p, canonWS) {
+		return true
+	}
+
+	return false
+}
+
 // IsProtectedTarget reports whether targetPath (or its symlink-resolved target)
 // points to a secret/credential file, TaskSmith XDG config/data store, home
 // startup dotfile, or workspace control-plane path (.git, .bare, .agents,
@@ -250,6 +302,13 @@ func IsProtectedTarget(targetPath, workDir, homeDir string) bool {
 		cleanWS = filepath.Clean(workDir)
 	}
 
+	canonWS := ""
+	if cleanWS != "" {
+		canonWS = fsutils.ResolveDeepestExisting(cleanWS)
+	}
+
+	managedWorktree := IsManagedWorktreeDir(cleanWS)
+
 	var xdgRoots []string
 
 	for _, kind := range []xdg.VarType{xdg.VarTypeConfig, xdg.VarTypeData} {
@@ -266,15 +325,20 @@ func IsProtectedTarget(targetPath, workDir, homeDir string) bool {
 	}
 
 	for _, p := range candidates {
-		if IsSecretEnvFile(filepath.Base(p)) ||
-			IsSensitivePath(p, homeDir) ||
-			IsSensitiveWritePath(p, homeDir) {
+		if IsSecretEnvFile(filepath.Base(p)) || IsSensitivePath(p, homeDir) {
 			return true
 		}
 
-		for _, xr := range xdgRoots {
-			if fsutils.IsInsideDir(p, xr) {
+		confinedWorktree := managedWorktree && isConfinedInsideWorktree(p, cleanWS, canonWS)
+		if !confinedWorktree {
+			if IsSensitiveWritePath(p, homeDir) {
 				return true
+			}
+
+			for _, xr := range xdgRoots {
+				if fsutils.IsInsideDir(p, xr) {
+					return true
+				}
 			}
 		}
 
@@ -288,7 +352,10 @@ func IsProtectedTarget(targetPath, workDir, homeDir string) bool {
 
 		if cleanWS != "" {
 			if IsProtectedPath(p, cleanWS, DefaultProtectedDirs...) ||
-				isProtectedWorkspaceFile(p, cleanWS) {
+				isProtectedWorkspaceFile(p, cleanWS) ||
+				(canonWS != "" && canonWS != cleanWS &&
+					(IsProtectedPath(p, canonWS, DefaultProtectedDirs...) ||
+						isProtectedWorkspaceFile(p, canonWS))) {
 				return true
 			}
 		}
@@ -408,9 +475,11 @@ type PathConfig struct {
 }
 
 // isExactTasksmithConfigPath reports whether cleaned matches one of the
-// protected TaskSmith configuration roots itself (such as sandbox.json or the
-// top-level workspaces store directory) rather than an explicitly delegated
-// session subdirectory beneath it.
+// protected TaskSmith configuration or container roots itself (such as
+// sandbox.json, the top-level XDG config/data/workspaces directories, or a
+// per-workspace data root holding permissions.json and databases) rather than
+// an explicitly delegated operational subdirectory beneath it (such as
+// sessions/<id>/plans or scratchpad).
 func isExactTasksmithConfigPath(cleaned string) bool {
 	c := filepath.Clean(cleaned)
 	canon := fsutils.ResolveDeepestExisting(c)
@@ -419,6 +488,38 @@ func isExactTasksmithConfigPath(cleaned string) bool {
 		cpClean := filepath.Clean(cp)
 		if c == cpClean || canon == fsutils.ResolveDeepestExisting(cpClean) {
 			return true
+		}
+	}
+
+	for _, kind := range []xdg.VarType{xdg.VarTypeConfig, xdg.VarTypeData} {
+		dir, err := xdg.Home(kind)
+		if err != nil || strings.TrimSpace(dir) == "" {
+			continue
+		}
+
+		cleanDir := filepath.Clean(dir)
+		if c == cleanDir || canon == fsutils.ResolveDeepestExisting(cleanDir) {
+			return true
+		}
+	}
+
+	if wsHome, err := xdg.WorkspacesHome(); err == nil && strings.TrimSpace(wsHome) != "" {
+		cleanHome := filepath.Clean(wsHome)
+		canonHome := fsutils.ResolveDeepestExisting(cleanHome)
+
+		for _, candidate := range []string{c, canon} {
+			for _, root := range []string{cleanHome, canonHome} {
+				rel, relErr := filepath.Rel(root, candidate)
+				if relErr != nil || rel == "." || strings.HasPrefix(rel, "..") {
+					continue
+				}
+
+				parts := strings.Split(filepath.ToSlash(rel), "/")
+				if len(parts) == 1 ||
+					(len(parts) == 2 && (parts[1] == "trees" || parts[1] == "sessions")) {
+					return true
+				}
+			}
 		}
 	}
 
@@ -471,7 +572,11 @@ func EvaluatePathWithConfig(targetPath string, action api.ActionType, cfg PathCo
 		}
 	}
 
-	if action != api.ActionRead && insideTasksmithConfigPath(resolved) {
+	confinedWorktree := IsManagedWorktreeDir(cfg.WorkspaceDir) &&
+		fsutils.IsConfinedInsideDir(resolved, cfg.WorkspaceDir)
+	if action != api.ActionRead && !confinedWorktree &&
+		(insideTasksmithConfigPath(resolved) ||
+			insideTasksmithConfigPath(fsutils.ResolveDeepestExisting(resolved))) {
 		return resolved, api.SafetyUnsafe
 	}
 

@@ -2,12 +2,15 @@ package shellguard_test
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/shellguard"
+	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
+	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 )
 
 func TestBasicCommand(t *testing.T) {
@@ -1802,5 +1805,89 @@ func TestStaticHeredocDevNullHomeAndUnknownTargets(t *testing.T) {
 				)
 			}
 		})
+	}
+}
+
+func TestManagedWorktreeAndXDGWriteDirs(t *testing.T) {
+	testutils.SetupXDG(t, "tasksmith-shellguard-worktree-test")
+
+	dataDir, err := xdg.Home(xdg.VarTypeData)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	home := filepath.Join(string(filepath.Separator), "mock", "home", "tester")
+	wsDataDir := filepath.Join(dataDir, "workspaces", "abcdef0123456789")
+	workDir := filepath.Join(wsDataDir, "trees", "wt-1")
+	plansDir := filepath.Join(wsDataDir, "sessions", "sess-1", "plans")
+
+	if err := os.MkdirAll(workDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.MkdirAll(plansDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	g := shellguard.New(shellguard.Config{
+		WorkspaceDir: workDir,
+		HomeDir:      home,
+		WriteDirs:    []string{plansDir},
+	})
+
+	for _, action := range []api.ActionType{api.ActionWrite, api.ActionDelete} {
+		if _, safety := g.EvaluatePath("src/main.go", action); safety != api.SafetySafe {
+			t.Errorf("EvaluatePath(src/main.go, %s) = %s, want SafetySafe", action, safety)
+		}
+	}
+
+	inside, protected := g.PathPosture("src/main.go")
+	if !inside || protected {
+		t.Errorf("PathPosture(src/main.go) = (%v, %v), want (true, false)", inside, protected)
+	}
+
+	for _, unsafeTarget := range []string{
+		".agents/foo.md",
+		"WORKSPACE.md",
+		".git/hooks/pre-commit",
+		".git/config",
+		".bashrc",
+		".env",
+		filepath.Join(wsDataDir, "permissions.json"),
+	} {
+		if _, safety := g.EvaluatePath(unsafeTarget, api.ActionWrite); safety != api.SafetyUnsafe {
+			t.Errorf("EvaluatePath(%q, write) = %s, want SafetyUnsafe", unsafeTarget, safety)
+		}
+
+		if _, safety := g.EvaluatePath(unsafeTarget, api.ActionDelete); safety != api.SafetyUnsafe {
+			t.Errorf("EvaluatePath(%q, delete) = %s, want SafetyUnsafe", unsafeTarget, safety)
+		}
+	}
+
+	mkdirOps, err := g.Analyze("mkdir -p foo")
+	if err != nil {
+		t.Fatalf("Analyze(mkdir -p foo) error: %v", err)
+	}
+
+	if len(mkdirOps) != 1 || mkdirOps[0].Action != api.ActionWrite || mkdirOps[0].Safety != api.SafetySafe {
+		t.Fatalf("Analyze(mkdir -p foo) = %+v, want single (write, safe)", mkdirOps)
+	}
+
+	rmPlanOps, err := g.Analyze("rm " + filepath.Join(plansDir, "plan.md"))
+	if err != nil {
+		t.Fatalf("Analyze(rm plan.md) error: %v", err)
+	}
+
+	if len(rmPlanOps) != 1 || rmPlanOps[0].Action != api.ActionDelete || rmPlanOps[0].Safety != api.SafetySafe {
+		t.Fatalf("Analyze(rm plan.md) = %+v, want single (delete, safe)", rmPlanOps)
+	}
+
+	rmPermOps, err := g.Analyze("rm " + filepath.Join(wsDataDir, "permissions.json"))
+	if err != nil {
+		t.Fatalf("Analyze(rm permissions.json) error: %v", err)
+	}
+
+	if len(rmPermOps) != 1 || rmPermOps[0].Action != api.ActionDelete || rmPermOps[0].Safety != api.SafetyUnsafe {
+		t.Fatalf("Analyze(rm permissions.json) = %+v, want single (delete, unsafe)", rmPermOps)
 	}
 }

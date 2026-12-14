@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 )
@@ -126,10 +127,13 @@ type seatbeltParams struct {
 // Seatbelt resolves file rules by last-match wins, so read rules are emitted
 // after the blanket read allow sorted from broadest to narrowest path —
 // narrower DeniedReadPaths entries re-mask secrets inside subtrees an
-// AllowReadPaths entry re-opened — and every DeniedWritePaths entry (in both
-// its logical and symlink-resolved form) is emitted as a trailing
-// file-write* deny so protected paths stay read-only even when a broad write
-// allow covers them.
+// AllowReadPaths entry re-opened. User ExtraWritePaths (and WorkDir when
+// covered by an unauthorized DeniedWritePaths entry) are emitted before the
+// breadth-sorted write rules so any DeniedWritePaths covering them always wins,
+// while daemon-owned operational roots (TempDir, and WorkDir when writable and
+// authorized by ReopenWriteUnder) are breadth-sorted with DeniedWritePaths so a
+// managed WorkDir beneath an authorized store deny re-opens only itself and
+// narrower protected paths stay denied.
 func buildSeatbeltProfile(params seatbeltParams) string {
 	var b strings.Builder
 	b.WriteString("(version 1)\n")
@@ -145,38 +149,32 @@ func buildSeatbeltProfile(params seatbeltParams) string {
 			"(literal \"/dev/urandom\") (literal \"/dev/random\") (literal \"/dev/dtracehelper\"))\n",
 	)
 
-	escapedWork := escapeSeatbeltString(params.WorkDir)
-	escapedReal := escapeSeatbeltString(params.RealWorkDir)
+	reopenWorkDir := !params.ReadOnly && canReopenWorkDirWrite(params.WorkDir, params.RealWorkDir, params.Filesystem)
 
 	if !params.ReadOnly {
-		if params.RealWorkDir != "" && params.RealWorkDir != params.WorkDir {
-			fmt.Fprintf(&b, "(allow file-write* (subpath \"%s\") (subpath \"%s\"))\n", escapedWork, escapedReal)
-		} else {
-			fmt.Fprintf(&b, "(allow file-write* (subpath \"%s\"))\n", escapedWork)
+		if !reopenWorkDir {
+			for _, wd := range withCanonicalVariants([]string{params.WorkDir, params.RealWorkDir}) {
+				fmt.Fprintf(&b, "(allow file-write* (subpath \"%s\"))\n", escapeSeatbeltString(wd))
+			}
 		}
-	} else {
-		if params.RealWorkDir != "" && params.RealWorkDir != params.WorkDir {
-			fmt.Fprintf(&b, "(deny file-write* (subpath \"%s\") (subpath \"%s\"))\n", escapedWork, escapedReal)
-		} else {
-			fmt.Fprintf(&b, "(deny file-write* (subpath \"%s\"))\n", escapedWork)
-		}
-	}
 
-	if params.TempDir != "" {
-		escapedTemp := escapeSeatbeltString(params.TempDir)
-
-		escapedRealTemp := escapeSeatbeltString(params.RealTempDir)
-		if params.RealTempDir != "" && params.RealTempDir != params.TempDir {
-			fmt.Fprintf(&b, "(allow file-write* (subpath \"%s\") (subpath \"%s\"))\n", escapedTemp, escapedRealTemp)
-		} else {
-			fmt.Fprintf(&b, "(allow file-write* (subpath \"%s\"))\n", escapedTemp)
-		}
-	}
-
-	if !params.ReadOnly {
 		for _, extra := range withCanonicalVariants(params.Filesystem.ExtraWritePaths) {
 			fmt.Fprintf(&b, "(allow file-write* (subpath \"%s\"))\n", escapeSeatbeltString(extra))
 		}
+	}
+
+	writeDenied := slices.Clone(params.Filesystem.DeniedWritePaths)
+	writeReopens := []string{params.TempDir, params.RealTempDir}
+
+	switch {
+	case params.ReadOnly:
+		writeDenied = append(writeDenied, params.WorkDir, params.RealWorkDir)
+	case reopenWorkDir:
+		writeReopens = append(writeReopens, params.WorkDir, params.RealWorkDir)
+	}
+
+	for _, rule := range mergeWriteRules(writeDenied, writeReopens) {
+		fmt.Fprintf(&b, "(%s file-write* (subpath \"%s\"))\n", rule.Op, escapeSeatbeltString(rule.Path))
 	}
 
 	switch {
@@ -213,10 +211,6 @@ func buildSeatbeltProfile(params seatbeltParams) string {
 	)
 	for _, rule := range readRules {
 		fmt.Fprintf(&b, "(%s file-read* (subpath \"%s\"))\n", rule.Op, escapeSeatbeltString(rule.Path))
-	}
-
-	for _, denied := range withCanonicalVariants(params.Filesystem.DeniedWritePaths) {
-		fmt.Fprintf(&b, "(deny file-write* (subpath \"%s\"))\n", escapeSeatbeltString(denied))
 	}
 
 	return b.String()

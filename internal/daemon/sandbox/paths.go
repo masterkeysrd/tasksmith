@@ -24,12 +24,17 @@ func pathBreadth(p string) int {
 	return strings.Count(p, "/")
 }
 
-// readRule is a single ordered file-read permission emitted by platform
+// pathRule is a single ordered file-permission rule emitted by platform
 // profile builders.
-type readRule struct {
+type pathRule struct {
 	Op   string // "allow" or "deny"
 	Path string
 }
+
+type (
+	readRule  = pathRule
+	writeRule = pathRule
+)
 
 // operationalPolicyRoots returns the sandbox's own operational roots — the
 // work directory, the temp directory, and the extra write paths, each with its
@@ -58,21 +63,16 @@ func operationalPolicyRoots(workDir, realWorkDir, tempDir, realTempDir string, e
 	return out
 }
 
-// mergeReadRules merges denied and allowed read paths with implicit writable-
-// root re-opens into a single list ordered from broadest to narrowest path so
-// profile builders can emit rules in an order where the narrowest matching
-// rule wins (Seatbelt last-match, later bwrap overlays). On equal path breadth,
-// denies are emitted after allows so deny wins an exact-tie prefix.
-func mergeReadRules(denied, allowed, reopens []string) []readRule {
-	rules := make([]readRule, 0, len(denied)+len(allowed)+len(reopens))
+func mergePathRules(denied, allowed []string) []pathRule {
+	rules := make([]pathRule, 0, len(denied)+len(allowed))
 	for _, p := range withCanonicalVariants(denied) {
-		rules = append(rules, readRule{Op: "deny", Path: p})
+		rules = append(rules, pathRule{Op: "deny", Path: p})
 	}
 
-	for _, p := range withCanonicalVariants(append(slices.Clone(allowed), reopens...)) {
-		rules = append(rules, readRule{Op: "allow", Path: p})
+	for _, p := range withCanonicalVariants(allowed) {
+		rules = append(rules, pathRule{Op: "allow", Path: p})
 	}
-	slices.SortStableFunc(rules, func(a, b readRule) int {
+	slices.SortStableFunc(rules, func(a, b pathRule) int {
 		if d := pathBreadth(a.Path) - pathBreadth(b.Path); d != 0 {
 			return d
 		}
@@ -89,6 +89,86 @@ func mergeReadRules(denied, allowed, reopens []string) []readRule {
 	})
 
 	return rules
+}
+
+// mergeReadRules merges denied and allowed read paths with implicit writable-
+// root re-opens into a single list ordered from broadest to narrowest path so
+// profile builders can emit rules in an order where the narrowest matching
+// rule wins (Seatbelt last-match, later bwrap overlays). On equal path breadth,
+// denies are emitted after allows so deny wins an exact-tie prefix.
+func mergeReadRules(denied, allowed, reopens []string) []readRule {
+	return mergePathRules(denied, append(slices.Clone(allowed), reopens...))
+}
+
+// mergeWriteRules merges denied write paths with daemon-owned operational
+// write roots (authorized WorkDir/RealWorkDir when writable, TempDir/RealTempDir)
+// into a single list ordered from broadest to narrowest path. A narrower
+// operational root beneath a broader DeniedWritePaths ancestor (such as a
+// managed worktree under $XDG_DATA_HOME/tasksmith when authorized by
+// ReopenWriteUnder) re-opens writes only for itself, while narrower denies
+// inside it land afterwards and equal-breadth denies win.
+func mergeWriteRules(denied, reopens []string) []writeRule {
+	return mergePathRules(denied, reopens)
+}
+
+// canReopenWorkDirWrite reports whether WorkDir (and RealWorkDir) is allowed
+// to re-open writes at WorkDir's breadth above covering DeniedWritePaths
+// entries.
+//
+// Any DeniedWritePaths entry covering WorkDir or RealWorkDir (checking both
+// logical and canonical variants) blocks write re-opening unless it is a strict
+// ancestor of WorkDir/RealWorkDir AND matches an entry in
+// policy.ReopenWriteUnder (logical or canonical). Exact ties always deny.
+func canReopenWorkDirWrite(workDir, realWorkDir string, policy FilesystemPolicy) bool {
+	workVariants := withCanonicalVariants([]string{workDir, realWorkDir})
+	if len(workVariants) == 0 || len(policy.DeniedWritePaths) == 0 {
+		return true
+	}
+
+	reopenVariants := make(map[string]struct{}, len(policy.ReopenWriteUnder)*2)
+	for _, r := range withCanonicalVariants(policy.ReopenWriteUnder) {
+		reopenVariants[r] = struct{}{}
+	}
+
+	for _, d := range policy.DeniedWritePaths {
+		dVariants := withCanonicalVariants([]string{d})
+		if len(dVariants) == 0 {
+			continue
+		}
+
+		dAuthorized := false
+
+		for _, dv := range dVariants {
+			if _, ok := reopenVariants[dv]; ok {
+				dAuthorized = true
+				break
+			}
+		}
+
+		for _, dv := range dVariants {
+			for _, wv := range workVariants {
+				if !fsutils.IsInsideDir(wv, dv) {
+					continue
+				}
+
+				if wv == dv || !dAuthorized {
+					return false
+				}
+			}
+		}
+	}
+
+	return true
+}
+
+func isInsideAnyDir(p string, dirs []string) bool {
+	for _, d := range dirs {
+		if fsutils.IsInsideDir(p, d) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // mountKind orders the operations emitted at one path in a Bubblewrap mount
@@ -152,25 +232,52 @@ func planMountSteps(params mountPlanInput) ([]mountStep, []UnenforceableRule) {
 	add(mountDenyWrite, params.Filesystem.DeniedWritePaths...)
 	add(mountAllowRead, params.Filesystem.AllowReadPaths...)
 
+	deniedWriteVariants := withCanonicalVariants(params.Filesystem.DeniedWritePaths)
+
+	var allowedExtraWrite []string
+
+	for _, p := range params.Filesystem.ExtraWritePaths {
+		clean := filepath.Clean(strings.TrimSpace(p))
+		if clean == "" || clean == "." {
+			continue
+		}
+
+		canon := filepath.Clean(fsutils.ResolveDeepestExisting(clean))
+		if isInsideAnyDir(clean, deniedWriteVariants) ||
+			(canon != "" && isInsideAnyDir(canon, deniedWriteVariants)) {
+			continue
+		}
+
+		allowedExtraWrite = append(allowedExtraWrite, clean)
+	}
+
 	roots := operationalPolicyRoots(
 		params.WorkDir,
 		params.RealWorkDir,
 		params.TempDir,
 		params.RealTempDir,
-		params.Filesystem.ExtraWritePaths,
+		allowedExtraWrite,
 	)
-	if !params.ReadOnly {
+
+	reopenWorkDir := !params.ReadOnly && canReopenWorkDirWrite(params.WorkDir, params.RealWorkDir, params.Filesystem)
+	if reopenWorkDir {
 		// Writable binds re-expose their contents for reading too, so they
 		// double as the implicit read re-open for the sandbox's own roots.
 		add(mountWritable, params.WorkDir, params.RealWorkDir, params.TempDir, params.RealTempDir)
-		add(mountWritable, params.Filesystem.ExtraWritePaths...)
+		add(mountWritable, allowedExtraWrite...)
 	} else {
-		// A read-only session still has to read its own roots when a broad
-		// denyRead masks them, so the work dir and extra write paths are
-		// re-opened read-only (the temp dir stays writable in both modes).
+		// Either the session/command is read-only or WorkDir is covered by an
+		// unauthorized DeniedWritePaths entry. Re-open WorkDir read-only so
+		// reads still work under a broad denyRead mask like "~", while TempDir
+		// stays writable in both modes.
 		add(mountWritable, params.TempDir, params.RealTempDir)
 		add(mountAllowRead, params.WorkDir, params.RealWorkDir)
-		add(mountAllowRead, params.Filesystem.ExtraWritePaths...)
+
+		if !params.ReadOnly {
+			add(mountWritable, allowedExtraWrite...)
+		} else {
+			add(mountAllowRead, params.Filesystem.ExtraWritePaths...)
+		}
 	}
 
 	// Canonicalize every entry to both its logical and resolved variant so a

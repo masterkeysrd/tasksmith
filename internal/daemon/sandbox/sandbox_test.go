@@ -3,6 +3,7 @@ package sandbox
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
@@ -126,6 +127,40 @@ func TestConfigValidateAndFingerprint(t *testing.T) {
 
 	if cfgPathsA.Fingerprint() == cfgPathsDifferent.Fingerprint() {
 		t.Fatalf("different filesystem policies must produce different fingerprints")
+	}
+
+	cfgReopen := Config{
+		Mode:    ModeLocal,
+		WorkDir: tmpDir,
+		Filesystem: FilesystemPolicy{
+			DeniedReadPaths:  []string{"/tmp/fake-home/u/.ssh", "/tmp/fake-home/u/.aws"},
+			DeniedWritePaths: []string{"/ws/.agents", "/ws/.git/hooks"},
+			ReopenWriteUnder: []string{"/tmp/xdg/tasksmith"},
+		},
+	}
+
+	if cfgPathsA.Fingerprint() == cfgReopen.Fingerprint() {
+		t.Fatalf("ReopenWriteUnder must affect config fingerprint")
+	}
+
+	raw, err := json.Marshal(cfgReopen.Filesystem)
+	if err != nil {
+		t.Fatalf("json.Marshal FilesystemPolicy: %v", err)
+	}
+
+	if strings.Contains(string(raw), "tasksmith") || strings.Contains(string(raw), "reopen") {
+		t.Fatalf("ReopenWriteUnder must never serialize to JSON, got %s", raw)
+	}
+
+	var decoded FilesystemPolicy
+
+	payload := []byte(`{"ReopenWriteUnder":["/tmp/x"],"reopen_write_under":["/tmp/x"]}`)
+	if err := json.Unmarshal(payload, &decoded); err != nil {
+		t.Fatalf("json.Unmarshal FilesystemPolicy: %v", err)
+	}
+
+	if len(decoded.ReopenWriteUnder) != 0 {
+		t.Fatalf("ReopenWriteUnder must never unmarshal from JSON, got %+v", decoded.ReopenWriteUnder)
 	}
 }
 
@@ -1033,9 +1068,11 @@ func TestSandboxFilesystemPolicyAccessors(t *testing.T) {
 	policy := FilesystemPolicy{
 		DeniedWritePaths: []string{filepath.Join(workDir, ".agents"), "  "},
 		AllowReadPaths:   []string{"/tmp/fake-home/u/.ssh/keys"},
+		ReopenWriteUnder: []string{"/tmp/xdg/tasksmith", "  "},
 	}
 	sbx.SetFilesystemPolicy(policy)
 	policy.DeniedWritePaths[0] = "mutated"
+	policy.ReopenWriteUnder[0] = "mutated"
 
 	updated := sbx.Filesystem()
 	if len(updated.DeniedWritePaths) != 1 || updated.DeniedWritePaths[0] == "mutated" {
@@ -1048,6 +1085,10 @@ func TestSandboxFilesystemPolicyAccessors(t *testing.T) {
 
 	if len(updated.AllowReadPaths) != 1 {
 		t.Fatalf("SetFilesystemPolicy lost AllowReadPaths: %+v", updated)
+	}
+
+	if len(updated.ReopenWriteUnder) != 1 || updated.ReopenWriteUnder[0] == "mutated" {
+		t.Fatalf("SetFilesystemPolicy must clone and drop blank ReopenWriteUnder entries: %+v", updated)
 	}
 }
 
