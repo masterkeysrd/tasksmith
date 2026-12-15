@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -15,18 +14,21 @@ import (
 
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
+	"github.com/masterkeysrd/tasksmith/internal/core/sys"
 	"github.com/masterkeysrd/tasksmith/test/testutil"
 )
 
 func TestClientAllMethodsOverUnixSocket(t *testing.T) {
 	sockPath := testutil.ShortSocketPath(t, "test.sock")
 
-	ln, err := net.Listen("unix", sockPath)
+	ln, err := sys.ListenIPC(t.Context(), sockPath)
 	if err != nil {
-		t.Fatalf("net.Listen unix: %v", err)
+		t.Fatalf("ListenIPC: %v", err)
 	}
+
 	t.Cleanup(func() {
 		_ = ln.Close()
+		_ = sys.CleanupIPC(sockPath)
 	})
 
 	mux := http.NewServeMux()
@@ -558,9 +560,9 @@ func TestSharedSSEMultiplexer(t *testing.T) {
 
 	sockPath := testutil.ShortSocketPath(t, "test.sock")
 
-	ln, err := net.Listen("unix", sockPath)
+	ln, err := sys.ListenIPC(ctx, sockPath)
 	if err != nil {
-		t.Fatalf("net.Listen: %v", err)
+		t.Fatalf("ListenIPC: %v", err)
 	}
 
 	var (
@@ -649,6 +651,8 @@ func TestSharedSSEMultiplexer(t *testing.T) {
 		if err := srv.Close(); err != nil {
 			t.Errorf("close SSE server: %v", err)
 		}
+
+		_ = sys.CleanupIPC(sockPath)
 	})
 
 	cli, err := client.New(sockPath, client.WithCWD("/test"))
@@ -785,11 +789,15 @@ func TestSharedSSEMultiplexer(t *testing.T) {
 func TestClientMCPOperationsOverUnixSocket(t *testing.T) {
 	sockPath := testutil.ShortSocketPath(t, "test.sock")
 
-	ln, err := net.Listen("unix", sockPath)
+	ln, err := sys.ListenIPC(t.Context(), sockPath)
 	if err != nil {
-		t.Fatalf("net.Listen unix: %v", err)
+		t.Fatalf("ListenIPC: %v", err)
 	}
-	t.Cleanup(func() { _ = ln.Close() })
+
+	t.Cleanup(func() {
+		_ = ln.Close()
+		_ = sys.CleanupIPC(sockPath)
+	})
 
 	var lastBody map[string]any
 	mux := http.NewServeMux()

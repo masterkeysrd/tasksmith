@@ -4,10 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net"
 	"net/http"
-	"os"
-	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -15,6 +12,8 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
+	"github.com/masterkeysrd/tasksmith/internal/core/sys"
+	"github.com/masterkeysrd/tasksmith/test/testutil"
 )
 
 type testDaemonState struct {
@@ -31,22 +30,16 @@ type testDaemonState struct {
 func startTestUnixDaemon(t *testing.T) (*client.Client, *testDaemonState) {
 	t.Helper()
 
-	dir, err := os.MkdirTemp("/tmp", "tsrepl-*")
-	if err != nil {
-		t.Fatalf("MkdirTemp: %v", err)
-	}
-	t.Cleanup(func() {
-		_ = os.RemoveAll(dir)
-	})
+	sockPath := testutil.ShortSocketPath(t, "d.sock")
 
-	sockPath := filepath.Join(dir, "d.sock")
-
-	ln, err := net.Listen("unix", sockPath)
+	ln, err := sys.ListenIPC(t.Context(), sockPath)
 	if err != nil {
-		t.Fatalf("net.Listen unix: %v", err)
+		t.Fatalf("ListenIPC: %v", err)
 	}
+
 	t.Cleanup(func() {
 		_ = ln.Close()
+		_ = sys.CleanupIPC(sockPath)
 	})
 
 	now := time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)

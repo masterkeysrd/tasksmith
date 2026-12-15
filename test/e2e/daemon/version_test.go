@@ -3,9 +3,7 @@ package daemon_test
 import (
 	"context"
 	"encoding/json"
-	"net"
 	"net/http"
-
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +11,7 @@ import (
 
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
+	"github.com/masterkeysrd/tasksmith/internal/core/sys"
 	"github.com/masterkeysrd/tasksmith/internal/version"
 	"github.com/masterkeysrd/tasksmith/test/e2e/driver"
 )
@@ -76,7 +75,7 @@ func TestConnectOrStartSkew(t *testing.T) {
 			socket := d.Env().SocketPath()
 			t.Setenv(childSocket, socket)
 
-			ln, err := net.Listen("unix", socket)
+			ln, err := sys.ListenIPC(t.Context(), socket)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -102,9 +101,13 @@ func TestConnectOrStartSkew(t *testing.T) {
 					http.NotFound(w, req)
 				}
 			})
+
 			go func() { _ = srv.Serve(ln) }()
 
-			defer func() { _ = srv.Close() }()
+			defer func() {
+				_ = srv.Close()
+				_ = sys.CleanupIPC(socket)
+			}()
 
 			ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 			defer cancel()

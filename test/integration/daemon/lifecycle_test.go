@@ -352,6 +352,14 @@ func TestStartRetriesLockDuringTeardown(t *testing.T) {
 	lockErr := sys.WaitForLockRelease(t.Context(), lockPath, 0, 0)
 	_, socketErr := os.Stat(sock)
 
+	dialCtx, dialCancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	conn, dialErr := sys.DialIPC(dialCtx, sock)
+	dialCancel()
+
+	if conn != nil {
+		_ = conn.Close()
+	}
+
 	time.AfterFunc(300*time.Millisecond, func() { close(pool.release) })
 	start := time.Now()
 	startErr := srv.Start(t.Context())
@@ -373,8 +381,8 @@ func TestStartRetriesLockDuringTeardown(t *testing.T) {
 		t.Errorf("replacement started before lock release: %v", elapsed)
 	}
 
-	if !errors.Is(lockErr, sys.ErrLocked) || !errors.Is(socketErr, os.ErrNotExist) {
-		t.Fatalf("during subsystem shutdown: lock = %v, socket = %v", lockErr, socketErr)
+	if !errors.Is(lockErr, sys.ErrLocked) || !errors.Is(socketErr, os.ErrNotExist) || dialErr == nil {
+		t.Fatalf("during subsystem shutdown: lock = %v, socket = %v, dial = %v", lockErr, socketErr, dialErr)
 	}
 }
 
@@ -395,12 +403,14 @@ func TestStartFailsFastWhenSocketAlive(t *testing.T) {
 		_ = sys.ReleaseLock(held)
 	}()
 
-	ln, err := sys.ListenUnix(context.Background(), sock)
+	ln, err := sys.ListenIPC(context.Background(), sock)
 	if err != nil {
-		t.Fatalf("ListenUnix: %v", err)
+		t.Fatalf("ListenIPC: %v", err)
 	}
+
 	defer func() {
 		_ = ln.Close()
+		_ = sys.CleanupIPC(sock)
 	}()
 
 	srv, err := daemon.New(daemon.Config{
