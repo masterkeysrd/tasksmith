@@ -154,3 +154,30 @@ func TestFormatExitSummaryColors(t *testing.T) {
 		}
 	}
 }
+
+func TestFormatExitSummaryQuotaErrorRow(t *testing.T) {
+	out := FormatExitSummary(ExitSummaryInput{
+		SessionID: "sess-123",
+		Usage:     sampleUsage(),
+		QuotaError: &api.QuotaError{
+			Kind:    api.QuotaErrorAuth,
+			Message: `Provider "antigravity" requires sign-in.`,
+			Action:  api.QuotaActionSignIn,
+		},
+		QuotaProvider: "antigravity",
+	})
+
+	if !strings.Contains(out, "Quota") {
+		t.Errorf("expected Quota label, got:\n%s", out)
+	}
+
+	if strings.Contains(out, "$0.18") {
+		t.Errorf("quota error mode must not render dollar cost, got:\n%s", out)
+	}
+
+	want := `unavailable (Provider "antigravity" requires sign-in) — ` +
+		"Run /login antigravity (or `tasksmith auth login antigravity`)"
+	if !strings.Contains(out, want) {
+		t.Errorf("expected %q in exit summary:\n%s", want, out)
+	}
+}

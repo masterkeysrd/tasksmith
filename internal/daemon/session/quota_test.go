@@ -12,6 +12,7 @@ import (
 	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/loom/profile"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/broker"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/harness"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/metrics"
@@ -41,6 +42,7 @@ type quotaGateway struct {
 	reads    int
 	gate     chan struct{}
 	canceled bool
+	err      error
 }
 
 func (g *quotaGateway) Quota(ctx context.Context, _ models.Model) (*api.ModelQuota, error) {
@@ -52,6 +54,10 @@ func (g *quotaGateway) Quota(ctx context.Context, _ models.Model) (*api.ModelQuo
 			return nil, ctx.Err()
 		case <-g.gate:
 		}
+	}
+
+	if g.err != nil {
+		return nil, g.err
 	}
 
 	return &api.ModelQuota{
@@ -214,4 +220,53 @@ func TestSessionQuotaOnTurnCompletion(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestSessionQuotaPublishesErrorEvent(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		gw := &quotaGateway{
+			err: errs.E(
+				errs.Unauthorized,
+				api.ErrCodeProviderAuthExpired,
+				errs.Details{
+					"quota_error_kind":   string(api.QuotaErrorAuth),
+					"quota_error_action": string(api.QuotaActionSignIn),
+				},
+				`Authentication for provider "pool" has expired.`,
+			),
+		}
+		pub := &recordingPublisher{}
+		cfg := quotaConfig(t, "pool/free", gw, pub)
+		cfg.Harness = scriptedHarness{stream: func(_ context.Context, in harness.Input) iter.Seq2[any, error] {
+			return func(yield func(any, error) bool) {
+				if !yield(in.Message, nil) {
+					return
+				}
+				yield(harness.Completed{Message: message.NewAssistantText("done")}, nil)
+			}
+		}}
+
+		s := openSession(t, cfg)
+		if err := s.Send(t.Context(), api.SendRequest{Content: "hello"}); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := s.Wait(t.Context()); err != nil {
+			t.Fatalf("Wait = %v", err)
+		}
+		synctest.Wait()
+
+		if len(pub.quota) != 1 {
+			t.Fatalf("quota events = %d, want 1", len(pub.quota))
+		}
+
+		ev := pub.quota[0]
+		if ev.Quota.Model != "pool/free" || ev.Error == nil {
+			t.Fatalf("quota event = %+v, want model pool/free with Error", ev)
+		}
+
+		if ev.Error.Kind != api.QuotaErrorAuth || ev.Error.Action != api.QuotaActionSignIn {
+			t.Fatalf("quota event error = %+v", ev.Error)
+		}
+	})
 }

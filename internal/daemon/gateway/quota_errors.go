@@ -2,11 +2,17 @@ package gateway
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net"
+	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/errs"
+	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/providers"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
@@ -149,4 +155,258 @@ func (g *gatewayImpl) quotaReaderFor(m models.Model) quotaReader {
 
 		return g.Quota(ctx, m)
 	}
+}
+
+// QuotaFetchError wraps a failed quota lookup with a sanitized, structured
+// [api.QuotaError]. Its Error method returns the sanitized user-facing message
+// so raw upstream or credential details never propagate to logs or clients.
+type QuotaFetchError struct {
+	Provider string
+	Quota    api.QuotaError
+	Cause    error
+}
+
+func (e *QuotaFetchError) Error() string { return e.Quota.Message }
+func (e *QuotaFetchError) Unwrap() error { return e.Cause }
+
+func (g *gatewayImpl) quotaFetchError(inst *providerInstance, err error) error {
+	qe := g.classifyQuotaError(inst, err)
+	log.Warn(
+		"gateway: quota fetch failed",
+		log.String("provider", inst.cfg.Name),
+		log.String("kind", string(qe.Kind)),
+		log.String("error", qe.Message),
+	)
+
+	errKind := errs.Unavailable
+	errCode := api.ErrCodeQuotaUnavailable
+
+	if qe.Kind == api.QuotaErrorAuth {
+		errKind = errs.Unauthorized
+		errCode = api.ErrCodeProviderAuthInvalid
+
+		if pae, ok := ClassifyAuthError(err); ok {
+			errCode = pae.Kind
+		}
+	}
+
+	return errs.E(
+		errKind,
+		errCode,
+		errs.Details{
+			"provider":           inst.cfg.Name,
+			"quota_error_kind":   string(qe.Kind),
+			"quota_error_action": string(qe.Action),
+		},
+		&QuotaFetchError{
+			Provider: inst.cfg.Name,
+			Quota:    qe,
+			Cause:    err,
+		},
+	)
+}
+
+func (g *gatewayImpl) classifyQuotaError(inst *providerInstance, err error) api.QuotaError {
+	provName := inst.cfg.Name
+
+	if errors.Is(err, ErrInvalidConfig) {
+		return api.QuotaError{
+			Kind:    api.QuotaErrorUnknown,
+			Message: fmt.Sprintf("Provider %q configuration is invalid.", provName),
+			Action:  api.QuotaActionConfigure,
+		}
+	}
+
+	formatted := providers.FormatError(err)
+	wrapped := wrapProviderAuthError(inst, g.authObserver, formatted)
+
+	if pae, ok := ClassifyAuthError(wrapped); ok {
+		return classifyQuotaAuthError(provName, inst.isOAuth(), pae)
+	}
+
+	if u, ok := providers.InspectError(formatted); ok && u.StatusCode == http.StatusForbidden {
+		action := api.QuotaActionConfigure
+		if inst.isOAuth() {
+			action = api.QuotaActionSignIn
+		}
+
+		return api.QuotaError{
+			Kind:    api.QuotaErrorAuth,
+			Message: fmt.Sprintf("Access denied fetching quota for %q (403 Forbidden).", provName),
+			Action:  action,
+		}
+	}
+
+	if msg, ok := classifyQuotaNetworkError(formatted); ok {
+		return api.QuotaError{
+			Kind:    api.QuotaErrorNetwork,
+			Message: msg,
+			Action:  api.QuotaActionRetry,
+		}
+	}
+
+	if qe, ok := classifyQuotaUpstreamError(provName, formatted); ok {
+		return qe
+	}
+
+	msg := sanitizeQuotaErrorText(formatted)
+	if msg == "" {
+		msg = fmt.Sprintf("Failed to fetch quota for provider %q.", provName)
+	}
+
+	return api.QuotaError{
+		Kind:    api.QuotaErrorUnknown,
+		Message: msg,
+		Action:  api.QuotaActionRetry,
+	}
+}
+
+func classifyQuotaAuthError(provName string, oauth bool, pae *ProviderAuthError) api.QuotaError {
+	useOAuth := oauth || pae.OAuth
+
+	var msg string
+
+	switch {
+	case useOAuth && errors.Is(pae, ErrMissingCredential):
+		msg = fmt.Sprintf("Provider %q requires sign-in.", provName)
+	case useOAuth:
+		msg = fmt.Sprintf("Authentication for provider %q has expired.", provName)
+	case errors.Is(pae, ErrMissingCredential):
+		msg = fmt.Sprintf("Provider %q is missing its credential.", provName)
+	default:
+		msg = fmt.Sprintf("Authentication failed for provider %q.", provName)
+	}
+
+	action := api.QuotaActionConfigure
+	if useOAuth {
+		action = api.QuotaActionSignIn
+	}
+
+	return api.QuotaError{
+		Kind:    api.QuotaErrorAuth,
+		Message: msg,
+		Action:  action,
+	}
+}
+
+func classifyQuotaNetworkError(err error) (string, bool) {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "Quota request timed out.", true
+	}
+
+	if dnsErr, ok := errors.AsType[*net.DNSError](err); ok && dnsErr != nil {
+		return "Network error contacting provider (DNS lookup failed).", true
+	}
+
+	if urlErr, ok := errors.AsType[*url.Error](err); ok && urlErr != nil {
+		if urlErr.Timeout() {
+			return "Quota request timed out.", true
+		}
+
+		if inner := sanitizeQuotaErrorText(urlErr.Err); inner != "" {
+			return fmt.Sprintf("Network error (%s): %s", urlErr.Op, inner), true
+		}
+
+		return "Network error contacting provider.", true
+	}
+
+	if netErr, ok := errors.AsType[net.Error](err); ok && netErr != nil {
+		if netErr.Timeout() {
+			return "Quota request timed out.", true
+		}
+
+		return "Network error contacting provider.", true
+	}
+
+	lower := strings.ToLower(err.Error())
+	for _, marker := range []string{
+		"connection refused",
+		"no such host",
+		"network is unreachable",
+		"i/o timeout",
+		"tls handshake timeout",
+		"dial tcp",
+		"connection reset by peer",
+		"unexpected eof",
+		"context deadline exceeded",
+	} {
+		if strings.Contains(lower, marker) {
+			msg := sanitizeQuotaErrorText(err)
+			if msg == "" {
+				msg = "Network error contacting provider."
+			}
+
+			return msg, true
+		}
+	}
+
+	return "", false
+}
+
+func classifyQuotaUpstreamError(provName string, err error) (api.QuotaError, bool) {
+	if u, ok := providers.InspectError(err); ok {
+		msg := sanitizeQuotaErrorText(err)
+		if msg == "" {
+			msg = fmt.Sprintf("Upstream quota error for provider %q (HTTP %d).", provName, u.StatusCode)
+		}
+
+		return api.QuotaError{
+			Kind:    api.QuotaErrorUpstream,
+			Message: msg,
+			Action:  api.QuotaActionRetry,
+		}, true
+	}
+
+	lower := strings.ToLower(err.Error())
+	if IsRateLimited(err) {
+		msg := sanitizeQuotaErrorText(err)
+		if msg == "" {
+			msg = fmt.Sprintf("Provider %q rate-limited the quota check.", provName)
+		}
+
+		return api.QuotaError{
+			Kind:    api.QuotaErrorUpstream,
+			Message: msg,
+			Action:  api.QuotaActionRetry,
+		}, true
+	}
+
+	for _, marker := range []string{
+		"status 500",
+		"status 502",
+		"status 503",
+		"status 504",
+		"internal server error",
+		"bad gateway",
+		"service unavailable",
+		"gateway timeout",
+	} {
+		if strings.Contains(lower, marker) {
+			msg := sanitizeQuotaErrorText(err)
+			if msg == "" {
+				msg = fmt.Sprintf("Provider %q quota service returned an error.", provName)
+			}
+
+			return api.QuotaError{
+				Kind:    api.QuotaErrorUpstream,
+				Message: msg,
+				Action:  api.QuotaActionRetry,
+			}, true
+		}
+	}
+
+	return api.QuotaError{}, false
+}
+
+func sanitizeQuotaErrorText(err error) string {
+	if err == nil {
+		return ""
+	}
+
+	sanitized := providers.SanitizeMessage(err.Error())
+	if sanitized == "[redacted]" {
+		return "Quota request failed (upstream details redacted)."
+	}
+
+	return sanitized
 }

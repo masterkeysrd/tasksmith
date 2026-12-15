@@ -174,7 +174,7 @@ Event frames share the SSE envelope: `{"id":..., "type":..., "topic":..., "paylo
 | `question_requested` | `questions[]` | `ask_question` awaiting answers — reply with a `question` frame. |
 | `plan_review_requested` | `plan_reviews[]` (`id`, `tool_call_id`, `path`, `content`) | `exit_plan_mode` awaiting approval or feedback — reply with a `plan_review` frame. |
 | `usage_updated` | session usage totals | After each LLM call. |
-| `quota_updated` | provider quota windows | Subscription-billed providers. |
+| `quota_updated` | provider quota windows (`quota` and optional sanitized `error` `{kind, message, action}` with `action` in `sign_in`, `configure`, `retry`) | Subscription-billed providers. |
 | `completed` | `session_id` | A turn (or a batch of queued turns) finished. |
 | `error` | `error` message | Turn failure (e.g. `unknown slash command`); the run exits non-zero. |
 
@@ -197,7 +197,7 @@ Other REPL-oriented events (`task_updated`, `todos_updated`, `queue_updated`, `c
 | `/effort` | `[level\|default]` | Shows or sets reasoning effort on the active model. |
 | `/thinking` | `[on\|off\|adaptive\|default]` | Shows or sets the model thinking strategy. |
 | `/budget` | `[tokens\|default]` | Shows or sets the thinking token budget. |
-| `/usage` | — | Prints session usage (`data` carries `api.SessionUsage`). |
+| `/usage` | `[session\|quotas]` | Prints session usage (`data` carries `api.SessionUsage`), including active quota or fetch diagnostic for quota-billed models; `quotas` prints workspace quota snapshots (`data` carries `api.QuotaSnapshotResponse`). |
 | `/compact` | `[focus]` | Triggers daemon-side compaction as a turn. |
 | `/fork` | `[title]` | Branches the current session and rebinds the run to the fork (`data` carries the forked `api.Session`). In `jsonl` mode the event stream follows the fork from that point on; a running source session is rejected. |
 | `/login` | `/auth`, `/signin` · `[provider]` | Fails with a pointer to `tasksmith auth login [provider] [--paste]`: provider sign-in waits on a browser or a pasted redirect URL, which a headless run cannot supply. |

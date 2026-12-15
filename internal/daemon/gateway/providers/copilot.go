@@ -234,6 +234,7 @@ func openCopilot(_ context.Context, spec Spec) (*Instance, error) {
 	inst := &Instance{
 		CredRevision:    spec.Manager.CredentialRevision(spec.ref()),
 		SanitizeProfile: subscriptionProfile,
+		QuotaCapable:    true,
 		LLMMiddlewares:  []llm.Middleware{copilotSessionMiddleware()},
 	}
 

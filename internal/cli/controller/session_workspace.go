@@ -84,7 +84,7 @@ func (s *Controller) loadModelQuota(parent context.Context, c *client.Client) {
 		}
 
 		state := s.Session.Get()
-		if !state.ModelQuotaBilled || state.Quota != nil || state.ActiveModelID() == "" {
+		if !state.ModelQuotaBilled || state.Quota != nil || state.QuotaError != nil || state.ActiveModelID() == "" {
 			return
 		}
 		s.quotaPrefetchMu.Lock()
@@ -118,7 +118,7 @@ func (s *Controller) loadModelQuota(parent context.Context, c *client.Client) {
 	}
 
 	state := s.Session.Get()
-	if !state.ModelQuotaBilled || state.Quota != nil {
+	if !state.ModelQuotaBilled || state.Quota != nil || state.QuotaError != nil {
 		return
 	}
 
@@ -131,10 +131,40 @@ func (s *Controller) loadModelQuota(parent context.Context, c *client.Client) {
 	defer cancel()
 
 	quota, err := c.GetModelQuota(ctx, id)
-	if err != nil || quota == nil || parent.Err() != nil {
+
+	if parent.Err() != nil {
+		return
+	}
+
+	if err != nil {
+		qe := api.QuotaErrorFromError(err)
+		s.Session.Update(func(snapshot *uistate.SessionState) {
+			snapshot.SetQuotaError(id, qe)
+		})
+
+		return
+	}
+
+	if quota == nil {
 		return
 	}
 	s.Session.Update(kites.Bind((*uistate.SessionState).SetQuota, *quota))
+}
+
+// RefreshActiveModelQuota clears any cached quota fetch error for the active
+// subscription-billed model and schedules a fresh quota lookup.
+func (s *Controller) RefreshActiveModelQuota() {
+	s.Session.Set(func(snapshot uistate.SessionState) uistate.SessionState {
+		snapshot.QuotaError = nil
+		return snapshot
+	})
+
+	if state := s.Session.Get(); state.ModelQuotaBilled && state.Quota == nil {
+		s.sessMu.Lock()
+		c := s.activeClient
+		s.sessMu.Unlock()
+		s.refreshQuotaSoon(c)
+	}
 }
 
 // CycleMode atomically advances to the next permission mode in sequence and returns the new mode.
@@ -220,6 +250,7 @@ func (s *Controller) SetSessionModelInfo(model *api.Model, setting *api.Thinking
 		if quotaBilled != snapshot.ModelQuotaBilled ||
 			quotaBilled && uistate.ModelIdentifier(model) != snapshot.ModelID {
 			snapshot.Quota = nil
+			snapshot.QuotaError = nil
 		}
 		snapshot.ModelQuotaBilled = quotaBilled
 		snapshot.Model = model
@@ -231,7 +262,7 @@ func (s *Controller) SetSessionModelInfo(model *api.Model, setting *api.Thinking
 		return snapshot
 	})
 
-	if state := s.Session.Get(); state.ModelQuotaBilled && state.Quota == nil {
+	if state := s.Session.Get(); state.ModelQuotaBilled && state.Quota == nil && state.QuotaError == nil {
 		s.sessMu.Lock()
 		c := s.activeClient
 		s.sessMu.Unlock()
@@ -411,6 +442,7 @@ func (s *Controller) updateDraftModel(ctx context.Context, c *client.Client, cfg
 			if quotaBilled != snapshot.ModelQuotaBilled ||
 				(quotaBilled && uistate.ModelIdentifier(model) != snapshot.ModelID) {
 				snapshot.Quota = nil
+				snapshot.QuotaError = nil
 			}
 			snapshot.ModelQuotaBilled = quotaBilled
 			snapshot.Model = model
@@ -422,7 +454,7 @@ func (s *Controller) updateDraftModel(ctx context.Context, c *client.Client, cfg
 		return snapshot
 	})
 
-	if state := s.Session.Get(); state.ModelQuotaBilled && state.Quota == nil {
+	if state := s.Session.Get(); state.ModelQuotaBilled && state.Quota == nil && state.QuotaError == nil {
 		s.refreshQuotaSoon(c)
 	}
 }

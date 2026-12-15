@@ -19,6 +19,11 @@ type ExitSummaryInput struct {
 	// Quota is optional; when set the cost row renders remaining quota
 	// instead of dollar cost.
 	Quota *api.ModelQuota
+	// QuotaError is optional; when Quota is nil on a subscription-billed
+	// session, the Quota row surfaces why quota could not be read.
+	QuotaError *api.QuotaError
+	// QuotaProvider identifies the provider for QuotaError hint formatting.
+	QuotaProvider string
 	// Color enables ANSI true-color output; disable for pipes and NO_COLOR.
 	Color bool
 }
@@ -152,6 +157,16 @@ func exitCostRow(in ExitSummaryInput, scheme *theme.Scheme, paint paintFunc) (st
 		}
 	}
 
+	if qErr := in.QuotaError; qErr != nil {
+		tone := scheme.Color.Text.Warning
+		if qErr.Kind == api.QuotaErrorAuth {
+			tone = scheme.Color.Text.Error
+		}
+
+		return "Quota", paint(tone, formatExitQuotaError(qErr, in.QuotaProvider)) +
+			paint(scheme.Color.Text.Muted, fmt.Sprintf(" (%s)", duration))
+	}
+
 	allUnpriced := in.Usage.Totals.UnpricedCalls > 0 && in.Usage.Totals.UnpricedCalls == in.Usage.Totals.Calls
 
 	allQuota := in.Usage.Totals.Calls > 0 && in.Usage.Totals.QuotaCalls == in.Usage.Totals.Calls
@@ -161,6 +176,22 @@ func exitCostRow(in ExitSummaryInput, scheme *theme.Scheme, paint paintFunc) (st
 	cost := format.FormatCostNano(in.Usage.Totals.CostNano, in.Usage.Totals.UnpricedCalls > 0)
 
 	return "Cost", cost + paint(scheme.Color.Text.Muted, fmt.Sprintf(" (%s)", duration))
+}
+
+func formatExitQuotaError(e *api.QuotaError, provider string) string {
+	reason := strings.TrimRight(strings.TrimSpace(e.Message), ".")
+	if reason == "" {
+		reason = "quota error"
+	}
+
+	out := "unavailable (" + reason + ")"
+
+	hint := strings.TrimRight(strings.TrimSpace(components.FormatQuotaErrorHint(*e, provider)), ".")
+	if hint != "" {
+		out += " — " + hint
+	}
+
+	return out
 }
 
 func ansiForeground(c color.Color, s string) string {

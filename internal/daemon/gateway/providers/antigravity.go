@@ -22,7 +22,7 @@ func openAntigravity(ctx context.Context, cfg Spec) (*Instance, error) {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidConfig, err)
 	}
 
-	inst := &Instance{}
+	inst := &Instance{QuotaCapable: true}
 
 	httpClient, token := inst.httpClient(cfg, []string{"Authorization"})
 	if inst.AuthErr != nil {

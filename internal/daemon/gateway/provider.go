@@ -22,6 +22,7 @@ type providerInstance struct {
 	profileDiscovery *profileDiscovery
 	authErr          error
 	warning          string
+	quotaCapable     bool
 	credRevision     string
 	llmMiddlewares   []llm.Middleware
 	sanitizeProfile  func(profile.Profile) profile.Profile
@@ -66,6 +67,7 @@ func initProvider(
 		credRevision:    p.CredRevision,
 		authErr:         p.AuthErr,
 		warning:         p.Warning,
+		quotaCapable:    p.QuotaCapable,
 		cleanup:         p.Cleanup,
 	}
 	if p.ModelLister != nil {

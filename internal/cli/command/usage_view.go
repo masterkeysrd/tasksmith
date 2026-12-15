@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 )
 
@@ -841,7 +842,7 @@ func quotaLines(
 	renderedProviders := 0
 
 	for _, p := range providers {
-		if len(p.Buckets) == 0 {
+		if len(p.Buckets) == 0 && p.Error == nil {
 			continue
 		}
 
@@ -860,6 +861,24 @@ func quotaLines(
 			)
 		}
 		out = append(out, styledLine(lineHeading, headSpans...))
+
+		if p.Error != nil {
+			msgStyle := lineWarn
+			if p.Error.Kind == api.QuotaErrorAuth {
+				msgStyle = lineDanger
+			}
+
+			msg := cmp.Or(strings.TrimSpace(p.Error.Message), "Failed to fetch quota.")
+			out = append(out, wrapLineWidth("  ⚠ "+msg, 4, width, msgStyle)...)
+
+			if hint := components.FormatQuotaErrorHint(*p.Error, p.Provider); hint != "" {
+				out = append(out, wrapLineWidth("    "+hint, 4, width, lineDim)...)
+			}
+
+			if len(p.Buckets) == 0 {
+				continue
+			}
+		}
 
 		if len(p.Models) == 0 {
 			ids := make([]string, 0, len(p.Buckets))
@@ -1158,6 +1177,7 @@ func overlayQuotaSnapshot(snap *api.QuotaSnapshotResponse, live *api.ModelQuota)
 			CollectedAt: p.CollectedAt,
 			Buckets:     make(map[string]api.QuotaBucket, len(p.Buckets)),
 			Models:      make(map[string][]string, len(p.Models)),
+			Error:       p.Error,
 		}
 		maps.Copy(copied.Buckets, p.Buckets)
 
@@ -1187,6 +1207,8 @@ func overlayQuotaSnapshot(snap *api.QuotaSnapshotResponse, live *api.ModelQuota)
 		if live.Account != "" && p.Account != "" && p.Account != live.Account {
 			continue
 		}
+
+		p.Error = nil
 
 		ids := make([]string, 0, len(live.Buckets))
 		for _, b := range live.Buckets {

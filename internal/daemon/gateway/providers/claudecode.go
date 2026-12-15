@@ -205,6 +205,7 @@ func openClaudeCode(_ context.Context, spec Spec) (*Instance, error) {
 	inst := &Instance{
 		CredRevision:    spec.Manager.CredentialRevision(spec.ref()),
 		SanitizeProfile: subscriptionProfile,
+		QuotaCapable:    true,
 	}
 
 	return inst.openBrowser(spec, ClaudeCodeName)

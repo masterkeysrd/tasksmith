@@ -44,7 +44,19 @@ type Instance struct {
 	CredRevision    string
 	AuthErr         error
 	Warning         string
+	QuotaCapable    bool
 	Cleanup         func()
+}
+
+// SupportsQuota reports whether providerType is backed by a subscription/quota
+// driver capable of reporting quota windows.
+func SupportsQuota(providerType string) bool {
+	switch strings.TrimSpace(providerType) {
+	case "antigravity", ClaudeCodeName, GitHubCopilotName:
+		return true
+	default:
+		return false
+	}
 }
 
 var drivers = map[string]func(context.Context, Spec) (*Instance, error){

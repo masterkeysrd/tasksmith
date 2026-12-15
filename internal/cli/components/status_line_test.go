@@ -283,6 +283,59 @@ func TestStatusLineQuota(t *testing.T) {
 	}
 }
 
+func TestStatusLineQuotaErrorAndRecovery(t *testing.T) {
+	st := testStore(t)
+
+	st.SetSession(&api.Session{ID: "quota-err"})
+	st.SetSessionModelInfo(&api.Model{ID: "antigravity/gemini", Name: "Gemini", QuotaBilled: true}, nil)
+
+	st.Session.Update(func(s *state.SessionState) {
+		s.SetQuotaError("antigravity/gemini", api.QuotaError{
+			Kind:    api.QuotaErrorAuth,
+			Message: `Provider "antigravity" requires sign-in.`,
+			Action:  api.QuotaActionSignIn,
+		})
+	})
+
+	out := testutils.Render(t, controller.Provider(st, StatusLine()), 100, 5)
+	if !strings.Contains(out, "Quota auth !") {
+		t.Fatalf("expected auth error indicator in status line:\n%s", out)
+	}
+
+	st.Session.Update(func(s *state.SessionState) {
+		s.SetQuotaError("antigravity/gemini", api.QuotaError{
+			Kind:    api.QuotaErrorNetwork,
+			Message: "Quota request timed out.",
+		})
+	})
+
+	out = testutils.Render(t, controller.Provider(st, StatusLine()), 100, 5)
+	if !strings.Contains(out, "Quota err") {
+		t.Fatalf("expected network error indicator in status line:\n%s", out)
+	}
+
+	sl := state.NewStatusLine()
+	_, _ = state.ApplyStatusLine(sl, state.StatusLineConfig{Compact: true})
+
+	compact := testutils.Render(t, controller.Provider(st, state.StatusLineCtx.Provider(sl, StatusLine())), 100, 5)
+	if !strings.Contains(compact, "Quota !") {
+		t.Fatalf("expected compact error badge on compact status line:\n%s", compact)
+	}
+
+	reset := time.Now().Add(2 * time.Hour)
+	st.Session.Update(kites.Bind((*state.SessionState).SetQuota, api.ModelQuota{
+		Model:   "antigravity/gemini",
+		Buckets: []api.QuotaBucket{{ID: "5h", RemainingFraction: 0.88, ResetAt: &reset}},
+	}))
+
+	recovered := testutils.Render(t, controller.Provider(st, StatusLine()), 100, 5)
+	if strings.Contains(recovered, "Quota err") ||
+		strings.Contains(recovered, "Quota !") ||
+		!strings.Contains(recovered, "Quota 88%") {
+		t.Fatalf("expected valid reading to clear error badge:\n%s", recovered)
+	}
+}
+
 func TestPlanStatusRowMeasuresTerminalCells(t *testing.T) {
 	row := []state.StatusLineSegmentID{state.StatusLineHint, state.StatusLineMode, state.StatusLineWarnings}
 	fields := map[state.StatusLineSegmentID]statusField{

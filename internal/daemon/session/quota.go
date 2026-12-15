@@ -2,9 +2,12 @@ package session
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/errs"
+	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 )
 
@@ -51,7 +54,32 @@ func (s *Session) publishQuota() {
 		defer cancel()
 
 		quota, err := gw.Quota(ctx, model)
-		if err != nil || quota == nil {
+		if err != nil {
+			if s.lifeCtx.Err() != nil {
+				return
+			}
+
+			qe := quotaErrorFromGateway(err)
+			s.logger.Warn(
+				"session: quota refresh failed",
+				log.String("session_id", s.ID),
+				log.String("model", string(model.ID)),
+				log.String("kind", string(qe.Kind)),
+				log.String("error", qe.Message),
+			)
+			s.publisher.Publish(api.SessionStreamTopic(s.ID), api.QuotaUpdatedEvent{
+				SessionID: s.ID,
+				Quota: api.ModelQuota{
+					Model:    string(model.ID),
+					Provider: model.ID.Provider(),
+				},
+				Error: &qe,
+			})
+
+			return
+		}
+
+		if quota == nil {
 			return
 		}
 
@@ -60,6 +88,37 @@ func (s *Session) publishQuota() {
 			Quota:     *quota,
 		})
 	}()
+}
+
+func quotaErrorFromGateway(err error) api.QuotaError {
+	apiErr := &api.Error{
+		Kind:    errs.KindOf(err),
+		Code:    errs.CodeOf(err),
+		Message: err.Error(),
+		Details: errs.DetailsOf(err),
+	}
+
+	if qe, ok := apiErr.QuotaError(); ok {
+		return *qe
+	}
+
+	if errors.Is(err, context.DeadlineExceeded) {
+		return api.QuotaError{
+			Kind:    api.QuotaErrorNetwork,
+			Message: "Quota request timed out.",
+			Action:  api.QuotaActionRetry,
+		}
+	}
+
+	if apiErr.Kind != api.ErrKindOther || apiErr.Code != "" {
+		return api.QuotaErrorFromError(apiErr)
+	}
+
+	return api.QuotaError{
+		Kind:    api.QuotaErrorUnknown,
+		Message: "Failed to fetch quota.",
+		Action:  api.QuotaActionRetry,
+	}
 }
 
 // quotaBilledModel resolves the session's active model and reports whether it

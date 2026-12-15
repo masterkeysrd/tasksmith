@@ -14,6 +14,7 @@ import (
 	"github.com/masterkeysrd/loom/llm"
 	"github.com/masterkeysrd/loom/profile"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/providers"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/metrics"
@@ -92,19 +93,20 @@ func newGateway(ctx context.Context, cfg Config, o options) (Gateway, error) {
 	// entry initialized during an HTTP call), so long-lived background helpers
 	// such as OAuth token refreshers bind to a gateway-owned lifecycle context.
 	bgCtx, bgCancel := context.WithCancel(context.Background())
-	providers := make(map[string]*providerInstance, len(cfg.Providers))
+	instances := make(map[string]*providerInstance, len(cfg.Providers))
 
 	for _, pCfg := range cfg.Providers {
 		inst, err := initProvider(bgCtx, pCfg, cfg.Env, o.manager)
 		if err != nil {
 			inst = &providerInstance{
-				manager: o.manager,
-				cfg:     pCfg,
-				authErr: err,
-				warning: fmt.Sprintf("provider %q disabled: %v", pCfg.Name, err),
+				manager:      o.manager,
+				cfg:          pCfg,
+				authErr:      err,
+				quotaCapable: providers.SupportsQuota(pCfg.Type),
+				warning:      fmt.Sprintf("provider %q disabled: %v", pCfg.Name, err),
 			}
 		}
-		providers[pCfg.Name] = inst
+		instances[pCfg.Name] = inst
 	}
 
 	var owned *auth.Manager
@@ -117,7 +119,7 @@ func newGateway(ctx context.Context, cfg Config, o options) (Gateway, error) {
 		metrics:      o.metrics,
 		authObserver: o.authObserver,
 		cfg:          cfg,
-		providers:    providers,
+		providers:    instances,
 		bgCancel:     bgCancel,
 	}, nil
 }
@@ -188,8 +190,12 @@ func (g *gatewayImpl) Quota(ctx context.Context, m models.Model) (*api.ModelQuot
 		return nil, fmt.Errorf("%w: %q", ErrProviderNotFound, m.ID.Provider())
 	}
 
+	if !inst.supportsQuota() {
+		return nil, nil
+	}
+
 	if inst.authErr != nil {
-		return nil, inst.authErr
+		return nil, g.quotaFetchError(inst, g.wrapInitAuthError(inst))
 	}
 
 	qp, ok := inst.llmProv.(llm.QuotaProvider)
@@ -199,7 +205,11 @@ func (g *gatewayImpl) Quota(ctx context.Context, m models.Model) (*api.ModelQuot
 
 	buckets, found, err := qp.GetQuota(ctx, m.ID.Name())
 	if err != nil {
-		return nil, err
+		if ctx.Err() != nil && errors.Is(err, context.Canceled) {
+			return nil, ctx.Err()
+		}
+
+		return nil, g.quotaFetchError(inst, err)
 	}
 
 	if !found || len(buckets) == 0 {
@@ -231,21 +241,19 @@ func (g *gatewayImpl) QuotaSnapshots(ctx context.Context) (*api.QuotaSnapshotRes
 		g.mu.RUnlock()
 		return nil, ErrGatewayClosed
 	}
+
 	type providerEntry struct {
 		name string
 		inst *providerInstance
-		qp   llm.QuotaProvider
 	}
 
 	entries := make([]providerEntry, 0, len(g.providers))
 	for name, inst := range g.providers {
-		if inst == nil || inst.authErr != nil || inst.llmProv == nil {
+		if inst == nil || !inst.supportsQuota() {
 			continue
 		}
 
-		if qp, ok := inst.llmProv.(llm.QuotaProvider); ok {
-			entries = append(entries, providerEntry{name: name, inst: inst, qp: qp})
-		}
+		entries = append(entries, providerEntry{name: name, inst: inst})
 	}
 	g.mu.RUnlock()
 
@@ -260,11 +268,46 @@ func (g *gatewayImpl) QuotaSnapshots(ctx context.Context) (*api.QuotaSnapshotRes
 			return nil, ctx.Err()
 		}
 
-		snap, err := entry.qp.GetQuotaSnapshot(ctx)
+		if entry.inst.authErr != nil {
+			qe := g.classifyQuotaError(entry.inst, g.wrapInitAuthError(entry.inst))
+			log.Warn(
+				"gateway: quota snapshot unavailable",
+				log.String("provider", entry.name),
+				log.String("kind", string(qe.Kind)),
+				log.String("error", qe.Message),
+			)
+			resp.Providers = append(resp.Providers, api.ProviderQuotaSnapshot{
+				Provider: entry.name,
+				Account:  entry.inst.quotaAccount(),
+				Error:    &qe,
+			})
+
+			continue
+		}
+
+		qp, ok := entry.inst.llmProv.(llm.QuotaProvider)
+		if !ok || entry.inst.llmProv == nil {
+			continue
+		}
+
+		snap, err := qp.GetQuotaSnapshot(ctx)
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
+
+			qe := g.classifyQuotaError(entry.inst, err)
+			log.Warn(
+				"gateway: quota snapshot failed",
+				log.String("provider", entry.name),
+				log.String("kind", string(qe.Kind)),
+				log.String("error", qe.Message),
+			)
+			resp.Providers = append(resp.Providers, api.ProviderQuotaSnapshot{
+				Provider: entry.name,
+				Account:  entry.inst.quotaAccount(),
+				Error:    &qe,
+			})
 
 			continue
 		}
@@ -330,6 +373,24 @@ func (inst *providerInstance) quotaBilled(m models.Model) bool {
 	return ok
 }
 
+func (inst *providerInstance) supportsQuota() bool {
+	if inst == nil {
+		return false
+	}
+
+	if inst.quotaCapable {
+		return true
+	}
+
+	if inst.llmProv == nil {
+		return false
+	}
+
+	_, ok := inst.llmProv.(llm.QuotaProvider)
+
+	return ok
+}
+
 // QuotaCapable reports whether the model's provider implements
 // [llm.QuotaProvider]. It is a pure capability check and never contacts the
 // provider, so it is safe to call while projecting a model catalog.
@@ -342,12 +403,11 @@ func (g *gatewayImpl) QuotaCapable(m models.Model) bool {
 	}
 
 	inst, ok := g.providers[m.ID.Provider()]
-	if !ok || inst.authErr != nil || inst.llmProv == nil {
+	if !ok {
 		return false
 	}
-	_, ok = inst.llmProv.(llm.QuotaProvider)
 
-	return ok
+	return inst.supportsQuota()
 }
 
 func (g *gatewayImpl) LLM(ctx context.Context, m models.Model, cfg llm.ModelConfig) (*llm.Model, error) {

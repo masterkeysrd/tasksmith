@@ -89,9 +89,9 @@ With `--output-format jsonl`, stdout carries frames only; diagnostics go to stde
 
 `exec` dispatches these locally: `/model [--force] [id]`, `/models`, `/mode [mode]`, `/plan [prompt]`,
 `/agent [name]`, `/agents`, `/effort [level|default]`, `/thinking [on|off|adaptive|default]`,
-`/budget [tokens|default]`, `/usage`, `/compact [focus]`, `/fork [title]`,
+`/budget [tokens|default]`, `/usage [session|quotas]`, `/compact [focus]`, `/fork [title]`,
 `/login [provider]` (`/auth`, `/signin`), `/exit` (`/quit`),
-`/help`. `/fork` branches the current session and rebinds the run to the fork (rejected while
+`/help`. `/usage quotas` prints `api.QuotaSnapshotResponse` (per-provider `error` carries client-agnostic `{kind, message, action}` with `action` in `sign_in`, `configure`, `retry`; headless text formatting renders `tasksmith auth login <provider>` for `sign_in` instead of `/login`). `/fork` branches the current session and rebinds the run to the fork (rejected while
 the source session is running). `/login` never starts a flow headless: it fails with a pointer
 to `tasksmith auth login [provider] [--paste]`, since sign-in waits on a browser or a pasted
 redirect URL. Everything else — workspace commands and skills, `!` shell

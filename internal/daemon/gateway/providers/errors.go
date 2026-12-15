@@ -47,6 +47,26 @@ var sensitiveDetail = regexp.MustCompile(
 
 var sensitiveHeaderNames = regexp.MustCompile(`(?i)auth|key|token|secret|cookie|pass|cred`)
 
+var sensitiveURLDetail = regexp.MustCompile(
+	`(?i)://[^\s/@]+:[^\s/@]+@|[?&](?:key|token|code|secret|auth|signature|sig)=`,
+)
+
+// SanitizeMessage normalizes an arbitrary upstream or transport error string
+// into a single-line, length-bounded diagnostic with credentials, tokens,
+// cookies, URL userinfo, and HTML bodies redacted.
+func SanitizeMessage(value string) string {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return ""
+	}
+
+	if sensitiveURLDetail.MatchString(trimmed) {
+		return "[redacted]"
+	}
+
+	return safeDetail(trimmed, nil)
+}
+
 func safeDetail(value string, request *http.Request) string {
 	trimmed := strings.TrimSpace(value)
 	if trimmed == "" {

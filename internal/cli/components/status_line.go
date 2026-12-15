@@ -227,6 +227,18 @@ func statusCost(
 	}
 
 	if !quota.Known {
+		if quota.ErrorKind != "" {
+			tone := sheet.Warning
+			full := "Quota err"
+
+			if quota.ErrorKind == api.QuotaErrorAuth {
+				tone = sheet.Failure
+				full = "Quota auth !"
+			}
+
+			return statusField{full: full, compact: "Quota !", tone: tone}
+		}
+
 		return statusField{}
 	}
 

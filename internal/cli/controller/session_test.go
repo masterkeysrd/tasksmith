@@ -2117,12 +2117,66 @@ func TestDraftSessionClearsQuota(t *testing.T) {
 
 	st.NewDraftSession("")
 
-	if st.Session.Get().ModelQuotaBilled || st.Session.Get().Quota != nil {
+	if st.Session.Get().ModelQuotaBilled || st.Session.Get().Quota != nil || st.Session.Get().QuotaError != nil {
 		t.Fatalf(
-			"draft session kept quota state: billed=%v quota=%+v",
+			"draft session kept quota state: billed=%v quota=%+v err=%+v",
 			st.Session.Get().ModelQuotaBilled,
 			st.Session.Get().Quota,
+			st.Session.Get().QuotaError,
 		)
+	}
+}
+
+func TestQuotaErrorStateAndModelSwitchClearing(t *testing.T) {
+	st := testStore(t)
+
+	st.SetSession(&api.Session{ID: "s1"})
+	st.SetSessionModelInfo(&api.Model{ID: "pool/a", Name: "A", QuotaBilled: true}, nil)
+
+	// Foreign-model errors are ignored.
+	st.Session.Update(func(s *uistate.SessionState) {
+		s.SetQuotaError("pool/other", api.QuotaError{Kind: api.QuotaErrorNetwork, Message: "timeout"})
+	})
+
+	if st.Session.Get().QuotaError != nil {
+		t.Fatal("foreign-model quota error should be ignored")
+	}
+
+	st.Session.Update(func(s *uistate.SessionState) {
+		s.SetQuotaError("pool/a", api.QuotaError{
+			Kind:    api.QuotaErrorAuth,
+			Message: "Sign-in required.",
+			Action:  api.QuotaActionSignIn,
+		})
+	})
+
+	if st.Session.Get().QuotaError == nil || st.Session.Get().QuotaError.Kind != api.QuotaErrorAuth {
+		t.Fatalf("expected QuotaError recorded, got %+v", st.Session.Get().QuotaError)
+	}
+
+	// Valid reading clears QuotaError.
+	st.Session.Update(kites.Bind((*uistate.SessionState).SetQuota, api.ModelQuota{
+		Model:   "pool/a",
+		Buckets: []api.QuotaBucket{{ID: "5h", RemainingFraction: 0.75}},
+	}))
+
+	if st.Session.Get().QuotaError != nil {
+		t.Fatalf("SetQuota should clear QuotaError, got %+v", st.Session.Get().QuotaError)
+	}
+
+	// Auth error clears stale reading and switching models drops QuotaError.
+	st.Session.Update(func(s *uistate.SessionState) {
+		s.SetQuotaError("pool/a", api.QuotaError{Kind: api.QuotaErrorAuth, Message: "Expired"})
+	})
+
+	if st.Session.Get().Quota != nil {
+		t.Fatalf("auth quota error should clear stale Quota reading, got %+v", st.Session.Get().Quota)
+	}
+
+	st.SetSession(&api.Session{ID: "s1", Model: &api.Model{ID: "pool/b", Name: "B", QuotaBilled: true}})
+
+	if st.Session.Get().QuotaError != nil {
+		t.Fatalf("switching models should clear prior QuotaError, got %+v", st.Session.Get().QuotaError)
 	}
 }
 

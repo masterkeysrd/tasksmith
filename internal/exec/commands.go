@@ -3,6 +3,7 @@ package exec
 import (
 	"cmp"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -101,7 +102,7 @@ func (r *run) localCommand(text string) (bool, error) {
 	case "budget":
 		return true, r.cmdBudget(args)
 	case "usage":
-		return true, r.cmdUsage()
+		return true, r.cmdUsage(args)
 	case "compact":
 		return true, r.cmdCompact(args)
 	case "fork":
@@ -478,8 +479,23 @@ func (r *run) cmdLogin(args []string) error {
 	return fmt.Errorf("provider sign-in is interactive; run `tasksmith auth login %s [--paste]`", provider)
 }
 
-// cmdUsage prints the session usage totals.
-func (r *run) cmdUsage() error {
+// cmdUsage prints the session usage totals, or workspace quota snapshots when
+// invoked as `/usage quotas`.
+func (r *run) cmdUsage(args []string) error {
+	if len(args) > 1 {
+		return fmt.Errorf("usage: /usage [session|quotas]")
+	}
+
+	if len(args) == 1 {
+		switch strings.ToLower(strings.TrimSpace(args[0])) {
+		case "session":
+		case "quota", "quotas":
+			return r.cmdUsageQuotas()
+		default:
+			return fmt.Errorf("usage: /usage [session|quotas]")
+		}
+	}
+
 	usage, err := r.c.SessionUsage(r.ctx, r.sess.ID)
 	if err != nil {
 		return err
@@ -494,6 +510,24 @@ func (r *run) cmdUsage() error {
 
 	if t.QuotaCalls > 0 {
 		fmt.Fprintf(&out, " | quota-billed calls: %d", t.QuotaCalls)
+	}
+
+	if r.sess.Model != nil && r.sess.Model.QuotaBilled {
+		quota, qerr := r.c.GetModelQuota(r.ctx, r.sess.Model.ID)
+		switch {
+		case qerr != nil:
+			qe := api.QuotaErrorFromError(qerr)
+			fmt.Fprintf(&out, " | quota unavailable (%s)", formatQuotaErrorText(qe, r.sess.Model.Provider))
+		case quota != nil:
+			if b, ok := quota.Bottleneck(); ok {
+				if b.Unlimited {
+					out.WriteString(" | quota: unlimited")
+				} else {
+					pct := min(max(int(b.RemainingFraction*100), 0), 100)
+					fmt.Fprintf(&out, " | quota: %d%% (%s)", pct, b.ID)
+				}
+			}
+		}
 	}
 
 	if usage.Review != nil && usage.Review.Reviews > 0 {
@@ -523,6 +557,106 @@ func (r *run) cmdUsage() error {
 	r.reportCommandData("/usage", out.String(), usage, nil)
 
 	return nil
+}
+
+func (r *run) cmdUsageQuotas() error {
+	snap, err := r.c.GetQuotaSnapshots(r.ctx)
+	if err != nil {
+		return err
+	}
+
+	text := formatQuotaSnapshotsText(snap)
+	r.reportCommandData("/usage quotas", text, snap, nil)
+
+	return nil
+}
+
+func formatQuotaSnapshotsText(snap *api.QuotaSnapshotResponse) string {
+	if snap == nil || len(snap.Providers) == 0 {
+		return "no quota-billed models in this workspace"
+	}
+
+	lines := make([]string, 0, len(snap.Providers))
+	for _, p := range snap.Providers {
+		head := p.Provider
+		if p.Account != "" {
+			head += " (" + p.Account + ")"
+		}
+
+		if p.Error != nil {
+			lines = append(
+				lines,
+				fmt.Sprintf("%s: quota unavailable (%s)", head, formatQuotaErrorText(*p.Error, p.Provider)),
+			)
+
+			continue
+		}
+
+		if len(p.Buckets) == 0 {
+			continue
+		}
+
+		bucketIDs := make([]string, 0, len(p.Buckets))
+		for id := range p.Buckets {
+			bucketIDs = append(bucketIDs, id)
+		}
+		slices.Sort(bucketIDs)
+
+		parts := make([]string, 0, len(bucketIDs))
+		for _, id := range bucketIDs {
+			b := p.Buckets[id]
+			if b.Unlimited {
+				parts = append(parts, id+" unlimited")
+				continue
+			}
+
+			pct := min(max(int(b.RemainingFraction*100), 0), 100)
+			parts = append(parts, fmt.Sprintf("%s %d%%", id, pct))
+		}
+		lines = append(lines, fmt.Sprintf("%s: %s", head, strings.Join(parts, ", ")))
+	}
+
+	if len(lines) == 0 {
+		return "no quota-billed models in this workspace"
+	}
+
+	return strings.Join(lines, "\n")
+}
+
+func formatExecQuotaHint(qe api.QuotaError, provider string) string {
+	prov := strings.TrimSpace(provider)
+
+	switch qe.Action {
+	case api.QuotaActionSignIn:
+		if prov != "" {
+			return fmt.Sprintf("Run `tasksmith auth login %s`.", prov)
+		}
+
+		return "Run `tasksmith auth login`."
+	case api.QuotaActionConfigure:
+		return "Check provider configuration and credentials."
+	case api.QuotaActionRetry:
+		if qe.Kind == api.QuotaErrorNetwork {
+			return "Check your network connection and retry."
+		}
+
+		return "Retry shortly."
+	default:
+		return ""
+	}
+}
+
+func formatQuotaErrorText(e api.QuotaError, provider string) string {
+	msg := strings.TrimRight(strings.TrimSpace(e.Message), ".")
+	if msg == "" {
+		msg = "quota error"
+	}
+
+	if hint := strings.TrimRight(strings.TrimSpace(formatExecQuotaHint(e, provider)), "."); hint != "" {
+		return msg + " — " + hint
+	}
+
+	return msg
 }
 
 // cmdCompact triggers daemon-side context compaction as a turn.

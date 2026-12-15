@@ -57,9 +57,10 @@ func (o Options) Validate() error {
 }
 
 type RunResult struct {
-	Session *api.Session
-	Usage   api.SessionUsage
-	Quota   *api.ModelQuota
+	Session    *api.Session
+	Usage      api.SessionUsage
+	Quota      *api.ModelQuota
+	QuotaError *api.QuotaError
 }
 
 // Run starts the REPL application using the Kite trail inline engine.
@@ -123,8 +124,9 @@ func runWithStore(ctx context.Context, opts Options, st *controller.Controller) 
 	}
 
 	return RunResult{
-		Session: st.Session.Get().Session,
-		Usage:   st.Session.Get().Usage,
-		Quota:   st.Session.Get().Quota,
+		Session:    st.Session.Get().Session,
+		Usage:      st.Session.Get().Usage,
+		Quota:      st.Session.Get().Quota,
+		QuotaError: st.Session.Get().QuotaError,
 	}, nil
 }

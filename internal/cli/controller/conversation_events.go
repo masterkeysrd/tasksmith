@@ -64,7 +64,7 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 		}
 
 		if acc.hooks.onQuota != nil {
-			acc.hooks.onQuota(p.Quota)
+			acc.hooks.onQuota(p)
 		}
 
 	case api.EventContextUpdated:

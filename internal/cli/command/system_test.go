@@ -32,6 +32,7 @@ import (
 type modelsTransport struct {
 	models       []api.Model
 	defaultModel *api.Model
+	quotas       *api.QuotaSnapshotResponse
 }
 
 func (tr *modelsTransport) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -54,6 +55,14 @@ func (tr *modelsTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 			return nil, err
 		}
 		body = string(data)
+	case "/v1/quotas":
+		if tr.quotas != nil {
+			data, err := json.Marshal(tr.quotas)
+			if err != nil {
+				return nil, err
+			}
+			body = string(data)
+		}
 	}
 
 	return &http.Response{
@@ -635,5 +644,63 @@ func TestModelCompletionMatchesMultiWordLabels(t *testing.T) {
 				t.Fatalf("model IDs = %v, want %v", ids, tt.ids)
 			}
 		})
+	}
+}
+
+func TestModelPickerSurfacesQuotaErrorDiagnostics(t *testing.T) {
+	st := testStore(t)
+	quotaModel := api.Model{
+		ID:          "antigravity/gemini-pro",
+		Provider:    "antigravity",
+		Name:        "Gemini Pro",
+		QuotaBilled: true,
+	}
+	quotas := &api.QuotaSnapshotResponse{
+		Providers: []api.ProviderQuotaSnapshot{{
+			Provider: "antigravity",
+			Error: &api.QuotaError{
+				Kind:    api.QuotaErrorAuth,
+				Message: `Provider "antigravity" requires sign-in.`,
+				Action:  api.QuotaActionSignIn,
+			},
+		}},
+	}
+
+	c, err := client.New("test.sock", client.WithCWD("."),
+		client.WithHTTPClient(&http.Client{Transport: &modelsTransport{
+			models:       []api.Model{quotaModel},
+			defaultModel: &quotaModel,
+			quotas:       quotas,
+		}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.InitSession(t.Context(), c, controller.InitSessionOptions{})
+
+	app := ModelPicker.Props(SlotProps{SlotID: "slot-model-quota-err"})
+	b := mock.New(100, 24)
+
+	inst, err := trail.New(
+		controller.Provider(st, wind.Provider(wind.ProviderProps{Client: wind.NewClient()}, app)),
+		trail.WithBackend(b),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(inst.Unmount)
+
+	fixture := &modelPickerFixture{inst: inst, b: b}
+	text := fixture.awaitText(func(s string) bool {
+		return strings.Contains(s, "Gemini Pro") && strings.Contains(s, "quota !")
+	})
+
+	for _, want := range []string{
+		"quota !",
+		`⚠ antigravity quota: Provider "antigravity" requires sign-in.`,
+		"Run /login antigravity",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("picker output missing %q:\n%s", want, text)
+		}
 	}
 }

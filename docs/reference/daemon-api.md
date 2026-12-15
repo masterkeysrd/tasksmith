@@ -32,13 +32,13 @@ All usage endpoints are read-only.
 
 | Method | Path | Description |
 | :--- | :--- | :--- |
-| `GET` | `/v1/quotas` | `QuotaSnapshotResponse` (`providers[]` of `ProviderQuotaSnapshot` with `provider`, optional `account`, `collected_at`, `buckets` map keyed by bucket ID, and `models` map of qualified model IDs to ordered bucket IDs). |
-| `GET` | `/v1/quotas?model=<id>` | `ModelQuota` (`model`, `provider`, optional `account`, and `buckets[]` of `QuotaBucket` with `id`, `scope`, `window`, `unit`, `limit`, `used`, `remaining_fraction` 0–1, `unlimited`, `overage`, and optional `reset_at` RFC 3339) for quota-billed providers. Returns `204 No Content` when the model's provider does not report quotas; `400` when `model=` is empty. |
+| `GET` | `/v1/quotas` | `QuotaSnapshotResponse` (`providers[]` of `ProviderQuotaSnapshot` with `provider`, optional `account`, `collected_at`, `buckets` map keyed by bucket ID, `models` map of qualified model IDs to ordered bucket IDs, and optional `error` `{kind, message, action}` where `kind` is `auth\|network\|upstream\|unknown` and `action` is `sign_in\|configure\|retry` when fetching a quota-capable provider fails). |
+| `GET` | `/v1/quotas?model=<id>` | `ModelQuota` (`model`, `provider`, optional `account`, and `buckets[]` of `QuotaBucket` with `id`, `scope`, `window`, `unit`, `limit`, `used`, `remaining_fraction` 0–1, `unlimited`, `overage`, and optional `reset_at` RFC 3339) for quota-billed providers. Returns `204 No Content` when the model's provider does not report quotas; `400` when `model=` is empty; `401`/`503` (`quota_unavailable` / `provider_auth_*` with `details.quota_error_kind` and `details.quota_error_action`: `sign_in`, `configure`, or `retry`) when a quota-capable provider fails auth or upstream quota lookup. |
 
 Model listings carry the billing facts behind this: each `Model` reports `description` and
 `quota_billed` (`true` when the model has no pricing and its provider bills against a
 subscription window). Sessions on quota-billed models push a `quota_updated` event on the
-session stream carrying the latest `ModelQuota` after every completed turn and whenever a call
+session stream carrying the latest `ModelQuota` (or `error` when refreshing fails) after every completed turn and whenever a call
 is rate limited, so clients keep the window fresh without polling. A rate-limited call's error
 is enriched with the fresh facts it can prove (e.g. `94% quota remaining · resets in 3h12m at
 18:40`) and never with an invented reset time.

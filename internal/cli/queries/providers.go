@@ -34,10 +34,12 @@ func RefreshProviderWorkspaceContext(st *controller.Controller, ctx context.Cont
 		if updated, err := c.GetSession(ctx, state.Session.ID); err == nil && updated != nil {
 			st.SetSession(updated)
 		}
+		st.RefreshActiveModelQuota()
 
 		return
 	}
 	st.RefreshDraftModelPreview(ctx)
+	st.RefreshActiveModelQuota()
 }
 
 type ProviderToggle struct {

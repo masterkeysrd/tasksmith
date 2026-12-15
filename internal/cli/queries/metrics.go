@@ -95,6 +95,34 @@ type usageKey struct {
 	period string
 }
 
+type quotaSnapshotsKey struct{}
+
+// UseQuotaSnapshots queries the live multi-bucket quota snapshots across all
+// quota-capable providers in the workspace.
+func UseQuotaSnapshots(enabled bool) wind.Result[*api.QuotaSnapshotResponse] {
+	c := controller.Use().Client()
+
+	return useTimedClientQuery(
+		c,
+		quotaSnapshotsKey{},
+		enabled,
+		30*time.Second,
+		func(ctx context.Context) (*api.QuotaSnapshotResponse, error) {
+			requestCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			defer cancel()
+
+			return fetchQuotaSnapshots(requestCtx, c)
+		},
+	)
+}
+
+// InvalidateQuotaSnapshots marks cached quota snapshot queries stale.
+func InvalidateQuotaSnapshots(cache *wind.Client) {
+	if cache != nil {
+		cache.InvalidateQueries(quotaSnapshotsKey{})
+	}
+}
+
 func UseStats(
 	scope Scope,
 	id, period string,

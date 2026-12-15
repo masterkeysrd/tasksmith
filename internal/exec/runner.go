@@ -1022,6 +1022,20 @@ func (r *run) handleEvent(ev api.Event) bool {
 		}
 
 		return r.completeTurn()
+	case api.QuotaUpdatedEvent:
+		if isRoot && p.Error != nil && r.opts.OutputFormat != OutputJSONL {
+			prov := p.Quota.Provider
+			if prov == "" {
+				prov, _, _ = strings.Cut(p.Quota.Model, "/")
+			}
+
+			msg := formatQuotaErrorText(*p.Error, prov)
+			if p.Quota.Model != "" {
+				r.warn(fmt.Sprintf("quota unavailable for %s: %s", p.Quota.Model, msg))
+			} else {
+				r.warn("quota unavailable: " + msg)
+			}
+		}
 	case api.StatusChangedEvent:
 		if !isRoot {
 			return false

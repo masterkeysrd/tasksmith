@@ -581,3 +581,100 @@ func TestQuotaGaugeStyle(t *testing.T) {
 		}
 	}
 }
+
+func TestQuotaLinesErrorsAndMixedProviders(t *testing.T) {
+	now := time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC)
+
+	t.Run("all providers failed renders error and hint instead of empty message", func(t *testing.T) {
+		snap := &api.QuotaSnapshotResponse{
+			Providers: []api.ProviderQuotaSnapshot{{
+				Provider: "antigravity",
+				Account:  "dev@example.com",
+				Error: &api.QuotaError{
+					Kind:    api.QuotaErrorAuth,
+					Message: `Provider "antigravity" requires sign-in.`,
+					Action:  api.QuotaActionSignIn,
+				},
+			}},
+		}
+
+		lines := quotaLines(snap, nil, "", now, quotaOptions{Width: 90})
+		out := text(lines)
+
+		if strings.Contains(out, "No quota-billed models") {
+			t.Fatalf("failed provider must not render empty-workspace message:\n%s", out)
+		}
+
+		for _, want := range []string{
+			"antigravity · dev@example.com",
+			`⚠ Provider "antigravity" requires sign-in.`,
+			"Run /login antigravity",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("missing %q in:\n%s", want, out)
+			}
+		}
+	})
+
+	t.Run("mixed healthy and failed providers render both", func(t *testing.T) {
+		reset := now.Add(2 * time.Hour)
+		snap := &api.QuotaSnapshotResponse{
+			Providers: []api.ProviderQuotaSnapshot{
+				{
+					Provider: "antigravity",
+					Error: &api.QuotaError{
+						Kind:    api.QuotaErrorNetwork,
+						Message: "Quota request timed out.",
+						Action:  api.QuotaActionRetry,
+					},
+				},
+				{
+					Provider: "copilot",
+					Buckets: map[string]api.QuotaBucket{
+						"chat": {ID: "chat", RemainingFraction: 0.80, ResetAt: &reset},
+					},
+					Models: map[string][]string{
+						"copilot/gpt-5": {"chat"},
+					},
+				},
+			},
+		}
+
+		lines := quotaLines(snap, nil, "", now, quotaOptions{Width: 96})
+		out := text(lines)
+
+		for _, want := range []string{
+			"antigravity",
+			"⚠ Quota request timed out.",
+			"Check your network connection and retry.",
+			"copilot",
+			"80%",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("missing %q in:\n%s", want, out)
+			}
+		}
+	})
+
+	t.Run("live reading clears provider error", func(t *testing.T) {
+		snap := &api.QuotaSnapshotResponse{
+			Providers: []api.ProviderQuotaSnapshot{{
+				Provider: "pool",
+				Error: &api.QuotaError{
+					Kind:    api.QuotaErrorNetwork,
+					Message: "Network timeout",
+				},
+			}},
+		}
+		live := &api.ModelQuota{
+			Model:    "pool/a",
+			Provider: "pool",
+			Buckets:  []api.QuotaBucket{{ID: "5h", RemainingFraction: 0.65}},
+		}
+
+		out := text(quotaLines(snap, live, "pool/a", now, quotaOptions{Width: 96}))
+		if strings.Contains(out, "Network timeout") || !strings.Contains(out, "65%") {
+			t.Fatalf("expected live reading to replace error:\n%s", out)
+		}
+	})
+}

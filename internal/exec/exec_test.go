@@ -1504,3 +1504,135 @@ func TestJSONLOutputPreservesBlockAnnotations(t *testing.T) {
 		t.Fatalf("result annotations = %+v, want %+v", res, entryAnns)
 	}
 }
+
+func TestExecUsageQuotasAndErrors(t *testing.T) {
+	t.Run("/usage quotas prints healthy and failed providers", func(t *testing.T) {
+		d := newDaemon(t)
+		d.routes.HandleFunc("GET /v1/quotas", respond(api.QuotaSnapshotResponse{
+			Providers: []api.ProviderQuotaSnapshot{
+				{
+					Provider: "antigravity",
+					Account:  "dev@example.com",
+					Error: &api.QuotaError{
+						Kind:    api.QuotaErrorAuth,
+						Message: `Provider "antigravity" requires sign-in.`,
+						Action:  api.QuotaActionSignIn,
+					},
+				},
+				{
+					Provider: "copilot",
+					Buckets: map[string]api.QuotaBucket{
+						"chat": {ID: "chat", RemainingFraction: 0.72},
+					},
+				},
+			},
+		}))
+
+		got := d.run(t, exec.Options{Prompt: "/usage quotas"}, exec.ExitOK)
+		wantAuth := `antigravity (dev@example.com): quota unavailable ` +
+			`(Provider "antigravity" requires sign-in — Run ` + "`tasksmith auth login antigravity`" + `)`
+
+		for _, want := range []string{
+			wantAuth,
+			"copilot: chat 72%",
+		} {
+			if !strings.Contains(got, want) {
+				t.Errorf("missing %q in:\n%s", want, got)
+			}
+		}
+
+		if strings.Contains(got, "/login") {
+			t.Errorf("headless exec /usage quotas must never suggest /login:\n%s", got)
+		}
+	})
+
+	t.Run("/usage on quota-billed session includes quota error diagnostic", func(t *testing.T) {
+		d := newDaemon(t)
+		d.routes.HandleFunc("POST /v1/sessions", respond(api.Session{
+			ID:     "fresh-1",
+			Status: api.StatusIdle,
+			Model: &api.Model{
+				ID:          "antigravity/gemini-pro",
+				Provider:    "antigravity",
+				QuotaBilled: true,
+			},
+		}))
+		d.routes.HandleFunc("GET /v1/quotas", func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_ = json.NewEncoder(w).Encode(api.Error{
+				Kind:    api.ErrKindUnavailable,
+				Code:    api.ErrCodeQuotaUnavailable,
+				Message: "Quota request timed out.",
+				Details: map[string]any{
+					"quota_error_kind":   string(api.QuotaErrorNetwork),
+					"quota_error_action": string(api.QuotaActionRetry),
+				},
+			})
+		})
+
+		got := d.run(t, exec.Options{Prompt: "/usage"}, exec.ExitOK)
+		want := "quota unavailable (Quota request timed out — Check your network connection and retry)"
+
+		if !strings.Contains(got, want) {
+			t.Fatalf("missing %q in:\n%s", want, got)
+		}
+	})
+
+	t.Run("quota_updated error warns in text mode and streams in jsonl mode", func(t *testing.T) {
+		d := newDaemon(t)
+		d.sends(t, "fresh-1")
+		qErrEv := api.Event{
+			Type:  api.EventQuotaUpdated,
+			Topic: api.SessionStreamTopic("fresh-1"),
+			Payload: api.QuotaUpdatedEvent{
+				SessionID: "fresh-1",
+				Quota:     api.ModelQuota{Model: "pool/a", Provider: "pool"},
+				Error: &api.QuotaError{
+					Kind:    api.QuotaErrorAuth,
+					Message: `Authentication for provider "pool" has expired.`,
+					Action:  api.QuotaActionSignIn,
+				},
+			},
+		}
+		d.events(qErrEv, completed("fresh-1"))
+
+		var out, diag bytes.Buffer
+
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+
+		err := exec.Run(ctx, exec.Options{
+			Socket:       d.socket,
+			Workspace:    ".",
+			Prompt:       "hi",
+			OutputFormat: exec.OutputText,
+			Stdout:       &out,
+			Stderr:       &diag,
+			Stdin:        strings.NewReader(""),
+		})
+		if err != nil {
+			t.Fatalf("Run text: %v", err)
+		}
+
+		wantDiag := `quota unavailable for pool/a: Authentication for provider "pool" has expired — ` +
+			"Run `tasksmith auth login pool`"
+		if !strings.Contains(diag.String(), wantDiag) {
+			t.Fatalf("expected stderr quota diagnostic in text mode, got: %q", diag.String())
+		}
+
+		if strings.Contains(diag.String(), "/login") {
+			t.Fatalf("headless exec stderr must never suggest /login, got: %q", diag.String())
+		}
+
+		d2 := newDaemon(t)
+		d2.sends(t, "fresh-1")
+		d2.events(qErrEv, completed("fresh-1"))
+		jsonlOut := d2.run(t, exec.Options{Prompt: "hi", OutputFormat: exec.OutputJSONL}, exec.ExitOK)
+
+		if !strings.Contains(jsonlOut, `"type":"quota_updated"`) ||
+			!strings.Contains(jsonlOut, `"kind":"auth"`) ||
+			!strings.Contains(jsonlOut, `"action":"sign_in"`) {
+			t.Fatalf("expected quota_updated error payload in jsonl output:\n%s", jsonlOut)
+		}
+	})
+}

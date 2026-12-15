@@ -166,15 +166,46 @@ func (q ModelQuota) Bottleneck() (QuotaBucket, bool) {
 	return best, true
 }
 
+// QuotaErrorKind classifies why a provider's quota could not be fetched.
+type QuotaErrorKind string
+
+const (
+	QuotaErrorAuth     QuotaErrorKind = "auth"
+	QuotaErrorNetwork  QuotaErrorKind = "network"
+	QuotaErrorUpstream QuotaErrorKind = "upstream"
+	QuotaErrorUnknown  QuotaErrorKind = "unknown"
+)
+
+// QuotaErrorAction identifies the client-agnostic recovery action for a failed
+// quota lookup so each frontend can render its native instructions.
+type QuotaErrorAction string
+
+const (
+	QuotaActionSignIn    QuotaErrorAction = "sign_in"
+	QuotaActionConfigure QuotaErrorAction = "configure"
+	QuotaActionRetry     QuotaErrorAction = "retry"
+)
+
+// QuotaError describes a sanitized, user-facing failure when reading a
+// quota-capable provider's remaining capacity.
+type QuotaError struct {
+	Kind    QuotaErrorKind   `json:"kind"`
+	Message string           `json:"message"`
+	Action  QuotaErrorAction `json:"action,omitempty"`
+}
+
 // ProviderQuotaSnapshot reports the full point-in-time multi-bucket quota
 // snapshot for one workspace provider, separating shared buckets from per-model
-// bucket bindings.
+// bucket bindings. When fetching quota fails for a quota-capable provider,
+// Error carries the sanitized diagnostic while healthy providers still populate
+// Buckets and Models.
 type ProviderQuotaSnapshot struct {
 	Provider    string                 `json:"provider"`
 	Account     string                 `json:"account,omitempty"`
 	CollectedAt time.Time              `json:"collected_at"`
 	Buckets     map[string]QuotaBucket `json:"buckets,omitempty"`
 	Models      map[string][]string    `json:"models,omitempty"`
+	Error       *QuotaError            `json:"error,omitempty"`
 }
 
 // QuotaSnapshotResponse is returned by GET /v1/quotas (without ?model=).

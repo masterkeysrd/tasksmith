@@ -64,7 +64,7 @@ type conversationHooks struct {
 	onRemoveSlot       func(slotID string)
 	onPublishStream    func(state uistate.StreamState)
 	onUsage            func(usage api.SessionUsage)
-	onQuota            func(quota api.ModelQuota)
+	onQuota            func(ev api.QuotaUpdatedEvent)
 	onContext          func(ctx api.ContextState)
 	onSessionUpdated   func(sess api.Session)
 	onTimelineMetadata func(entry api.TimelineEntry)
@@ -181,7 +181,17 @@ func (s *Controller) newConversationAccumulator() *conversationAccumulator {
 			s.Stream.Set(func(uistate.StreamState) uistate.StreamState { return state })
 		},
 		onUsage: kites.Action(s.Session, (*uistate.SessionState).SetUsage),
-		onQuota: kites.Action(s.Session, (*uistate.SessionState).SetQuota),
+		onQuota: func(ev api.QuotaUpdatedEvent) {
+			if ev.Error != nil {
+				s.Session.Update(func(state *uistate.SessionState) {
+					state.SetQuotaError(ev.Quota.Model, *ev.Error)
+				})
+
+				return
+			}
+
+			s.Session.Update(kites.Bind((*uistate.SessionState).SetQuota, ev.Quota))
+		},
 		onContext: func(c api.ContextState) {
 			s.Session.Set(func(snapshot uistate.SessionState) uistate.SessionState {
 				snapshot.Context = c

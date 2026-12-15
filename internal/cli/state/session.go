@@ -42,6 +42,10 @@ type SessionState struct {
 	// Quota is the most recent quota reading for the active model, pushed by
 	// the daemon after each turn and on rate limits. nil until first known.
 	Quota *api.ModelQuota
+	// QuotaError holds the latest sanitized quota fetch failure for the active
+	// subscription-billed model. Cleared automatically when a valid reading
+	// arrives or when switching away from the model.
+	QuotaError *api.QuotaError
 
 	// SandboxMode is the sandbox isolation backend the active or draft session
 	// runs under ("native" or "local").
@@ -182,7 +186,7 @@ func (s SessionState) SelectUsageTotals() UsageTotals {
 }
 
 // QuotaSnapshot is the comparable snapshot of the active model's bottleneck
-// quota bucket shown in the status line.
+// quota bucket (or latest quota fetch failure) shown in the status line.
 type QuotaSnapshot struct {
 	Known    bool
 	BucketID string
@@ -193,13 +197,29 @@ type QuotaSnapshot struct {
 	ResetAt time.Time
 	// Account is the authenticated identity behind the window, when known.
 	Account string
+	// ErrorKind is non-empty when the most recent quota fetch failed.
+	ErrorKind    api.QuotaErrorKind
+	ErrorMessage string
+	ErrorAction  api.QuotaErrorAction
 }
 
 // UseQuota subscribes a component to the active model's bottleneck quota reading.
 func UseQuota() QuotaSnapshot { return UseSession(SessionState.SelectQuotaSnapshot) }
 
 func (s SessionState) SelectQuotaSnapshot() QuotaSnapshot {
-	if !s.ModelQuotaBilled || s.Quota == nil {
+	if !s.ModelQuotaBilled {
+		return QuotaSnapshot{}
+	}
+
+	if s.QuotaError != nil && (s.Quota == nil || s.QuotaError.Kind == api.QuotaErrorAuth) {
+		return QuotaSnapshot{
+			ErrorKind:    s.QuotaError.Kind,
+			ErrorMessage: s.QuotaError.Message,
+			ErrorAction:  s.QuotaError.Action,
+		}
+	}
+
+	if s.Quota == nil {
 		return QuotaSnapshot{}
 	}
 
@@ -306,13 +326,30 @@ func (s *SessionState) SetUsage(usage api.SessionUsage) {
 
 // SetQuota records a quota reading for the active session's model. A reading
 // for a different model is ignored, since showing another model's window would
-// be a false fact.
+// be a false fact. A valid reading clears any prior quota error.
 func (s *SessionState) SetQuota(quota api.ModelQuota) {
 	if id := s.ActiveModelID(); id != "" && quota.Model != "" && id != quota.Model {
 		return
 	}
 	reading := quota
 	s.Quota = &reading
+	s.QuotaError = nil
+}
+
+// SetQuotaError records a quota fetch diagnostic for the active session's
+// model. Errors for a different model are ignored. Authentication failures also
+// clear any stale pre-logout reading so the status line reflects the error.
+func (s *SessionState) SetQuotaError(modelID string, qe api.QuotaError) {
+	if id := s.ActiveModelID(); id != "" && modelID != "" && id != modelID {
+		return
+	}
+
+	copyErr := qe
+	s.QuotaError = &copyErr
+
+	if qe.Kind == api.QuotaErrorAuth {
+		s.Quota = nil
+	}
 }
 
 // SetActiveModelID records the identifier of the model the current label refers

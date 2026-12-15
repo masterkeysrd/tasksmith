@@ -156,6 +156,9 @@ func (t *translation) display(id string, event api.EventPayload) []sdk.SessionUp
 			Status:       sdk.CompactionStatusInProgress,
 		}
 	case api.QuotaUpdatedEvent:
+		// ACP does not render a status line or quota dashboard; it opts out of
+		// quota-fetch diagnostic notices (p.Error) and surfaces only exhausted-
+		// bucket rate-limit warnings when the editor supports session notices.
 		bucket, ok := p.Quota.Bottleneck()
 		if t.caps.Session == nil || t.caps.Session.Notices == nil || !ok || !bucket.Exhausted() {
 			return nil

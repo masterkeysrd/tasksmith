@@ -46,9 +46,9 @@ One checklist card shared by both commands, persisting directly to the owning `*
 
 For subscription-billed (`QuotaBilled`) models:
 
-- **Status line `cost` segment**: switches from dollar cost to the bottleneck quota bucket (`Quota 94% (↻ 3h12m)`, or `Quota ∞` when unlimited). Input and output totals appear separately in `tokens` — see [Status line & theme appearance](./appearance.md).
-- **Turn & exit summaries**: omit dollar cost automatically.
-- **`/usage` `4 Quotas` tab** (also reachable via `/usage quotas`): lists each provider's multi-bucket quota snapshots with aligned two-tone bars showing percent remaining, optional `used/limit unit`, day/time-aware reset countdown, or `unlimited`. Gauges color-code remaining capacity:
+- **Status line `cost` segment**: switches from dollar cost to the bottleneck quota bucket (`Quota 94% (↻ 3h12m)`, or `Quota ∞` when unlimited), or shows `Quota auth !` / `Quota err` when fetching quota fails until a valid reading arrives. Input and output totals appear separately in `tokens` — see [Status line & theme appearance](./appearance.md).
+- **Turn & exit summaries**: omit dollar cost automatically; the REPL exit summary surfaces a concise `Quota unavailable (...)` diagnostic when the active quota-billed model has no reading or failed authentication.
+- **`/usage` `4 Quotas` tab** (also reachable via `/usage quotas`): lists each provider's multi-bucket quota snapshots with aligned two-tone bars showing percent remaining, optional `used/limit unit`, day/time-aware reset countdown, or `unlimited`. Failed quota-capable providers render their sanitized error and TUI-native recovery hint derived from `api.QuotaError.Action` (`sign_in` → `/login <provider>`, `configure` → `/providers`, `retry` → network/refresh guidance) alongside any healthy providers. Gauges color-code remaining capacity:
   - `< 20%`: red
   - `< 50%`: yellow
   - `>= 50%`: green

@@ -1,6 +1,36 @@
 package components
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+
+	"github.com/masterkeysrd/tasksmith/api"
+)
+
+// FormatQuotaErrorHint returns a TUI/REPL-native recovery hint for a
+// client-agnostic quota error diagnostic.
+func FormatQuotaErrorHint(qe api.QuotaError, provider string) string {
+	prov := strings.TrimSpace(provider)
+
+	switch qe.Action {
+	case api.QuotaActionSignIn:
+		if prov != "" {
+			return fmt.Sprintf("Run /login %s (or `tasksmith auth login %s`).", prov, prov)
+		}
+
+		return "Run /login to sign in again."
+	case api.QuotaActionConfigure:
+		return "Check provider configuration in /providers."
+	case api.QuotaActionRetry:
+		if qe.Kind == api.QuotaErrorNetwork {
+			return "Check your network connection and retry."
+		}
+
+		return "Try refreshing shortly (/usage quotas)."
+	default:
+		return ""
+	}
+}
 
 func ProviderDisplayName(name, displayName string) string {
 	if label := strings.TrimSpace(displayName); label != "" && label != name {

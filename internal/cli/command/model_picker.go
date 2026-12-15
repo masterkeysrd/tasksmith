@@ -1,6 +1,8 @@
 package command
 
 import (
+	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -229,3 +231,240 @@ var ModelEffortRow = kx.FC("ModelEffortRow", func(props ModelEffortRowProps) kx.
 		term.Box.Style(common.Row, term.Span.Style(common.Muted, kx.Text(line))),
 	)
 })
+
+type ModelPickerFooterProps struct {
+	Model          api.Model
+	Override       string
+	Current        bool
+	Width          int
+	QuotaErrors    map[string]api.QuotaError
+	QuotaLoadError string
+}
+
+// ModelPickerFooter renders the highlighted model's effort selector along with
+// any quota fetch diagnostics affecting listed or selected quota-billed models.
+var ModelPickerFooter = kx.FC("ModelPickerFooter", func(props ModelPickerFooterProps) kx.Node {
+	var effortNode kx.Node
+	if props.Model.ID != "" {
+		effortNode = ModelEffortRow.Props(ModelEffortRowProps{
+			Model:    props.Model,
+			Override: props.Override,
+			Current:  props.Current,
+			Width:    props.Width,
+		})
+	}
+
+	diagNode := ModelQuotaDiagnosticRow.Props(ModelQuotaDiagnosticRowProps{
+		Model:          props.Model,
+		Width:          props.Width,
+		QuotaErrors:    props.QuotaErrors,
+		QuotaLoadError: props.QuotaLoadError,
+	})
+
+	if effortNode == nil && diagNode == nil {
+		return nil
+	}
+
+	return kx.Fragment(effortNode, diagNode)
+})
+
+type ModelQuotaDiagnosticRowProps struct {
+	Model          api.Model
+	Width          int
+	QuotaErrors    map[string]api.QuotaError
+	QuotaLoadError string
+}
+
+// ModelQuotaDiagnosticRow renders a concise warning when a quota-billed
+// provider's quota could not be fetched.
+var ModelQuotaDiagnosticRow = kx.FC("ModelQuotaDiagnosticRow", func(props ModelQuotaDiagnosticRowProps) kx.Node {
+	common := styles.UseCommon()
+
+	headline, hint, isAuth := modelQuotaDiagnosticText(
+		props.Model,
+		props.QuotaErrors,
+		props.QuotaLoadError,
+	)
+	if headline == "" {
+		return nil
+	}
+
+	tone := common.Warning
+	if isAuth {
+		tone = common.Error
+	}
+
+	if props.Width > 2 {
+		headline = format.CompactSingleLine(headline, props.Width-2)
+		if hint != "" {
+			hint = format.CompactSingleLine(hint, props.Width-2)
+		}
+	}
+
+	return term.Box.Style(style.S().Margin(1, 0, 0, 0),
+		term.Box.Style(common.Row, term.Span.Style(tone, kx.Text(headline))),
+		kx.If(hint != "", func() kx.Node {
+			return term.Box.Style(common.Row, term.Span.Style(common.Muted, kx.Text(hint)))
+		}),
+	)
+})
+
+func hasQuotaBilledModel(models []api.Model) bool {
+	for _, m := range models {
+		if m.Capabilities.SupportsCompletion() && m.QuotaBilled {
+			return true
+		}
+	}
+
+	return false
+}
+
+func collectModelPickerQuotaErrors(
+	snap *api.QuotaSnapshotResponse,
+	models []api.Model,
+	currentModelID string,
+	sessionQuota state.QuotaSnapshot,
+) map[string]api.QuotaError {
+	var out map[string]api.QuotaError
+
+	healthy := make(map[string]bool)
+
+	if snap != nil {
+		for _, p := range snap.Providers {
+			if p.Error != nil {
+				if out == nil {
+					out = make(map[string]api.QuotaError)
+				}
+				out[p.Provider] = *p.Error
+
+				continue
+			}
+
+			if len(p.Buckets) > 0 {
+				healthy[p.Provider] = true
+			}
+		}
+	}
+
+	if currentModelID != "" {
+		prov := modelProviderName(models, currentModelID)
+		if prov != "" && !healthy[prov] && !sessionQuota.Known && sessionQuota.ErrorKind != "" {
+			if _, exists := out[prov]; !exists {
+				if out == nil {
+					out = make(map[string]api.QuotaError)
+				}
+
+				out[prov] = api.QuotaError{
+					Kind:    sessionQuota.ErrorKind,
+					Message: sessionQuota.ErrorMessage,
+					Action:  sessionQuota.ErrorAction,
+				}
+			}
+		}
+	}
+
+	return out
+}
+
+func modelProviderName(models []api.Model, modelID string) string {
+	if m, ok := modelByID(models, modelID); ok && m.Provider != "" {
+		return m.Provider
+	}
+
+	if prov, _, ok := strings.Cut(modelID, "/"); ok {
+		return prov
+	}
+
+	return ""
+}
+
+func modelPickerOptionsWithQuotaErrors(
+	opts []uicomponents.Option,
+	models []api.Model,
+	quotaErrors map[string]api.QuotaError,
+) []uicomponents.Option {
+	if len(quotaErrors) == 0 {
+		return opts
+	}
+
+	byID := make(map[string]api.Model, len(models))
+	for _, m := range models {
+		byID[m.ID] = m
+	}
+
+	out := slices.Clone(opts)
+
+	for i, opt := range out {
+		m, ok := byID[opt.Value]
+		if !ok || !m.QuotaBilled {
+			continue
+		}
+
+		if _, failed := quotaErrors[m.Provider]; !failed {
+			continue
+		}
+
+		if len(opt.Cells) >= modelPickerCellCount && opt.Cells[4] == "quota" {
+			cells := slices.Clone(opt.Cells)
+			cells[4] = "quota !"
+			out[i].Cells = cells
+		}
+	}
+
+	return out
+}
+
+func modelQuotaDiagnosticText(
+	model api.Model,
+	quotaErrors map[string]api.QuotaError,
+	loadErr string,
+) (headline, hint string, isAuth bool) {
+	if model.QuotaBilled {
+		if qe, ok := quotaErrors[model.Provider]; ok {
+			msg := strings.TrimSpace(qe.Message)
+			if msg == "" {
+				msg = "quota unavailable"
+			}
+
+			return fmt.Sprintf("  ⚠ %s quota: %s", model.Provider, msg),
+				formatQuotaHintLine(components.FormatQuotaErrorHint(qe, model.Provider)),
+				qe.Kind == api.QuotaErrorAuth
+		}
+	}
+
+	if len(quotaErrors) == 1 {
+		for prov, qe := range quotaErrors {
+			msg := strings.TrimSpace(qe.Message)
+			if msg == "" {
+				msg = "quota unavailable"
+			}
+
+			return fmt.Sprintf("  ⚠ %s quota: %s", prov, msg),
+				formatQuotaHintLine(components.FormatQuotaErrorHint(qe, prov)),
+				qe.Kind == api.QuotaErrorAuth
+		}
+	}
+
+	if len(quotaErrors) > 1 {
+		names := slices.Sorted(maps.Keys(quotaErrors))
+
+		return fmt.Sprintf("  ⚠ Quota unavailable for %s — see /usage quotas", strings.Join(names, ", ")),
+			"",
+			false
+	}
+
+	if loadErr != "" {
+		return "  ⚠ Could not check quota status: " + loadErr, "", false
+	}
+
+	return "", "", false
+}
+
+func formatQuotaHintLine(hint string) string {
+	trimmed := strings.TrimSpace(hint)
+	if trimmed == "" {
+		return ""
+	}
+
+	return "    " + trimmed
+}

@@ -379,6 +379,8 @@ type ModelPickerViewProps struct {
 	Models         []api.Model
 	CurrentModelID string
 	EffortOverride string
+	QuotaErrors    map[string]api.QuotaError
+	QuotaLoadError string
 }
 
 // ModelPicker renders an interactive model picker querying daemon models via wind.
@@ -401,12 +403,21 @@ var ModelPicker = kx.FC("ModelPicker", func(props SlotProps) kx.Node {
 	})
 	result := queries.UseModels()
 	aliases := queries.UseAliasAssignments()
+	hasQuota := hasQuotaBilledModel(result.Data)
+	quotaSnap := queries.UseQuotaSnapshots(hasQuota)
+	sessionQuota := state.UseQuota()
 	showEditor, setShowEditor := kx.UseState(false)
 	pendingEffort, setPendingEffort := kx.UseState("")
 	editorTarget := kx.UseRef(api.Model{})
 
 	modelOptions := modelPickerOptions(result.Data, currentModel)
 	opts := append(modelAliasOptions(aliases.Data, result.Data), modelOptions...)
+	quotaErrors := collectModelPickerQuotaErrors(quotaSnap.Data, result.Data, currentModel, sessionQuota)
+
+	var quotaLoadErr string
+	if hasQuota && quotaSnap.IsError && len(quotaErrors) == 0 {
+		quotaLoadErr = queryErrorMessage(quotaSnap.Error)
+	}
 
 	kx.UseEffect(func() {
 		if c == nil {
@@ -552,13 +563,19 @@ var ModelPicker = kx.FC("ModelPicker", func(props SlotProps) kx.Node {
 		Models:         result.Data,
 		CurrentModelID: currentModel,
 		EffortOverride: cmp.Or(pendingEffort(), effortOverride),
+		QuotaErrors:    quotaErrors,
+		QuotaLoadError: quotaLoadErr,
 	})
 })
 
 var ModelPickerView = kx.FC("ModelPickerView", func(props ModelPickerViewProps) kx.Node {
 	width := int(term.UseViewportSize().Width)
 	picker := props.Picker
-	picker.Options = modelPickerOptionsForWidth(picker.Options, width)
+	picker.Options = modelPickerOptionsWithQuotaErrors(
+		modelPickerOptionsForWidth(picker.Options, width),
+		props.Models,
+		props.QuotaErrors,
+	)
 	common := styles.UseCommon()
 
 	for i := range picker.Options {
@@ -568,16 +585,15 @@ var ModelPickerView = kx.FC("ModelPickerView", func(props ModelPickerViewProps) 
 	}
 
 	picker.FooterNode = func(opt uicomponents.Option) kx.Node {
-		model, ok := modelByID(props.Models, opt.Value)
-		if !ok {
-			return nil
-		}
+		model, _ := modelByID(props.Models, opt.Value)
 
-		return ModelEffortRow.Props(ModelEffortRowProps{
-			Model:    model,
-			Override: props.EffortOverride,
-			Current:  opt.Value == props.CurrentModelID,
-			Width:    width,
+		return ModelPickerFooter.Props(ModelPickerFooterProps{
+			Model:          model,
+			Override:       props.EffortOverride,
+			Current:        opt.Value == props.CurrentModelID,
+			Width:          width,
+			QuotaErrors:    props.QuotaErrors,
+			QuotaLoadError: props.QuotaLoadError,
 		})
 	}
 	picker.Columns = modelPickerColumns(picker.Options)

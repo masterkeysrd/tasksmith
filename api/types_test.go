@@ -1,7 +1,10 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"net"
 	"reflect"
 	"slices"
 	"strings"
@@ -1739,4 +1742,160 @@ func TestErrorEventAuthFieldsJSONRoundTrip(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestQuotaErrorSerializationAndHelpers(t *testing.T) {
+	t.Run("QuotaUpdatedEvent error round trip", func(t *testing.T) {
+		ev := Event{
+			Type:  EventQuotaUpdated,
+			Topic: SessionStreamTopic("s1"),
+			Payload: QuotaUpdatedEvent{
+				SessionID: "s1",
+				Quota: ModelQuota{
+					Model:    "antigravity/gemini-pro",
+					Provider: "antigravity",
+				},
+				Error: &QuotaError{
+					Kind:    QuotaErrorAuth,
+					Message: `Provider "antigravity" requires sign-in.`,
+					Action:  QuotaActionSignIn,
+				},
+			},
+		}
+
+		raw, err := json.Marshal(ev)
+		if err != nil {
+			t.Fatalf("Marshal QuotaUpdatedEvent: %v", err)
+		}
+
+		var decoded Event
+		if err := json.Unmarshal(raw, &decoded); err != nil {
+			t.Fatalf("Unmarshal QuotaUpdatedEvent: %v", err)
+		}
+
+		got, ok := decoded.Payload.(QuotaUpdatedEvent)
+		if !ok || got.Error == nil {
+			t.Fatalf("decoded = %#v, want QuotaUpdatedEvent with Error", decoded.Payload)
+		}
+
+		if got.Error.Kind != QuotaErrorAuth ||
+			got.Error.Message != `Provider "antigravity" requires sign-in.` ||
+			got.Error.Action != QuotaActionSignIn {
+			t.Fatalf("decoded QuotaError = %+v", got.Error)
+		}
+	})
+
+	t.Run("ProviderQuotaSnapshot error round trip", func(t *testing.T) {
+		snap := QuotaSnapshotResponse{
+			Providers: []ProviderQuotaSnapshot{{
+				Provider: "antigravity",
+				Account:  "user@example.com",
+				Error: &QuotaError{
+					Kind:    QuotaErrorNetwork,
+					Message: "Quota request timed out.",
+					Action:  QuotaActionRetry,
+				},
+			}},
+		}
+
+		raw, err := json.Marshal(snap)
+		if err != nil {
+			t.Fatalf("Marshal QuotaSnapshotResponse: %v", err)
+		}
+
+		var decoded QuotaSnapshotResponse
+		if err := json.Unmarshal(raw, &decoded); err != nil {
+			t.Fatalf("Unmarshal QuotaSnapshotResponse: %v", err)
+		}
+
+		if len(decoded.Providers) != 1 || decoded.Providers[0].Error == nil {
+			t.Fatalf("decoded = %+v, want 1 provider with error", decoded)
+		}
+
+		if decoded.Providers[0].Error.Kind != QuotaErrorNetwork ||
+			decoded.Providers[0].Error.Action != QuotaActionRetry {
+			t.Fatalf(
+				"error = %+v, want kind=%q action=%q",
+				decoded.Providers[0].Error,
+				QuotaErrorNetwork,
+				QuotaActionRetry,
+			)
+		}
+	})
+
+	t.Run("QuotaErrorFromError classifies api and transport errors without client strings", func(t *testing.T) {
+		apiErr := &Error{
+			Kind:    ErrKindUnavailable,
+			Code:    ErrCodeQuotaUnavailable,
+			Message: "Upstream 502",
+			Details: map[string]any{
+				"quota_error_kind":   "upstream",
+				"quota_error_action": "retry",
+			},
+		}
+
+		qe := QuotaErrorFromError(apiErr)
+		if qe.Kind != QuotaErrorUpstream || qe.Message != "Upstream 502" || qe.Action != QuotaActionRetry {
+			t.Fatalf("QuotaErrorFromError(apiErr) = %+v", qe)
+		}
+
+		authExpiredErr := &Error{
+			Kind:    ErrKindUnauthorized,
+			Code:    ErrCodeProviderAuthExpired,
+			Message: "Session expired",
+		}
+
+		qe = QuotaErrorFromError(authExpiredErr)
+		if qe.Kind != QuotaErrorAuth || qe.Action != QuotaActionSignIn {
+			t.Fatalf("QuotaErrorFromError(authExpiredErr) = %+v", qe)
+		}
+
+		authInvalidErr := &Error{
+			Kind:    ErrKindUnauthorized,
+			Code:    ErrCodeProviderAuthInvalid,
+			Message: "Invalid API key",
+		}
+
+		qe = QuotaErrorFromError(authInvalidErr)
+		if qe.Kind != QuotaErrorAuth || qe.Action != QuotaActionConfigure {
+			t.Fatalf("QuotaErrorFromError(authInvalidErr) = %+v", qe)
+		}
+
+		unavailableErr := &Error{
+			Kind:    ErrKindUnavailable,
+			Message: "Service unavailable",
+		}
+
+		qe = QuotaErrorFromError(unavailableErr)
+		if qe.Kind != QuotaErrorUpstream || qe.Action != QuotaActionRetry {
+			t.Fatalf("QuotaErrorFromError(unavailableErr) = %+v", qe)
+		}
+
+		netOpErr := &net.OpError{Op: "dial", Err: errors.New("connection refused")}
+
+		for _, tc := range []struct {
+			name string
+			err  error
+			kind QuotaErrorKind
+			act  QuotaErrorAction
+		}{
+			{"apiErr", apiErr, QuotaErrorUpstream, QuotaActionRetry},
+			{"authExpired", authExpiredErr, QuotaErrorAuth, QuotaActionSignIn},
+			{"authInvalid", authInvalidErr, QuotaErrorAuth, QuotaActionConfigure},
+			{"unavailable", unavailableErr, QuotaErrorUpstream, QuotaActionRetry},
+			{"deadline", context.DeadlineExceeded, QuotaErrorNetwork, QuotaActionRetry},
+			{"netOp", netOpErr, QuotaErrorNetwork, QuotaActionRetry},
+		} {
+			got := QuotaErrorFromError(tc.err)
+			if got.Kind != tc.kind || got.Action != tc.act {
+				t.Errorf("%s: got (%q, %q), want (%q, %q)", tc.name, got.Kind, got.Action, tc.kind, tc.act)
+			}
+
+			for _, forbidden := range []string{"/login", "/providers", "/usage", "tasksmith auth login"} {
+				if strings.Contains(got.Message, forbidden) || strings.Contains(string(got.Action), forbidden) {
+					t.Errorf("%s: QuotaError leaked client string %q: %+v", tc.name, forbidden, got)
+				}
+			}
+		}
+	})
 }

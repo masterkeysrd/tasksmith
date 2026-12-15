@@ -165,30 +165,63 @@ func runREPL(cmd *cobra.Command, rootOpts *rootOptions, opts *replOptions) error
 
 	if sess := res.Session; sess != nil && sess.ID != "" {
 		usage := res.Usage
-		// Only subscription-billed models have a window to show: a per-token
-		// model must never pay a quota round trip at exit, and a priced model
-		// on a quota-capable provider still has no window. A failed fetch
-		// falls back to the reading the store already holds.
-		var quota *api.ModelQuota
-		if sess.Model != nil && sess.Model.QuotaBilled {
-			quota = res.Quota
+		quota, quotaErr := resolveExitQuota(ctx, c.WithCWD(wsDir), sess, res.Quota, res.QuotaError)
 
-			qctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
-			if fresh, err := c.WithCWD(wsDir).GetModelQuota(qctx, sess.Model.ID); err == nil && fresh != nil {
-				quota = fresh
-			}
-			cancel()
+		var quotaProvider string
+		if sess.Model != nil {
+			quotaProvider = sess.Model.Provider
 		}
+
 		summary := cli.FormatExitSummary(cli.ExitSummaryInput{
-			SessionID: sess.ID,
-			Usage:     usage,
-			Quota:     quota,
-			Color:     exitSummaryColors(cmd),
+			SessionID:     sess.ID,
+			Usage:         usage,
+			Quota:         quota,
+			QuotaError:    quotaErr,
+			QuotaProvider: quotaProvider,
+			Color:         exitSummaryColors(cmd),
 		})
 		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "\n\n\n%s\n\n", summary)
 	}
 
 	return nil
+}
+
+// resolveExitQuota returns the quota reading or diagnostic to display in the
+// REPL exit summary for subscription-billed models. Only subscription-billed
+// models pay a quota round trip at exit; a transient failure falls back to the
+// reading the store already holds, while auth failures or missing readings
+// surface a concise diagnostic.
+func resolveExitQuota(
+	ctx context.Context,
+	c *client.Client,
+	sess *api.Session,
+	cached *api.ModelQuota,
+	cachedErr *api.QuotaError,
+) (*api.ModelQuota, *api.QuotaError) {
+	if sess == nil || sess.Model == nil || !sess.Model.QuotaBilled {
+		return nil, nil
+	}
+
+	quota := cached
+	quotaErr := cachedErr
+
+	qctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	fresh, qerr := c.GetModelQuota(qctx, sess.Model.ID)
+	cancel()
+
+	switch {
+	case qerr == nil && fresh != nil:
+		quota = fresh
+		quotaErr = nil
+	case qerr != nil:
+		classified := api.QuotaErrorFromError(qerr)
+		if quota == nil || classified.Kind == api.QuotaErrorAuth {
+			quota = nil
+			quotaErr = &classified
+		}
+	}
+
+	return quota, quotaErr
 }
 
 // resolveLatestSession resolves -c/--continue to the workspace's most recently

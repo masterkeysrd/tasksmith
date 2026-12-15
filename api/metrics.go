@@ -333,10 +333,13 @@ func (UsageUpdatedEvent) EventType() string { return string(EventUsageUpdated) }
 
 // QuotaUpdatedEvent represents the payload for an [EventQuotaUpdated] event.
 // It carries the latest quota reading for the model a session is running on,
-// emitted after a turn completes and whenever a call is rate limited.
+// emitted after a turn completes and whenever a call is rate limited. When
+// refreshing the active model's quota fails, Error carries the sanitized
+// diagnostic so clients can surface it instead of silently omitting quota.
 type QuotaUpdatedEvent struct {
-	SessionID string     `json:"session_id"`
-	Quota     ModelQuota `json:"quota"`
+	SessionID string      `json:"session_id"`
+	Quota     ModelQuota  `json:"quota"`
+	Error     *QuotaError `json:"error,omitempty"`
 }
 
 func (QuotaUpdatedEvent) EventType() string { return string(EventQuotaUpdated) }

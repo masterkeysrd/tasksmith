@@ -517,6 +517,7 @@ func (s *Controller) setSession(sess *api.Session, activitySeed time.Time) {
 		if quotaBilled != snapshot.ModelQuotaBilled ||
 			(quotaBilled && uistate.ModelIdentifier(sess.Model) != snapshot.ModelID) {
 			snapshot.Quota = nil
+			snapshot.QuotaError = nil
 		}
 		snapshot.ModelQuotaBilled = quotaBilled
 
@@ -563,7 +564,7 @@ func (s *Controller) setSession(sess *api.Session, activitySeed time.Time) {
 		return snapshot
 	})
 
-	if state := s.Session.Get(); state.ModelQuotaBilled && state.Quota == nil {
+	if state := s.Session.Get(); state.ModelQuotaBilled && state.Quota == nil && state.QuotaError == nil {
 		s.sessMu.Lock()
 		c := s.activeClient
 		s.sessMu.Unlock()
@@ -608,6 +609,7 @@ func (s *Controller) NewDraftSession(modelOverride string) {
 		// previous session belongs to a model this draft may never run.
 		state.ModelQuotaBilled = false
 		state.Quota = nil
+		state.QuotaError = nil
 		state.LastActivityAt = time.Time{}
 		state.DraftGen++
 

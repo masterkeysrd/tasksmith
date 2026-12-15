@@ -724,6 +724,82 @@ func TestQuotaRoute(t *testing.T) {
 			t.Fatalf("quota status = %d, want 400", rec.Code)
 		}
 	})
+
+	t.Run("serializes provider quota errors in snapshot response", func(t *testing.T) {
+		mock := &mockBackend{quotaSnapshotsResp: &api.QuotaSnapshotResponse{
+			Providers: []api.ProviderQuotaSnapshot{
+				{
+					Provider: "antigravity",
+					Account:  "user@example.com",
+					Error: &api.QuotaError{
+						Kind:    api.QuotaErrorAuth,
+						Message: `Provider "antigravity" requires sign-in.`,
+						Action:  api.QuotaActionSignIn,
+					},
+				},
+				{
+					Provider: "copilot",
+					Buckets:  map[string]api.QuotaBucket{"chat": {ID: "chat", RemainingFraction: 0.6}},
+				},
+			},
+		}}
+		handler := setupTestServer(mock)
+
+		req := httptest.NewRequest(http.MethodGet, "/v1/quotas", nil)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("snapshot status = %d, want 200", rec.Code)
+		}
+
+		var snap api.QuotaSnapshotResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &snap); err != nil {
+			t.Fatalf("unmarshal snapshot: %v", err)
+		}
+
+		if len(snap.Providers) != 2 || snap.Providers[0].Error == nil {
+			t.Fatalf("unexpected snapshot: %+v", snap)
+		}
+
+		if snap.Providers[0].Error.Kind != api.QuotaErrorAuth ||
+			snap.Providers[0].Error.Action != api.QuotaActionSignIn {
+			t.Fatalf("provider error = %+v", snap.Providers[0].Error)
+		}
+	})
+
+	t.Run("returns structured error on model quota failure", func(t *testing.T) {
+		mock := &mockBackend{
+			modelQuotaErr: errs.E(
+				errs.Unavailable,
+				api.ErrCodeQuotaUnavailable,
+				errs.Details{
+					"quota_error_kind":   string(api.QuotaErrorNetwork),
+					"quota_error_action": string(api.QuotaActionRetry),
+				},
+				"Quota request timed out.",
+			),
+		}
+		handler := setupTestServer(mock)
+
+		req := httptest.NewRequest(http.MethodGet, "/v1/quotas?model=antigravity/gemini-pro", nil)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusServiceUnavailable {
+			t.Fatalf("quota status = %d, want 503", rec.Code)
+		}
+
+		var apiErr api.Error
+		if err := json.Unmarshal(rec.Body.Bytes(), &apiErr); err != nil {
+			t.Fatalf("unmarshal api error: %v", err)
+		}
+
+		qe, ok := apiErr.QuotaError()
+		if !ok || qe.Kind != api.QuotaErrorNetwork || qe.Action != api.QuotaActionRetry {
+			t.Fatalf("QuotaError() = %+v, ok=%v (raw=%+v)", qe, ok, apiErr)
+		}
+	})
 }
 
 func TestMuxFallbackRouteNotFound(t *testing.T) {

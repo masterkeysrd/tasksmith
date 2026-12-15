@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"strings"
 	"testing"
 	"time"
@@ -14,8 +15,10 @@ import (
 	"github.com/masterkeysrd/loom/llm"
 	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/loom/profile"
+	loomantigravity "github.com/masterkeysrd/loom/providers/antigravity"
 	"github.com/masterkeysrd/loom/tool"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 	"github.com/masterkeysrd/warp"
@@ -855,13 +858,22 @@ type quotaCapableProvider struct {
 	capturingProvider
 	quota llm.QuotaBuckets
 	found bool
+	err   error
 }
 
 func (q *quotaCapableProvider) GetQuota(context.Context, string) (llm.QuotaBuckets, bool, error) {
+	if q.err != nil {
+		return nil, false, q.err
+	}
+
 	return q.quota, q.found, nil
 }
 
 func (q *quotaCapableProvider) GetQuotaSnapshot(context.Context) (llm.QuotaSnapshot, error) {
+	if q.err != nil {
+		return llm.QuotaSnapshot{}, q.err
+	}
+
 	if !q.found || len(q.quota) == 0 {
 		return llm.QuotaSnapshot{}, nil
 	}
@@ -1008,6 +1020,176 @@ func TestGatewayQuota(t *testing.T) {
 		gw := &gatewayImpl{providers: map[string]*providerInstance{}}
 		if _, err := gw.Quota(ctx, models.Model{ID: "missing/model"}); !errors.Is(err, ErrProviderNotFound) {
 			t.Errorf("expected ErrProviderNotFound, got %v", err)
+		}
+	})
+
+	t.Run("quota snapshots propagate auth, network, and upstream errors without client strings", func(t *testing.T) {
+		oauthCfg := &auth.Config{Type: auth.TypeOAuth2}
+		gw := &gatewayImpl{providers: map[string]*providerInstance{
+			"antigravity": {
+				manager:      testAuthManager(),
+				cfg:          ProviderConfig{Name: "antigravity", Type: "antigravity", Auth: oauthCfg},
+				authErr:      fmt.Errorf("%w: not signed in", ErrMissingCredential),
+				quotaCapable: true,
+			},
+			"api-key": {
+				manager: testAuthManager(),
+				cfg: ProviderConfig{
+					Name: "api-key",
+					Type: "custom-quota",
+					Auth: &auth.Config{Type: auth.TypeBearer},
+				},
+				authErr:      fmt.Errorf("%w: missing key", ErrMissingCredential),
+				quotaCapable: true,
+			},
+			"claudecode": {
+				manager: testAuthManager(),
+				cfg:     ProviderConfig{Name: "claudecode", Type: "claudecode"},
+				llmProv: &quotaCapableProvider{
+					err: &net.DNSError{Err: "no such host", Name: "api.example.com"},
+				},
+			},
+			"copilot": {
+				manager: testAuthManager(),
+				cfg:     ProviderConfig{Name: "github-copilot", Type: "github-copilot"},
+				llmProv: &quotaCapableProvider{
+					err: &loomantigravity.APIError{
+						StatusCode: 502,
+						Status:     "BAD_GATEWAY",
+						Message:    "upstream failed with Bearer secret-token-xyz",
+					},
+				},
+			},
+			"healthy": {
+				manager: testAuthManager(),
+				cfg:     ProviderConfig{Name: "healthy", Type: "antigravity"},
+				llmProv: &quotaCapableProvider{
+					quota: llm.QuotaBuckets{{ID: "5h", RemainingFraction: 0.75, ResetAt: &reset}},
+					found: true,
+				},
+			},
+			"openai": {
+				manager: testAuthManager(),
+				cfg:     ProviderConfig{Name: "openai", Type: "openai"},
+				llmProv: &capturingProvider{},
+			},
+		}}
+
+		if !gw.QuotaCapable(models.Model{ID: "antigravity/gemini-pro"}) {
+			t.Fatal("unauthenticated quota-capable provider must still report QuotaCapable=true")
+		}
+
+		snapResp, err := gw.QuotaSnapshots(ctx)
+		if err != nil {
+			t.Fatalf("QuotaSnapshots failed: %v", err)
+		}
+
+		if len(snapResp.Providers) != 5 {
+			t.Fatalf("providers = %d, want 5 (4 failed + 1 healthy): %+v", len(snapResp.Providers), snapResp.Providers)
+		}
+
+		byName := make(map[string]api.ProviderQuotaSnapshot, len(snapResp.Providers))
+		for _, p := range snapResp.Providers {
+			byName[p.Provider] = p
+
+			if p.Error != nil {
+				for _, forbidden := range []string{"/login", "/providers", "/usage", "tasksmith auth login"} {
+					if strings.Contains(p.Error.Message, forbidden) ||
+						strings.Contains(string(p.Error.Action), forbidden) {
+						t.Errorf("provider %q quota error leaked client string %q: %+v", p.Provider, forbidden, p.Error)
+					}
+				}
+			}
+		}
+
+		ag := byName["antigravity"]
+		if ag.Error == nil ||
+			ag.Error.Kind != api.QuotaErrorAuth ||
+			ag.Error.Action != api.QuotaActionSignIn {
+			t.Fatalf("antigravity snapshot = %+v, want auth error with sign_in action", ag)
+		}
+
+		ak := byName["api-key"]
+		if ak.Error == nil ||
+			ak.Error.Kind != api.QuotaErrorAuth ||
+			ak.Error.Action != api.QuotaActionConfigure {
+			t.Fatalf("api-key snapshot = %+v, want auth error with configure action", ak)
+		}
+
+		cc := byName["claudecode"]
+		if cc.Error == nil ||
+			cc.Error.Kind != api.QuotaErrorNetwork ||
+			cc.Error.Action != api.QuotaActionRetry {
+			t.Fatalf("claudecode snapshot = %+v, want network error with retry action", cc)
+		}
+
+		cp := byName["copilot"]
+		if cp.Error == nil ||
+			cp.Error.Kind != api.QuotaErrorUpstream ||
+			cp.Error.Action != api.QuotaActionRetry ||
+			strings.Contains(cp.Error.Message, "secret-token-xyz") {
+			t.Fatalf("copilot snapshot = %+v, want sanitized upstream error with retry action", cp)
+		}
+
+		healthy := byName["healthy"]
+		if healthy.Error != nil || healthy.Buckets["5h"].RemainingFraction != 0.75 {
+			t.Fatalf("healthy snapshot = %+v, want live buckets without error", healthy)
+		}
+	})
+
+	t.Run("Quota sanitizes errors and sets structured errs metadata", func(t *testing.T) {
+		oauthCfg := &auth.Config{Type: auth.TypeOAuth2}
+		gw := &gatewayImpl{providers: map[string]*providerInstance{
+			"antigravity": {
+				manager:      testAuthManager(),
+				cfg:          ProviderConfig{Name: "antigravity", Type: "antigravity", Auth: oauthCfg},
+				authErr:      fmt.Errorf("%w: token sk-secret-123456", ErrMissingCredential),
+				quotaCapable: true,
+			},
+			"upstream": {
+				manager: testAuthManager(),
+				cfg:     ProviderConfig{Name: "upstream", Type: "antigravity"},
+				llmProv: &quotaCapableProvider{
+					err: errors.New("upstream error Authorization: Bearer my-secret-jwt"),
+				},
+			},
+		}}
+
+		_, authErr := gw.Quota(ctx, models.Model{ID: "antigravity/gemini-pro"})
+		if authErr == nil || strings.Contains(authErr.Error(), "sk-secret-123456") {
+			t.Fatalf("authErr = %v, want non-nil sanitized error", authErr)
+		}
+
+		if errs.KindOf(authErr) != errs.Unauthorized {
+			t.Fatalf("KindOf(authErr) = %v, want unauthorized", errs.KindOf(authErr))
+		}
+
+		details := errs.DetailsOf(authErr)
+		if details["quota_error_kind"] != string(api.QuotaErrorAuth) ||
+			details["quota_error_action"] != string(api.QuotaActionSignIn) {
+			t.Fatalf("DetailsOf(authErr) = %+v", details)
+		}
+
+		if _, hasHint := details["hint"]; hasHint {
+			t.Fatalf("DetailsOf(authErr) should not include hint: %+v", details)
+		}
+
+		_, upErr := gw.Quota(ctx, models.Model{ID: "upstream/gemini-pro"})
+		if upErr == nil || strings.Contains(upErr.Error(), "my-secret-jwt") {
+			t.Fatalf("upErr = %v, want non-nil sanitized error", upErr)
+		}
+
+		if errs.KindOf(upErr) != errs.Unavailable || errs.CodeOf(upErr) != api.ErrCodeQuotaUnavailable {
+			t.Fatalf(
+				"upErr kind=%v code=%v, want unavailable/quota_unavailable",
+				errs.KindOf(upErr),
+				errs.CodeOf(upErr),
+			)
+		}
+
+		upDetails := errs.DetailsOf(upErr)
+		if upDetails["quota_error_action"] != string(api.QuotaActionRetry) {
+			t.Fatalf("DetailsOf(upErr) = %+v", upDetails)
 		}
 	})
 }
