@@ -227,8 +227,8 @@ func UserResourceDirs() []string {
 		}
 	}
 
-	home := os.Getenv("HOME")
-	if !filepath.IsAbs(home) {
+	home, err := os.UserHomeDir()
+	if err != nil || !filepath.IsAbs(home) {
 		return dirs
 	}
 

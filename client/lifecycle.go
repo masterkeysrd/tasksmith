@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/masterkeysrd/tasksmith/api"
@@ -94,9 +93,8 @@ func SpawnDetachedWithLog(socketPath, stderrPath string, spawnArgs ...string) (*
 			_ = f.Close()
 		}()
 	}
-	cmd.SysProcAttr = &syscall.SysProcAttr{
-		Setsid: true,
-	}
+
+	cmd.SysProcAttr = sys.DetachSysProcAttr()
 
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("spawn background daemon: %w", err)

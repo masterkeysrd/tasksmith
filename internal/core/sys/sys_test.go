@@ -331,3 +331,89 @@ func TestExecDoesNotRetainLock(t *testing.T) {
 		t.Fatalf("child retained lock after parent closed its descriptor: %v", err)
 	}
 }
+
+func TestAcquireLockBlocking(t *testing.T) {
+	lockPath := filepath.Join(t.TempDir(), "sub", "history.lock")
+
+	if err := os.MkdirAll(filepath.Dir(lockPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(lockPath, []byte("keep-me\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	f1, err := sys.AcquireLockBlocking(lockPath)
+	if err != nil {
+		t.Fatalf("AcquireLockBlocking 1: %v", err)
+	}
+
+	data, err := os.ReadFile(lockPath)
+	if err != nil {
+		_ = sys.ReleaseLock(f1)
+		t.Fatal(err)
+	}
+
+	if string(data) != "keep-me\n" {
+		_ = sys.ReleaseLock(f1)
+		t.Fatalf("AcquireLockBlocking modified file contents: got %q, want %q", string(data), "keep-me\n")
+	}
+
+	acquired := make(chan *os.File, 1)
+	errCh := make(chan error, 1)
+
+	go func() {
+		f2, lockErr := sys.AcquireLockBlocking(lockPath)
+		if lockErr != nil {
+			errCh <- lockErr
+			return
+		}
+
+		acquired <- f2
+	}()
+
+	select {
+	case f2 := <-acquired:
+		_ = sys.ReleaseLock(f2)
+		_ = sys.ReleaseLock(f1)
+		t.Fatal("AcquireLockBlocking 2 acquired while lock was still held")
+	case lockErr := <-errCh:
+		_ = sys.ReleaseLock(f1)
+		t.Fatalf("AcquireLockBlocking 2: %v", lockErr)
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	if err := sys.ReleaseLock(f1); err != nil {
+		t.Fatalf("ReleaseLock 1: %v", err)
+	}
+
+	select {
+	case f2 := <-acquired:
+		if err := sys.ReleaseLock(f2); err != nil {
+			t.Fatalf("ReleaseLock 2: %v", err)
+		}
+	case lockErr := <-errCh:
+		t.Fatalf("AcquireLockBlocking 2 after release: %v", lockErr)
+	case <-time.After(3 * time.Second):
+		t.Fatal("AcquireLockBlocking 2 did not unblock after ReleaseLock")
+	}
+}
+
+func TestDetachSysProcAttr(t *testing.T) {
+	attr := sys.DetachSysProcAttr()
+	if attr == nil {
+		t.Fatal("DetachSysProcAttr() = nil, want non-nil")
+	}
+}
+
+func TestIsPIDAlive(t *testing.T) {
+	if !sys.IsPIDAlive(os.Getpid()) {
+		t.Errorf("IsPIDAlive(%d) = false, want true for current process", os.Getpid())
+	}
+
+	for _, pid := range []int{0, -1} {
+		if sys.IsPIDAlive(pid) {
+			t.Errorf("IsPIDAlive(%d) = true, want false", pid)
+		}
+	}
+}

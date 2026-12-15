@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 
 	"github.com/masterkeysrd/kite/core/dom"
 	"github.com/masterkeysrd/kite/core/event"
@@ -24,6 +23,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/core/fsutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/mentions"
+	"github.com/masterkeysrd/tasksmith/internal/core/sys"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
 	"github.com/masterkeysrd/tasksmith/internal/ui/clipboard"
@@ -957,31 +957,18 @@ func appendHistory(entry HistoryEntry) ([]HistoryEntry, error) {
 		return nil, err
 	}
 
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return nil, err
-	}
-
-	lock, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	lock, err := sys.AcquireLockBlocking(path + ".lock")
 	if err != nil {
 		return nil, err
 	}
 
-	defer func() { _ = lock.Close() }()
-	for {
-		err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX)
-		if err != syscall.EINTR {
-			break
-		}
-	}
-
-	if err != nil {
-		return nil, err
-	}
+	defer func() { _ = sys.ReleaseLock(lock) }()
 
 	entries, err := readHistory(path)
 	if err != nil {
 		return nil, err
 	}
+
 	entries = mergeHistory(entries, entry)
 
 	return entries, persistHistory(entries)
