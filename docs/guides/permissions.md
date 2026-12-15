@@ -20,10 +20,15 @@ including its tool, target, safety classification, and sandbox posture.
 | Allow rules and session mode | An eligible matching grant or the mode's safe baseline runs the call. An ordinary allow cannot clear an unsafe classification. |
 | Remaining requests | TaskSmith asks. In `auto`, the one-shot reviewer can resolve a request before you see it. |
 
-For example, in `default` a safe read normally runs; an ordinary file edit
-normally prompts. A workspace `ask` on a read-only tool can still trigger an
-approval. Under `auto`, a policy `ask` does not unconditionally force a human
-prompt; use a deny or exclusion for a boundary that must never be crossed.
+For example, in `default` a safe read normally runs—including read-only shell
+built-ins (`test`, `echo`, `realpath`), safe `$(...)` substitutions, and clean
+native-sandboxed `$TMPDIR` scratch operations—
+while an ordinary file edit normally prompts. A workspace `ask` on a read-only
+tool can still trigger an approval. Under `auto`, safe workspace work,
+native-sandboxed non-protected dynamic reads (`ActionRead + SafetyUnknown`), and
+public `web_search` lookups run without calling the reviewer, and a policy
+`ask` does not unconditionally force a human prompt; use a deny or exclusion for
+a boundary that must never be crossed.
 
 To inspect or change the current mode, enter:
 
@@ -38,7 +43,10 @@ planning and question-answering behavior, in [Modes and planning](./modes-and-pl
 
 Read the tool name and target first. For `bash`, read the **whole command**, not
 just its first executable. For `edit` and `write`, inspect the diff when supplied.
-An `UNSANDBOXED` warning means the kernel wrapper will not protect that command.
+In `auto` mode, deferred prompts also display a muted note explaining why the
+one-shot reviewer deferred (such as `auto-review: below confidence threshold` or
+`auto-review: timed out`). An `UNSANDBOXED` warning means the kernel wrapper
+will not protect that command.
 
 | To do this | Choose this in the prompt |
 | --- | --- |

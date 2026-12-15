@@ -2702,3 +2702,193 @@ func TestMissingMentionThroughOutsideDirectory(t *testing.T) {
 		t.Fatal("accepted missing path below external directory")
 	}
 }
+
+func TestSessionManagerAutoModeNativeUnknownRead(t *testing.T) {
+	unknownRead := &tools.Plan{
+		ToolName: "bash",
+		Action:   api.ActionRead,
+		Safety:   api.SafetyUnknown,
+		Target:   `rg -n "func Use" "$KITE_DIR"`,
+		ReadOnly: true,
+	}
+
+	// Allowed in ModeAuto with SandboxNative and sandboxed ReadOnly plan.
+	autoNative := attachTestSession(t, api.ModeAuto)
+	autoNative.SetRuntimePolicy(&permissions.RuntimePolicy{SandboxNative: true})
+
+	if dec, _, err := autoNative.Evaluate(unknownRead); err != nil || dec != tools.AccessAllow {
+		t.Fatalf("ModeAuto native unknownRead: got (%s, %v), want AccessAllow", dec, err)
+	}
+
+	// Non-native sandbox or nil runtime policy still prompts.
+	autoLocal := attachTestSession(t, api.ModeAuto)
+	autoLocal.SetRuntimePolicy(&permissions.RuntimePolicy{SandboxNative: false})
+
+	if dec, _, _ := autoLocal.Evaluate(unknownRead); dec != tools.AccessAsk {
+		t.Fatalf("ModeAuto non-native unknownRead: got %s, want AccessAsk", dec)
+	}
+
+	autoNil := attachTestSession(t, api.ModeAuto)
+	if dec, _, _ := autoNil.Evaluate(unknownRead); dec != tools.AccessAsk {
+		t.Fatalf("ModeAuto nil policy unknownRead: got %s, want AccessAsk", dec)
+	}
+
+	// Unsandboxed, bypass, non-ReadOnly, SafetyUnsafe, SafetyOutside, and ActionNet still prompt.
+	blockedVariants := []struct {
+		name string
+		plan *tools.Plan
+	}{
+		{
+			name: "unsandboxed",
+			plan: &tools.Plan{
+				ToolName:    "bash",
+				Action:      api.ActionRead,
+				Safety:      api.SafetyUnknown,
+				Target:      `rg foo "$DIR"`,
+				ReadOnly:    true,
+				Unsandboxed: true,
+			},
+		},
+		{
+			name: "bypass_sandbox",
+			plan: &tools.Plan{
+				ToolName:      "bash",
+				Action:        api.ActionRead,
+				Safety:        api.SafetyUnknown,
+				Target:        `rg foo "$DIR"`,
+				ReadOnly:      true,
+				Unsandboxed:   true,
+				BypassSandbox: true,
+			},
+		},
+		{
+			name: "protected_path",
+			plan: &tools.Plan{
+				ToolName:      "bash",
+				Action:        api.ActionRead,
+				Safety:        api.SafetyUnknown,
+				Target:        `cat "$XDG_CONFIG_HOME/tasksmith/.env"`,
+				ReadOnly:      true,
+				ProtectedPath: true,
+			},
+		},
+		{
+			name: "not_readonly",
+			plan: &tools.Plan{
+				ToolName: "bash",
+				Action:   api.ActionRead,
+				Safety:   api.SafetyUnknown,
+				Target:   `rg foo "$DIR"`,
+				ReadOnly: false,
+			},
+		},
+		{
+			name: "safety_unsafe",
+			plan: &tools.Plan{
+				ToolName: "bash",
+				Action:   api.ActionRead,
+				Safety:   api.SafetyUnsafe,
+				Target:   "cat /etc/passwd",
+				ReadOnly: true,
+			},
+		},
+		{
+			name: "safety_outside",
+			plan: &tools.Plan{
+				ToolName: "bash",
+				Action:   api.ActionRead,
+				Safety:   api.SafetyOutside,
+				Target:   "cat ../outside.txt",
+				ReadOnly: true,
+			},
+		},
+		{
+			name: "action_net",
+			plan: &tools.Plan{
+				ToolName: "web_fetch",
+				Action:   api.ActionNet,
+				Safety:   api.SafetyUnknown,
+				Target:   "https://example.com",
+				ReadOnly: true,
+			},
+		},
+	}
+
+	for _, tc := range blockedVariants {
+		t.Run(tc.name, func(t *testing.T) {
+			if dec, _, _ := autoNative.Evaluate(tc.plan); dec != tools.AccessAsk {
+				t.Fatalf("ModeAuto %s: got %s, want AccessAsk", tc.name, dec)
+			}
+		})
+	}
+
+	// Other modes keep prompting on ActionRead + SafetyUnknown even with SandboxNative.
+	for _, mode := range []api.PermissionMode{
+		api.ModeDefault,
+		api.ModeAcceptEdits,
+		api.ModePlan,
+		api.ModeAsk,
+	} {
+		t.Run(string(mode), func(t *testing.T) {
+			sess := attachTestSession(t, mode)
+			sess.SetRuntimePolicy(&permissions.RuntimePolicy{AutoAllowBash: true, SandboxNative: true})
+
+			if dec, _, _ := sess.Evaluate(unknownRead); dec != tools.AccessAsk {
+				t.Fatalf("mode %s unknownRead: got %s, want AccessAsk", mode, dec)
+			}
+		})
+	}
+}
+
+func TestSessionManagerAutoModeWebSearch(t *testing.T) {
+	searchPlan := &tools.Plan{
+		ToolName: "web_search",
+		Action:   api.ActionNet,
+		Safety:   api.SafetyUnknown,
+		Target:   "go generics",
+		ReadOnly: true,
+	}
+	fetchPlan := &tools.Plan{
+		ToolName: "web_fetch",
+		Action:   api.ActionNet,
+		Safety:   api.SafetyUnknown,
+		Target:   "https://example.com",
+		ReadOnly: true,
+	}
+
+	autoSess := attachTestSession(t, api.ModeAuto)
+
+	if dec, _, err := autoSess.Evaluate(searchPlan); err != nil || dec != tools.AccessAllow {
+		t.Fatalf("ModeAuto web_search: got (%s, %v), want AccessAllow", dec, err)
+	}
+
+	if dec, _, _ := autoSess.Evaluate(fetchPlan); dec != tools.AccessAsk {
+		t.Fatalf("ModeAuto web_fetch: got %s, want AccessAsk", dec)
+	}
+
+	// Default mode still prompts on web_search.
+	defaultSess := attachTestSession(t, api.ModeDefault)
+	if dec, _, _ := defaultSess.Evaluate(searchPlan); dec != tools.AccessAsk {
+		t.Fatalf("ModeDefault web_search: got %s, want AccessAsk", dec)
+	}
+
+	// Explicit deny rule blocks web_search in ModeAuto.
+	if err := autoSess.AddDeny("web_search(*)"); err != nil {
+		t.Fatalf("AddDeny: %v", err)
+	}
+
+	if dec, _, _ := autoSess.Evaluate(searchPlan); dec != tools.AccessDeny {
+		t.Fatalf("ModeAuto web_search with deny rule: got %s, want AccessDeny", dec)
+	}
+
+	_ = autoSess.Clear()
+
+	// openWorld: deny policy blocks web_search in ModeAuto.
+	autoSess.SetPolicies(&warp.Policies{
+		Tools: &warp.ToolPolicies{OpenWorld: warp.ToolPolicyDeny},
+	})
+
+	if dec, _, _ := autoSess.Evaluate(searchPlan); dec != tools.AccessDeny {
+		t.Fatalf("ModeAuto web_search with openWorld:deny: got %s, want AccessDeny", dec)
+	}
+}

@@ -527,6 +527,23 @@ func (s *sessionManager) Evaluate(plan *tools.Plan) (tools.AccessDecision, *api.
 				(plan.Safety != api.SafetyUnsafe && hasMatchingAllow()) {
 				return tools.AccessAllow, nil, nil
 			}
+
+			if rt := s.runtimePolicy(); rt != nil &&
+				rt.SandboxNative &&
+				!plan.Unsandboxed &&
+				!plan.BypassSandbox &&
+				!plan.ProtectedPath &&
+				plan.ReadOnly &&
+				plan.Action == api.ActionRead &&
+				plan.Safety == api.SafetyUnknown {
+				return tools.AccessAllow, nil, nil
+			}
+
+			if plan.ToolName == "web_search" &&
+				plan.ReadOnly &&
+				plan.Safety != api.SafetyUnsafe {
+				return tools.AccessAllow, nil, nil
+			}
 		default: // ModeDefault, ModeAcceptEdits, ModePlan, ModeAsk
 			if plan.ReadOnly && plan.Safety == api.SafetySafe {
 				return tools.AccessAllow, nil, nil
