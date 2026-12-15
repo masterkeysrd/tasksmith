@@ -8,9 +8,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/masterkeysrd/tasksmith/internal/core/sys"
 	"github.com/masterkeysrd/tasksmith/test/testutil"
 )
 
@@ -27,20 +30,21 @@ func TestStartClientProfilerServesHeapOnPrivateSocket(t *testing.T) {
 		t.Fatalf("profiling socket %q is not beside daemon socket %q", path, daemonSocket)
 	}
 
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatalf("stat profiling socket: %v", err)
-	}
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatalf("stat profiling socket: %v", err)
+		}
 
-	if perm := info.Mode().Perm(); perm != 0o600 {
-		t.Fatalf("profiling socket mode = %o, want 600", perm)
+		if perm := info.Mode().Perm(); perm != 0o600 {
+			t.Fatalf("profiling socket mode = %o, want 600", perm)
+		}
 	}
 
 	httpClient := &http.Client{
 		Transport: &http.Transport{
 			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-				var d net.Dialer
-				return d.DialContext(ctx, "unix", path)
+				return sys.DialIPC(ctx, path)
 			},
 		},
 	}
@@ -69,8 +73,18 @@ func TestStartClientProfilerServesHeapOnPrivateSocket(t *testing.T) {
 
 	stop()
 
-	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("profiling socket still present after stop: %v", err)
+	if runtime.GOOS != "windows" {
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("profiling socket still present after stop: %v", err)
+		}
+	}
+
+	dialCtx, dialCancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer dialCancel()
+
+	if conn, dialErr := sys.DialIPC(dialCtx, path); dialErr == nil {
+		_ = conn.Close()
+		t.Fatal("profiling IPC endpoint still reachable after stop")
 	}
 }
 

@@ -68,7 +68,7 @@ func SpawnDetachedWithLog(socketPath, stderrPath string, spawnArgs ...string) (*
 		return nil, fmt.Errorf("resolve executable path: %w", err)
 	}
 
-	if err := os.MkdirAll(filepath.Dir(socketPath), 0o700); err != nil {
+	if err := sys.PrepareIPCDir(socketPath); err != nil {
 		return nil, fmt.Errorf("create socket directory: %w", err)
 	}
 

@@ -15,6 +15,7 @@ import (
 
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/mentions"
+	"github.com/masterkeysrd/tasksmith/internal/core/sys"
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 )
 
@@ -120,10 +121,9 @@ func New(socketPath string, opts ...Option) (*Client, error) {
 		return nil, ErrInvalidSocketPath
 	}
 
-	var dialer net.Dialer
 	transport := &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return dialer.DialContext(ctx, "unix", socketPath)
+			return sys.DialIPC(ctx, socketPath)
 		},
 	}
 

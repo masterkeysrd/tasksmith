@@ -1,39 +1,33 @@
 package cmd
 
 import (
-	"errors"
+	"context"
 	"fmt"
-	"net"
 	"net/http"
 	"net/http/pprof"
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/masterkeysrd/tasksmith/internal/core/sys"
 )
 
 // startClientProfiler serves Go net/http/pprof endpoints for this process on a
-// private Unix socket beside the daemon socket, so a long-running terminal UI
-// can be profiled without opening a TCP port. The returned stop function shuts
-// the server down and removes the socket file.
+// private IPC endpoint beside the daemon socket (or a dedicated Named Pipe on
+// Windows), so a long-running terminal UI can be profiled without opening a TCP
+// port. The returned stop function shuts the server down and cleans up the IPC
+// endpoint.
 func startClientProfiler(daemonSocket string) (string, func(), error) {
-	dir := filepath.Dir(daemonSocket)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", nil, fmt.Errorf("create profiling socket directory: %w", err)
+	var path string
+	if sys.IsWindowsPipePath(daemonSocket) {
+		path = fmt.Sprintf(`\\.\pipe\client-%d.pprof.sock`, os.Getpid())
+	} else {
+		path = filepath.Join(filepath.Dir(daemonSocket), fmt.Sprintf("client-%d.pprof.sock", os.Getpid()))
 	}
 
-	path := filepath.Join(dir, fmt.Sprintf("client-%d.pprof.sock", os.Getpid()))
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return "", nil, fmt.Errorf("remove stale profiling socket: %w", err)
-	}
-
-	ln, err := net.Listen("unix", path)
+	ln, err := sys.ListenIPC(context.Background(), path)
 	if err != nil {
 		return "", nil, fmt.Errorf("listen on profiling socket: %w", err)
-	}
-
-	if err := os.Chmod(path, 0o600); err != nil {
-		_ = ln.Close()
-		return "", nil, fmt.Errorf("restrict profiling socket: %w", err)
 	}
 
 	mux := http.NewServeMux()
@@ -54,7 +48,7 @@ func startClientProfiler(daemonSocket string) (string, func(), error) {
 
 	stop := func() {
 		_ = srv.Close()
-		_ = os.Remove(path)
+		_ = sys.CleanupIPC(path)
 	}
 
 	return path, stop, nil

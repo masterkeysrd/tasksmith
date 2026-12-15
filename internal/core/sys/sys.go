@@ -5,9 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -156,30 +154,4 @@ func WaitForLockRelease(ctx context.Context, lockPath string, timeout, interval 
 
 		return ReleaseLock(f)
 	})
-}
-
-// ListenUnix creates a Unix domain socket listener at socketPath with 0600 permissions,
-// removing any stale socket file first.
-func ListenUnix(ctx context.Context, socketPath string) (net.Listener, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-
-	if err := os.MkdirAll(filepath.Dir(socketPath), 0o700); err != nil {
-		return nil, fmt.Errorf("sys: create socket directory: %w", err)
-	}
-
-	if err := os.Remove(socketPath); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("sys: remove stale socket %q: %w", socketPath, err)
-	}
-
-	var lc net.ListenConfig
-
-	ln, err := lc.Listen(ctx, "unix", socketPath)
-	if err != nil {
-		return nil, fmt.Errorf("sys: listen unix %q: %w", socketPath, err)
-	}
-	_ = os.Chmod(socketPath, 0o600)
-
-	return ln, nil
 }

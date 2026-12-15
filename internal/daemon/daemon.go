@@ -148,7 +148,13 @@ func New(cfg Config) (*Daemon, error) {
 		return nil, err
 	}
 
-	cfg.SocketPath = filepath.Clean(strings.TrimSpace(cfg.SocketPath))
+	socketPath := strings.TrimSpace(cfg.SocketPath)
+	if sys.IsWindowsPipePath(socketPath) {
+		cfg.SocketPath = sys.WindowsPipeName(socketPath)
+	} else {
+		cfg.SocketPath = filepath.Clean(socketPath)
+	}
+
 	cfg.LockPath = filepath.Clean(strings.TrimSpace(cfg.LockPath))
 
 	daemonLogger := cfg.Logger.ForComponent("daemon")
@@ -259,9 +265,12 @@ const (
 )
 
 // socketAlive reports whether a daemon is still accepting connections on the
-// configured socket path.
+// configured IPC endpoint.
 func (d *Daemon) socketAlive() bool {
-	conn, err := net.DialTimeout("unix", d.cfg.SocketPath, lockProbeTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), lockProbeTimeout)
+	defer cancel()
+
+	conn, err := sys.DialIPC(ctx, d.cfg.SocketPath)
 	if err != nil {
 		return false
 	}
@@ -338,7 +347,7 @@ func (d *Daemon) Start(ctx context.Context) error {
 		return err
 	}
 
-	ln, err := sys.ListenUnix(ctx, d.cfg.SocketPath)
+	ln, err := sys.ListenIPC(ctx, d.cfg.SocketPath)
 	if err != nil {
 		_ = sys.ReleaseLock(lockFile)
 		return err
@@ -416,7 +425,7 @@ func (d *Daemon) Close(ctx context.Context) error {
 				errs = append(errs, err, d.httpServer.Close())
 			}
 			cancel()
-			_ = os.Remove(d.cfg.SocketPath)
+			_ = sys.CleanupIPC(d.cfg.SocketPath)
 		}
 
 		httpElapsed := time.Since(start)

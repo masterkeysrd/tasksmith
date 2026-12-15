@@ -3,8 +3,11 @@ package xdg
 import (
 	"crypto/sha256"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/masterkeysrd/tasksmith/internal/core/sys"
 )
 
 // WorkspacesHome returns the root directory for all workspaces (<DataHome>/workspaces).
@@ -61,15 +64,61 @@ func DefaultLockPath() (string, error) {
 }
 
 // LockPathForSocket returns the lockfile path paired with a socket path: the
-// same directory and base name with a ".lock" extension. A socket that does
-// not end in ".sock" gets ".lock" appended.
+// same directory and base name with a ".lock" extension. Explicit Windows Named
+// Pipe endpoints (`\\.\pipe\<name>`) are placed in [SubRuntimeDir] with a
+// sanitized filename (falling back to [os.TempDir] when [SubRuntimeDir] fails).
+// A non-pipe socket that does not end in ".sock" gets ".lock" appended.
 func LockPathForSocket(socketPath string) string {
-	base := filepath.Clean(strings.TrimSpace(socketPath))
+	trimmed := strings.TrimSpace(socketPath)
+	if sys.IsWindowsPipePath(trimmed) {
+		return lockPathForWindowsPipe(trimmed)
+	}
+
+	base := filepath.Clean(trimmed)
 	if before, ok := strings.CutSuffix(base, ".sock"); ok {
 		return before + ".lock"
 	}
 
 	return base + ".lock"
+}
+
+func lockPathForWindowsPipe(pipePath string) string {
+	const prefixLen = len(`\\.\pipe\`)
+
+	rawName := strings.TrimSpace(pipePath[prefixLen:])
+	sum := sha256.Sum256([]byte(strings.ToLower(pipePath)))
+	hash := fmt.Sprintf("%x", sum[:8])
+	name := sanitizePipeLockName(rawName, hash)
+
+	if lockPath, err := SubRuntimeDir(name + ".lock"); err == nil {
+		return lockPath
+	}
+
+	return filepath.Join(os.TempDir(), "tasksmith-"+hash+".lock")
+}
+
+func sanitizePipeLockName(rawName, hash string) string {
+	if rawName == "" || strings.Contains(rawName, "..") {
+		return "pipe-" + hash
+	}
+
+	sanitized := strings.Map(func(r rune) rune {
+		isAlpha := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z')
+		isDigit := r >= '0' && r <= '9'
+
+		if isAlpha || isDigit || r == '-' || r == '_' || r == '.' {
+			return r
+		}
+
+		return '-'
+	}, rawName)
+
+	sanitized = strings.Trim(sanitized, ".-")
+	if sanitized == "" || len(sanitized) > 120 {
+		return "pipe-" + hash
+	}
+
+	return sanitized
 }
 
 // HistoryDir returns the directory path for persistent history files

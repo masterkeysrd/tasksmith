@@ -292,6 +292,40 @@ func TestHelpers(t *testing.T) {
 		}
 	})
 
+	t.Run("LockPathForSocket", func(t *testing.T) {
+		if got, want := xdg.LockPathForSocket("/run/tasksmith/brain.sock"), "/run/tasksmith/brain.lock"; got != want {
+			t.Errorf("LockPathForSocket unix = %q, want %q", got, want)
+		}
+
+		winPath := `C:\Users\alice\brain.sock`
+		if got, want := xdg.LockPathForSocket(winPath), `C:\Users\alice\brain.lock`; got != want {
+			t.Errorf("LockPathForSocket windows path = %q, want %q", got, want)
+		}
+
+		pipeLock := xdg.LockPathForSocket(`\\.\pipe\tasksmith-dev`)
+
+		wantPipeLock := filepath.Join(tmpDir, "runtime", "tasksmith-test", "tasksmith-dev.lock")
+		if pipeLock != wantPipeLock {
+			t.Errorf("LockPathForSocket pipe = %q, want %q", pipeLock, wantPipeLock)
+		}
+
+		nestedPipeLock := xdg.LockPathForSocket(`\\.\PIPE\sub\my:pipe`)
+
+		wantNested := filepath.Join(tmpDir, "runtime", "tasksmith-test", "sub-my-pipe.lock")
+		if nestedPipeLock != wantNested {
+			t.Errorf("LockPathForSocket nested pipe = %q, want %q", nestedPipeLock, wantNested)
+		}
+
+		traversalPipeLock := xdg.LockPathForSocket(`\\.\pipe\..\evil`)
+		if filepath.Dir(traversalPipeLock) != filepath.Join(tmpDir, "runtime", "tasksmith-test") {
+			t.Errorf("LockPathForSocket traversal escaped runtime dir: %q", traversalPipeLock)
+		}
+
+		if !strings.HasPrefix(filepath.Base(traversalPipeLock), "pipe-") {
+			t.Errorf("LockPathForSocket traversal = %q, want pipe-<hash>.lock", traversalPipeLock)
+		}
+	})
+
 	t.Run("HistoryDirAndHistoryFilePath", func(t *testing.T) {
 		histDir, err := xdg.HistoryDir()
 		if err != nil {
@@ -313,6 +347,24 @@ func TestHelpers(t *testing.T) {
 			t.Errorf("HistoryFilePath: want %q, got %q", wantHistFile, histFile)
 		}
 	})
+}
+
+func TestLockPathForSocketFallback(t *testing.T) {
+	saveAndRestoreEnv(t)
+
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	t.Setenv("XDG_STATE_HOME", "$TASKSMITH_UNSET_STATE_HOME_FOR_TEST")
+	xdg.ClearCache()
+
+	fallbackLock := xdg.LockPathForSocket(`\\.\pipe\tasksmith-dev`)
+	if gotDir, wantDir := filepath.Dir(fallbackLock), filepath.Clean(os.TempDir()); gotDir != wantDir {
+		t.Errorf("LockPathForSocket fallback dir = %q, want %q", gotDir, wantDir)
+	}
+
+	if !strings.HasPrefix(filepath.Base(fallbackLock), "tasksmith-") ||
+		!strings.HasSuffix(fallbackLock, ".lock") {
+		t.Errorf("LockPathForSocket fallback = %q, want tasksmith-<hash>.lock", fallbackLock)
+	}
 }
 
 func TestConcurrentAccess(t *testing.T) {
