@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 
 	coremime "github.com/masterkeysrd/tasksmith/internal/core/mime"
 )
@@ -272,7 +271,7 @@ func readLocalImageCandidates(paths []string) []ImageCandidate {
 			continue
 		}
 
-		f, err := os.OpenFile(p, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
+		f, err := openRegularNoBlock(p)
 		if err != nil {
 			continue
 		}
