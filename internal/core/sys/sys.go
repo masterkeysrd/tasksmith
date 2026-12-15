@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -30,32 +29,6 @@ func AcquireLock(lockPath string) (*os.File, error) {
 	if err := writeLockPID(f); err != nil {
 		_ = ReleaseLock(f)
 		return nil, err
-	}
-
-	return f, nil
-}
-
-// tryLock opens lockPath and attempts a non-blocking exclusive flock without
-// touching the file contents, so probing never clobbers the pid recorded by the
-// current holder. On success the caller owns the lock and must release it.
-func tryLock(lockPath string) (*os.File, error) {
-	if err := os.MkdirAll(filepath.Dir(lockPath), 0o700); err != nil {
-		return nil, fmt.Errorf("sys: create lock directory: %w", err)
-	}
-
-	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR|syscall.O_CLOEXEC, 0o600)
-	if err != nil {
-		return nil, fmt.Errorf("sys: open lock file %q: %w", lockPath, err)
-	}
-
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		_ = f.Close()
-
-		if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
-			return nil, ErrLocked
-		}
-
-		return nil, fmt.Errorf("%w: %v", ErrLocked, err)
 	}
 
 	return f, nil
@@ -161,13 +134,9 @@ func LockRecoveryHint(lockPath string) string {
 		return "no valid recorded PID; " + inspect
 	}
 
-	state := "has unknown status"
-
-	switch err := syscall.Kill(pid, 0); {
-	case err == nil, errors.Is(err, syscall.EPERM):
+	state := "no longer exists"
+	if IsPIDAlive(pid) {
 		state = "is alive"
-	case errors.Is(err, syscall.ESRCH):
-		state = "no longer exists"
 	}
 
 	return fmt.Sprintf("recorded pid=%d %s; %s", pid, state, inspect)
@@ -187,16 +156,6 @@ func WaitForLockRelease(ctx context.Context, lockPath string, timeout, interval 
 
 		return ReleaseLock(f)
 	})
-}
-
-// ReleaseLock unlocks and closes f. It is a no-op if f is nil.
-func ReleaseLock(f *os.File) error {
-	if f == nil {
-		return nil
-	}
-	_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
-
-	return f.Close()
 }
 
 // ListenUnix creates a Unix domain socket listener at socketPath with 0600 permissions,

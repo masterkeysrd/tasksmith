@@ -40,6 +40,7 @@ func TestUserResourceDirs(t *testing.T) {
 	testutils.SetupXDG(t, "tasksmith-test")
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 
 	dir, err := xdg.SubConfigDir("agents")
 	if err != nil {
