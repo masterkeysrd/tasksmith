@@ -125,3 +125,18 @@ Interactive tips render as a single left-bordered muted line above the composer 
   }
   ```
   Defaults to `true` when `settings.json` or `cli.tips` is omitted.
+
+---
+
+## Settings Editor (`/settings` / `/config`)
+
+Interactive four-tab editor over global (`~/.config/tasksmith/settings.json`) and project (`$XDG_DATA_HOME/tasksmith/workspaces/<hash>/settings.json`) `settings.json` preferences, backed by `/v1/settings`. Changes live-refresh open sessions on the next turn and sync `cli.tips` immediately to the tip bar.
+
+| Tab | Manages | Keys |
+| :--- | :--- | :--- |
+| `1 General` | `attribution.commit`, `attribution.pr`, and global-only `cli.tips` | `Space`/`Enter`/`t` toggle, `e` inline edit attribution, `r`/`x`/`Backspace`/`Delete` reset/inherit, `s` switch scope (`Project` ↔ `Global`) |
+| `2 Prompts` | Dynamic built-in `prompts.features` (`mermaid`, `math`, etc.) | `Space`/`Enter`/`t` toggle, `r`/`x`/`Backspace`/`Delete` reset/inherit, `s` switch scope |
+| `3 Instructions (<n>)` | `prompts.append` instruction lines (with global preview in Project scope) | `a` add, `e` edit, `d`/`Backspace`/`Delete` delete, `r`/`x` reset all, `s` switch scope |
+| `4 Effective` | Read-only scrollable merged view + file paths | `↑`/`↓`/`PgUp`/`PgDn`/`Space`/`g`/`G` scroll |
+
+Use `Tab` / `Shift+Tab` / `←` / `→` / `1`–`4` to switch tabs and `Esc` to close (or cancel an active inline input). `cli.tips` is locked in `Project` scope (`global-only`) — press `s` to edit it in `Global` scope.

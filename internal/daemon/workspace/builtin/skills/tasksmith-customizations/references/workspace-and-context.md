@@ -148,7 +148,7 @@ Document verified build, test, and architecture conventions here.
 
 ## User settings (`settings.json`)
 
-Daemon-wide user preferences live outside the repository in `$XDG_CONFIG_HOME/tasksmith/settings.json` (global) and `$XDG_DATA_HOME/tasksmith/workspaces/<hash>/settings.json` (project override, highest precedence):
+Daemon-wide user preferences live outside the repository in `$XDG_CONFIG_HOME/tasksmith/settings.json` (global) and `$XDG_DATA_HOME/tasksmith/workspaces/<hash>/settings.json` (project override, highest precedence), exposed through the daemon's `/v1/settings` API and client settings editors (note that `$XDG_CONFIG_HOME/tasksmith` and `$XDG_DATA_HOME/tasksmith` are kernel write-denied to file tools, so direct edits are made by the user or through client settings UIs):
 
 - `attribution.commit` / `attribution.pr`: optional git commit trailer and PR footer strings exposed to templates via `{{.Attribution.*}}`.
 - `prompts.features`: per-key boolean map gating built-in `<output_capabilities>` guidance injected into top-level human-facing session prompts (`mermaid` and `math`, both `true` by default; omitted keys inherit from lower-precedence scopes, and `false` disables the feature).

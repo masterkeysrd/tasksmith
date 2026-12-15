@@ -283,3 +283,28 @@ func (m *Manager) RefreshSandbox(rt *Workspace, scope api.PermissionScope) {
 		rt.refreshSessions()
 	}
 }
+
+// RefreshSettings updates cached attribution and prompt settings on affected
+// workspaces and refreshes live session harnesses so changes take effect on the
+// next turn.
+func (m *Manager) RefreshSettings(rt *Workspace, scope api.PermissionScope) {
+	if scope == api.ScopeGlobal {
+		for _, wsRT := range m.all() {
+			if ws := wsRT.Workspace(); ws != nil {
+				ws.RefreshSettings()
+			}
+
+			wsRT.refreshSessions()
+		}
+
+		return
+	}
+
+	for _, sib := range rt.snapshotSiblings() {
+		if ws := sib.Workspace(); ws != nil {
+			ws.RefreshSettings()
+		}
+	}
+
+	rt.refreshSessions()
+}

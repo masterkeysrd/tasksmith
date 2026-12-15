@@ -106,6 +106,21 @@ All onboarding and trust endpoints operate on the workspace directory resolved f
 
 Each `skipped_preset_aliases` entry has `alias`, `model_id` (full ID of the new model), optional `owner`, and `workspace_override` when the alias is set in `WORKSPACE.md`.
 
+## Settings HTTP Endpoints
+
+Settings endpoints manage global (`$XDG_CONFIG_HOME/tasksmith/settings.json`) and project (`$XDG_DATA_HOME/tasksmith/workspaces/<hash>/settings.json`) preferences for the workspace resolved from `X-TaskSmith-CWD`.
+
+| Method | Path | Description |
+| :--- | :--- | :--- |
+| `GET` | `/v1/settings` | Returns `SettingsResponse`: `global` and `project` `Settings` (`attribution`, `prompts`, and global-only `cli`), resolved `effective` settings, `defaults` (including `commit_attribution`, `pr_attribution`, `prompt_features[]` metadata, and `tips_default`), and portable `paths`. |
+| `PATCH` | `/v1/settings` | Validates and atomically patches one `scope` (`global` or `project`), preserves unknown keys and unescaped angle brackets, refreshes live workspace/catalog settings and active sessions, and returns the updated `SettingsResponse`. Rejects unknown scopes, `cli` patches on `project` scope, unknown `prompts.features` keys, and blank `prompts.append` entries with `400` `bad_request`. |
+
+`PATCH /v1/settings` uses merge-patch semantics per field:
+
+- Omitting a field leaves it untouched in that scope.
+- Setting a concrete value (including `""` for `attribution.commit` / `attribution.pr`, or `[]` for `prompts.append`) writes that value into the scope.
+- Passing JSON `null` for `attribution.commit`, `attribution.pr`, a `prompts.features` entry, `prompts.append`, or `cli.tips` deletes that key from the target scope (and removes empty parent objects) so lower-precedence settings or defaults apply again.
+
 ## See Also
 
 - [CLI reference index](./cli.md)

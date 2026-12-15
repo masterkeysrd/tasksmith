@@ -1,0 +1,378 @@
+package components
+
+import (
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/masterkeysrd/kite/core/key"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
+	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
+	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
+)
+
+func sampleSettingsResponse() api.SettingsResponse {
+	commitGlobal := api.DefaultCommitAttribution
+	prGlobal := api.DefaultPRAttribution
+	commitProj := ""
+	tipsGlobal := true
+
+	return api.SettingsResponse{
+		Global: api.Settings{
+			Attribution: &api.AttributionSettings{
+				Commit: &commitGlobal,
+				PR:     &prGlobal,
+			},
+			Prompts: &api.PromptSettings{
+				Features: map[string]bool{"mermaid": false},
+				Append:   []string{"Global instruction one."},
+			},
+			CLI: &api.CLISettings{Tips: &tipsGlobal},
+		},
+		Project: api.Settings{
+			Attribution: &api.AttributionSettings{
+				Commit: &commitProj,
+			},
+			Prompts: &api.PromptSettings{
+				Features: map[string]bool{"mermaid": true},
+				Append:   []string{"Project instruction one."},
+			},
+		},
+		Effective: api.Settings{
+			Attribution: &api.AttributionSettings{
+				Commit: &commitProj,
+				PR:     &prGlobal,
+			},
+			Prompts: &api.PromptSettings{
+				Features: map[string]bool{"mermaid": true, "math": true},
+				Append:   []string{"Global instruction one.", "Project instruction one."},
+			},
+			CLI: &api.CLISettings{Tips: &tipsGlobal},
+		},
+		Defaults: api.SettingsDefaults{
+			CommitAttribution: api.DefaultCommitAttribution,
+			PRAttribution:     api.DefaultPRAttribution,
+			PromptFeatures: []api.PromptFeatureInfo{
+				{
+					Name:           "mermaid",
+					DefaultEnabled: true,
+					Description:    "Enable fenced Mermaid diagram guidance (flowcharts, sequence, ER diagrams).",
+				},
+				{
+					Name:           "math",
+					DefaultEnabled: true,
+					Description:    "Enable LaTeX math formatting guidance ($...$ and $$...$$).",
+				},
+			},
+			TipsDefault: true,
+		},
+		Paths: api.SettingsPaths{
+			Global:  "~/.config/tasksmith/settings.json",
+			Project: "~/.local/share/tasksmith/workspaces/abc/settings.json",
+		},
+	}
+}
+
+func renderSettingsEditor(t *testing.T, st *controller.Controller, props SettingsConfigEditorProps) *testutils.App {
+	t.Helper()
+
+	editor := kx.FC("SettingsEditorTestApp", func(_ kx.NoProps) kx.Node {
+		return SettingsConfigEditor.Props(props)
+	})
+
+	app := testutils.StartApp(t, controller.Provider(st, editor()), 100, 30)
+	t.Cleanup(app.Stop)
+	app.AwaitFrame(testutils.DefaultWaitTimeout)
+
+	return app
+}
+
+type settingsPatchRecorder struct {
+	mu      sync.Mutex
+	patches []api.UpdateSettingsRequest
+	closes  int
+}
+
+func (r *settingsPatchRecorder) patch(req api.UpdateSettingsRequest) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.patches = append(r.patches, req)
+}
+
+func (r *settingsPatchRecorder) close() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.closes++
+}
+
+func (r *settingsPatchRecorder) count() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return len(r.patches)
+}
+
+func (r *settingsPatchRecorder) last() api.UpdateSettingsRequest {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return r.patches[len(r.patches)-1]
+}
+
+func (r *settingsPatchRecorder) closeCalls() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return r.closes
+}
+
+func TestSettingsConfigEditorGeneralTabAndScopeSwitch(t *testing.T) {
+	st := testStore(t)
+	rec := &settingsPatchRecorder{}
+
+	app := renderSettingsEditor(t, st, SettingsConfigEditorProps{
+		Response: sampleSettingsResponse(),
+		OnPatch:  rec.patch,
+		OnClose:  rec.close,
+	})
+	out := app.Text()
+
+	for _, want := range []string{
+		"Settings",
+		"[1 General]",
+		"2 Prompts",
+		"3 Instructions (1)",
+		"4 Effective",
+		"scope: [Project] · Global",
+		"File: ~/.local/share/tasksmith/workspaces/abc/settings.json",
+		"Commit attribution",
+		"○ disabled",
+		"PR attribution",
+		"● default",
+		"inherited",
+		"Interactive CLI tips",
+		"global-only",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q in General tab:\n%s", want, out)
+		}
+	}
+
+	// Toggle Commit attribution in Project scope (currently disabled "" -> enables default).
+	app.Press(key.Key{Code: 't', Text: "t"})
+	app.WaitFor(func(_ string) bool { return rec.count() == 1 })
+
+	p := rec.last()
+	if p.Scope != api.ScopeProject ||
+		p.Attribution == nil ||
+		!p.Attribution.Commit.Set ||
+		p.Attribution.Commit.Value == nil ||
+		*p.Attribution.Commit.Value != api.DefaultCommitAttribution {
+		t.Fatalf("unexpected commit toggle patch: %+v", p)
+	}
+
+	// Move down to Interactive CLI tips (row 2): locked on Project scope.
+	app.Press(key.Key{Code: key.KeyDown})
+	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "key: attribution.pr") })
+	app.Press(key.Key{Code: key.KeyDown})
+	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "key: cli.tips") })
+
+	app.Press(key.Key{Code: 't', Text: "t"})
+	app.AwaitFrame(testutils.DefaultWaitTimeout)
+
+	if rec.count() != 1 {
+		t.Fatalf("cli.tips must not mutate from Project scope, count=%d", rec.count())
+	}
+
+	// Switch to Global scope via 's', then toggle cli.tips off.
+	app.Press(key.Key{Code: 's', Text: "s"})
+	app.WaitFor(func(txt string) bool {
+		return strings.Contains(txt, "scope: Project · [Global]") &&
+			strings.Contains(txt, "File: ~/.config/tasksmith/settings.json")
+	})
+
+	app.Press(key.Key{Code: key.KeyDown})
+	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "key: attribution.pr") })
+	app.Press(key.Key{Code: key.KeyDown})
+	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "key: cli.tips") })
+	app.Press(key.Key{Code: ' ', Text: " "})
+	app.WaitFor(func(_ string) bool { return rec.count() == 2 })
+
+	p = rec.last()
+	if p.Scope != api.ScopeGlobal ||
+		p.CLI == nil ||
+		!p.CLI.Tips.Set ||
+		p.CLI.Tips.Value == nil ||
+		*p.CLI.Tips.Value {
+		t.Fatalf("unexpected cli.tips toggle patch: %+v", p)
+	}
+
+	// Reset cli.tips with 'r'.
+	app.Press(key.Key{Code: 'r', Text: "r"})
+	app.WaitFor(func(_ string) bool { return rec.count() == 3 })
+
+	p = rec.last()
+	if p.Scope != api.ScopeGlobal || p.CLI == nil || !p.CLI.Tips.Set || p.CLI.Tips.Value != nil {
+		t.Fatalf("unexpected cli.tips reset patch: %+v", p)
+	}
+
+	// Esc closes the editor.
+	app.Press(key.Key{Code: key.KeyEscape})
+	app.WaitFor(func(_ string) bool { return rec.closeCalls() == 1 })
+}
+
+func TestSettingsConfigEditorInlineAttributionEdit(t *testing.T) {
+	st := testStore(t)
+	rec := &settingsPatchRecorder{}
+
+	app := renderSettingsEditor(t, st, SettingsConfigEditorProps{
+		Response: sampleSettingsResponse(),
+		OnPatch:  rec.patch,
+	})
+
+	// Open inline edit for Commit attribution (currently "" in Project scope).
+	app.Press(key.Key{Code: 'e', Text: "e"})
+	app.WaitFor(func(txt string) bool {
+		return strings.Contains(txt, "Edit Commit attribution (Project):")
+	})
+
+	app.Type("Assisted-by: Agent")
+	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "Assisted-by: Agent") })
+
+	app.Press(key.Key{Code: key.KeyEnter})
+	app.WaitFor(func(txt string) bool {
+		return rec.count() == 1 && !strings.Contains(txt, "Edit Commit attribution (Project):")
+	})
+
+	p := rec.last()
+	if p.Attribution == nil ||
+		!p.Attribution.Commit.Set ||
+		p.Attribution.Commit.Value == nil ||
+		*p.Attribution.Commit.Value != "Assisted-by: Agent" {
+		t.Fatalf("unexpected inline edit patch: %+v", p)
+	}
+
+	// Open inline edit again and cancel with Esc — must not submit or close editor.
+	app.Press(key.Key{Code: 'e', Text: "e"})
+	app.WaitFor(func(txt string) bool {
+		return strings.Contains(txt, "Edit Commit attribution (Project):")
+	})
+
+	app.Press(key.Key{Code: key.KeyEscape})
+	app.WaitFor(func(txt string) bool {
+		return !strings.Contains(txt, "Edit Commit attribution (Project):")
+	})
+
+	if rec.count() != 1 || rec.closeCalls() != 0 {
+		t.Fatalf("unexpected count=%d closes=%d after inline cancel", rec.count(), rec.closeCalls())
+	}
+}
+
+func TestSettingsConfigEditorPromptsAndInstructionsAndEffectiveTabs(t *testing.T) {
+	st := testStore(t)
+	rec := &settingsPatchRecorder{}
+
+	app := renderSettingsEditor(t, st, SettingsConfigEditorProps{
+		Response: sampleSettingsResponse(),
+		OnPatch:  rec.patch,
+	})
+
+	// Tab 2: Prompts (dynamic features).
+	app.Press(key.Key{Code: '2', Text: "2"})
+	app.WaitFor(func(txt string) bool {
+		return strings.Contains(txt, "[2 Prompts]") &&
+			strings.Contains(txt, "mermaid") &&
+			strings.Contains(txt, "math")
+	})
+
+	// Toggle mermaid off in Project scope.
+	app.Press(key.Key{Code: ' ', Text: " "})
+	app.WaitFor(func(_ string) bool { return rec.count() == 1 })
+
+	p := rec.last()
+	if p.Scope != api.ScopeProject ||
+		p.Prompts == nil ||
+		p.Prompts.Features["mermaid"] == nil ||
+		*p.Prompts.Features["mermaid"] {
+		t.Fatalf("unexpected prompt toggle patch: %+v", p)
+	}
+
+	// Reset mermaid override with 'r'.
+	app.Press(key.Key{Code: 'r', Text: "r"})
+	app.WaitFor(func(_ string) bool { return rec.count() == 2 })
+
+	p = rec.last()
+	if val, ok := p.Prompts.Features["mermaid"]; !ok || val != nil {
+		t.Fatalf("expected nil feature value on reset, got %+v", p.Prompts.Features)
+	}
+
+	// Tab 3: Instructions.
+	app.Press(key.Key{Code: '3', Text: "3"})
+	app.WaitFor(func(txt string) bool {
+		return strings.Contains(txt, "[3 Instructions (1)]") &&
+			strings.Contains(txt, "Project instruction one.") &&
+			strings.Contains(txt, "Inherited from Global (1)") &&
+			strings.Contains(txt, "Global instruction one.")
+	})
+
+	// Try submitting empty instruction -> shows validation error.
+	app.Press(key.Key{Code: 'a', Text: "a"})
+	app.WaitFor(func(txt string) bool {
+		return strings.Contains(txt, "Add instruction (Project):")
+	})
+
+	app.Press(key.Key{Code: key.KeyEnter})
+	app.WaitFor(func(txt string) bool {
+		return strings.Contains(txt, "Instruction must not be empty")
+	})
+
+	app.Type("Second rule.")
+	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "Second rule.") })
+
+	app.Press(key.Key{Code: key.KeyEnter})
+	app.WaitFor(func(txt string) bool {
+		return rec.count() == 3 && !strings.Contains(txt, "Add instruction (Project):")
+	})
+
+	p = rec.last()
+
+	wantAppend := []string{"Project instruction one.", "Second rule."}
+	if p.Prompts == nil || !p.Prompts.Append.Set || p.Prompts.Append.Value == nil ||
+		!slices.Equal(*p.Prompts.Append.Value, wantAppend) {
+		t.Fatalf("unexpected append add patch: %+v", p)
+	}
+
+	// Delete the highlighted instruction with 'd' (resets since only 1 in fixture).
+	app.Press(key.Key{Code: 'd', Text: "d"})
+	app.WaitFor(func(_ string) bool { return rec.count() == 4 })
+
+	p = rec.last()
+	if p.Prompts == nil || !p.Prompts.Append.Set || p.Prompts.Append.Value != nil {
+		t.Fatalf("expected append reset when deleting last line, got %+v", p)
+	}
+
+	// Tab 4: Effective preview.
+	app.Press(key.Key{Code: '4', Text: "4"})
+	app.WaitFor(func(txt string) bool {
+		return strings.Contains(txt, "[4 Effective]") &&
+			strings.Contains(txt, "Prompt features") &&
+			strings.Contains(txt, "Appended instructions") &&
+			strings.Contains(txt, "Global instruction one.")
+	})
+}
+
+func TestSettingsConfigEditorNarrowRender(t *testing.T) {
+	st := testStore(t)
+	_ = theme.Get()
+
+	out := testutils.Render(t, controller.Provider(st, SettingsConfigEditor.Props(SettingsConfigEditorProps{
+		Response: sampleSettingsResponse(),
+	})), 48, 20)
+
+	if !strings.Contains(out, "Settings") || !strings.Contains(out, "Commit attribution") {
+		t.Fatalf("narrow render missing expected labels:\n%s", out)
+	}
+}

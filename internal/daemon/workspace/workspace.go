@@ -731,3 +731,41 @@ func (w *Workspace) Prompts() EffectivePrompts {
 
 	return prompts
 }
+
+// RefreshSettings reloads effective attribution and prompt preferences from
+// disk and publishes them onto the workspace snapshot and its active catalog.
+func (w *Workspace) RefreshSettings() {
+	rootDir := w.RootDir()
+
+	attribution, attrErr := LoadEffectiveAttribution(rootDir)
+	if attrErr != nil {
+		slog.Warn("workspace: reload attribution settings", "root", rootDir, "error", attrErr)
+	}
+
+	prompts, promptsErr := LoadEffectivePrompts(rootDir)
+	if promptsErr != nil {
+		slog.Warn("workspace: reload prompt settings", "root", rootDir, "error", promptsErr)
+	}
+
+	w.mu.Lock()
+	if attrErr == nil {
+		w.attribution = attribution
+	}
+
+	if promptsErr == nil {
+		w.prompts = prompts
+	}
+
+	cat := w.catalog
+	w.mu.Unlock()
+
+	if cat != nil {
+		if attrErr == nil {
+			cat.SetAttribution(attribution)
+		}
+
+		if promptsErr == nil {
+			cat.SetPrompts(prompts)
+		}
+	}
+}

@@ -2001,3 +2001,170 @@ func TestSubprojectSandboxTrustIsolation(t *testing.T) {
 		t.Fatalf("subCLI.GetSandbox = (%+v, %v), want Restricted=true", subSbxNow, err)
 	}
 }
+
+func TestSettingsRoundTripAndLiveWorkspaceRefresh(t *testing.T) {
+	ctx := context.Background()
+
+	var (
+		mu       sync.Mutex
+		requests []*llm.Request
+	)
+
+	provider := &driver.FakeLLM{
+		Handler: func(_ context.Context, req *llm.Request) (llm.StreamResponse, error) {
+			if len(req.Messages) > 0 && !strings.Contains(req.Messages[0].GetContent().Text(), "title-generator") {
+				mu.Lock()
+				requests = append(requests, req)
+				mu.Unlock()
+			}
+
+			return func(yield func(message.AssistantChunk, error) bool) {
+				yield(message.AssistantChunk{
+					ID:      uuid.NewString(),
+					Model:   req.Model,
+					Content: message.Content{&message.TextBlock{Text: "ok"}},
+					Done:    true,
+				}, nil)
+			}, nil
+		},
+	}
+
+	d := driver.New(t, testEnv, driver.WithGatewayPool(provider))
+	cli := d.Daemon().Client()
+
+	initial, err := cli.GetSettings(ctx)
+	if err != nil {
+		t.Fatalf("GetSettings initial: %v", err)
+	}
+
+	if !initial.Effective.CLI.TipsEnabled() {
+		t.Fatalf("expected default cli.tips=true, got %+v", initial.Effective.CLI)
+	}
+
+	if !initial.Effective.Prompts.Features["mermaid"] {
+		t.Fatalf("expected default mermaid=true, got %+v", initial.Effective.Prompts.Features)
+	}
+
+	// Create a live session first to verify UpdateSettings refreshes running sessions.
+	sess, err := d.Sessions().Create(t, cli.CWD(), driver.WithTitle("settings-live"))
+	if err != nil {
+		t.Fatalf("CreateSession: %v", err)
+	}
+
+	stream, err := d.Sessions().Watch(t, sess.ID)
+	if err != nil {
+		t.Fatalf("Watch: %v", err)
+	}
+
+	// Patch global settings and verify the live session picks them up on the next turn.
+	falseVal := false
+
+	updated, err := cli.UpdateSettings(ctx, api.UpdateSettingsRequest{
+		Scope: api.ScopeGlobal,
+		Attribution: &api.AttributionPatch{
+			Commit: api.PatchSet("Co-Authored-By: Integration <int@example.com>"),
+		},
+		Prompts: &api.PromptsPatch{
+			Features: map[string]*bool{"mermaid": &falseVal},
+			Append:   api.PatchSet([]string{"Always verify integration paths."}),
+		},
+		CLI: &api.CLIPatch{
+			Tips: api.PatchSet(false),
+		},
+	})
+	if err != nil {
+		t.Fatalf("UpdateSettings global: %v", err)
+	}
+
+	if updated.Effective.CLI.TipsEnabled() {
+		t.Fatal("expected cli.tips=false after patch")
+	}
+
+	if updated.Effective.Prompts.Features["mermaid"] {
+		t.Fatal("expected mermaid=false after patch")
+	}
+
+	if err := d.Sessions().Send(t, sess.ID, "turn 1"); err != nil {
+		t.Fatalf("Send turn 1: %v", err)
+	}
+
+	if err := stream.WaitCompleted(t); err != nil {
+		t.Fatalf("WaitCompleted turn 1: %v", err)
+	}
+
+	mu.Lock()
+	if len(requests) < 1 {
+		mu.Unlock()
+		t.Fatal("expected fake LLM request on turn 1")
+	}
+
+	firstReq := requests[0]
+	mu.Unlock()
+
+	firstSys := firstReq.Messages[0].GetContent().Text()
+	if strings.Contains(firstSys, "fenced `mermaid`") {
+		t.Fatalf("expected mermaid guidance omitted after global disable:\n%s", firstSys)
+	}
+
+	if !strings.Contains(firstSys, "Always verify integration paths.") {
+		t.Fatalf("expected appended instruction in system prompt:\n%s", firstSys)
+	}
+
+	var bashDesc string
+
+	for _, tl := range firstReq.Tools {
+		if tl.Name == "bash" {
+			bashDesc = tl.Description
+			break
+		}
+	}
+
+	if !strings.Contains(bashDesc, "Co-Authored-By: Integration <int@example.com>") {
+		t.Fatalf("expected bash tool description updated with live attribution:\n%s", bashDesc)
+	}
+
+	// Project scope can override commit to "" and re-enable mermaid without touching global cli.tips.
+	trueVal := true
+
+	projUpdated, err := cli.UpdateSettings(ctx, api.UpdateSettingsRequest{
+		Scope: api.ScopeProject,
+		Attribution: &api.AttributionPatch{
+			Commit: api.PatchSet(""),
+		},
+		Prompts: &api.PromptsPatch{
+			Features: map[string]*bool{"mermaid": &trueVal},
+		},
+	})
+	if err != nil {
+		t.Fatalf("UpdateSettings project: %v", err)
+	}
+
+	if projUpdated.Effective.Attribution.Commit == nil || *projUpdated.Effective.Attribution.Commit != "" {
+		t.Fatalf("expected project commit disabled, got %+v", projUpdated.Effective.Attribution.Commit)
+	}
+
+	if !projUpdated.Effective.Prompts.Features["mermaid"] {
+		t.Fatal("expected project override mermaid=true")
+	}
+
+	if err := d.Sessions().Send(t, sess.ID, "turn 2"); err != nil {
+		t.Fatalf("Send turn 2: %v", err)
+	}
+
+	if err := stream.WaitCompleted(t); err != nil {
+		t.Fatalf("WaitCompleted turn 2: %v", err)
+	}
+
+	mu.Lock()
+	if len(requests) < 2 {
+		mu.Unlock()
+		t.Fatal("expected fake LLM request on turn 2")
+	}
+
+	secondSys := requests[1].Messages[0].GetContent().Text()
+	mu.Unlock()
+
+	if !strings.Contains(secondSys, "fenced `mermaid`") {
+		t.Fatalf("expected mermaid re-enabled on live session after project patch:\n%s", secondSys)
+	}
+}

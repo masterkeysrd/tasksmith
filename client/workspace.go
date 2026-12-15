@@ -653,3 +653,33 @@ func (c *Client) UpdateSandbox(ctx context.Context, req api.UpdateSandboxRequest
 
 	return &out, nil
 }
+
+// GetSettings retrieves global and project settings.json documents, effective
+// resolved values, built-in defaults, and portable display paths.
+func (c *Client) GetSettings(ctx context.Context) (*api.SettingsResponse, error) {
+	if err := c.requireCWD(); err != nil {
+		return nil, err
+	}
+
+	var out api.SettingsResponse
+	if err := c.doJSON(ctx, http.MethodGet, "/v1/settings", nil, nil, &out); err != nil {
+		return nil, err
+	}
+
+	return &out, nil
+}
+
+// UpdateSettings atomically patches one settings.json scope (global or project)
+// and returns the refreshed settings snapshot.
+func (c *Client) UpdateSettings(ctx context.Context, req api.UpdateSettingsRequest) (*api.SettingsResponse, error) {
+	if err := c.requireCWD(); err != nil {
+		return nil, err
+	}
+
+	var out api.SettingsResponse
+	if err := c.doJSON(ctx, http.MethodPatch, "/v1/settings", nil, req, &out); err != nil {
+		return nil, err
+	}
+
+	return &out, nil
+}

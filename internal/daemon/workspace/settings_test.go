@@ -1,12 +1,15 @@
 package workspace_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
 )
@@ -465,5 +468,246 @@ func TestUpdateGlobalAttributionPreservesPromptsAndMalformedFallsBack(t *testing
 	defPrompts := wsMalformed.Catalog().Prompts()
 	if !defPrompts.FeatureEnabled("mermaid") || !defPrompts.FeatureEnabled("math") {
 		t.Fatalf("expected DefaultPrompts() fallback on malformed settings.json, got %+v", defPrompts)
+	}
+}
+
+func TestGetAndUpdateSettingsAtomicPatchAndValidation(t *testing.T) {
+	testutils.SetupXDG(t, "settings-api")
+	rootDir := t.TempDir()
+
+	globalPath, err := workspace.GlobalSettingsPath()
+	if err != nil {
+		t.Fatalf("GlobalSettingsPath: %v", err)
+	}
+
+	if err := os.MkdirAll(filepath.Dir(globalPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	seed := "{\n" +
+		"  \"unknownTop\": {\"nested\": true},\n" +
+		"  \"attribution\": {\"extraAttr\": \"keep\"},\n" +
+		"  \"cli\": {\"extraCLI\": 42}\n" +
+		"}\n"
+	if err := os.WriteFile(globalPath, []byte(seed), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Initial GET returns defaults and preserved empty scopes.
+	resp, err := workspace.GetSettings(rootDir, nil)
+	if err != nil {
+		t.Fatalf("GetSettings initial: %v", err)
+	}
+
+	if !resp.Effective.CLI.TipsEnabled() || !resp.Defaults.TipsDefault {
+		t.Fatalf("expected cli.tips default true, got %+v", resp.Effective.CLI)
+	}
+
+	if len(resp.Defaults.PromptFeatures) < 2 {
+		t.Fatalf("expected built-in prompt features metadata, got %+v", resp.Defaults.PromptFeatures)
+	}
+
+	if !resp.Effective.Prompts.Features["mermaid"] || !resp.Effective.Prompts.Features["math"] {
+		t.Fatalf("expected mermaid & math enabled by default, got %+v", resp.Effective.Prompts.Features)
+	}
+
+	// 2. Patch global attribution, prompts, and cli.tips.
+	falseVal := false
+	if err := workspace.UpdateSettings(rootDir, api.UpdateSettingsRequest{
+		Scope: api.ScopeGlobal,
+		Attribution: &api.AttributionPatch{
+			Commit: api.PatchSet("  Co-Authored-By: Bot <bot@example.com>  "),
+			PR:     api.PatchSet(api.DefaultPRAttribution),
+		},
+		Prompts: &api.PromptsPatch{
+			Features: map[string]*bool{"mermaid": &falseVal},
+			Append:   api.PatchSet([]string{"  Keep functions short.  "}),
+		},
+		CLI: &api.CLIPatch{
+			Tips: api.PatchSet(false),
+		},
+	}); err != nil {
+		t.Fatalf("UpdateSettings global: %v", err)
+	}
+
+	rawGlobal, err := os.ReadFile(globalPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rawStr := string(rawGlobal)
+	if strings.Contains(rawStr, `\u003c`) || !strings.Contains(rawStr, "<bot@example.com>") {
+		t.Fatalf("expected unescaped angle brackets in settings.json:\n%s", rawStr)
+	}
+
+	if !strings.Contains(rawStr, `"unknownTop"`) ||
+		!strings.Contains(rawStr, `"extraAttr"`) ||
+		!strings.Contains(rawStr, `"extraCLI"`) {
+		t.Fatalf("expected unknown top-level and nested keys preserved:\n%s", rawStr)
+	}
+
+	// 3. Patch project scope to disable commit attribution, re-enable mermaid, and add project append.
+	trueVal := true
+	if err := workspace.UpdateSettings(rootDir, api.UpdateSettingsRequest{
+		Scope: api.ScopeProject,
+		Attribution: &api.AttributionPatch{
+			Commit: api.PatchSet(""),
+		},
+		Prompts: &api.PromptsPatch{
+			Features: map[string]*bool{"mermaid": &trueVal},
+			Append:   api.PatchSet([]string{"Use Go 1.27."}),
+		},
+	}); err != nil {
+		t.Fatalf("UpdateSettings project: %v", err)
+	}
+
+	resp, err = workspace.GetSettings(rootDir, nil)
+	if err != nil {
+		t.Fatalf("GetSettings after project patch: %v", err)
+	}
+
+	if resp.Effective.Attribution.Commit == nil || *resp.Effective.Attribution.Commit != "" {
+		t.Fatalf("expected project explicit disable on commit, got %+v", resp.Effective.Attribution.Commit)
+	}
+
+	if resp.Effective.Attribution.PR == nil || *resp.Effective.Attribution.PR != api.DefaultPRAttribution {
+		t.Fatalf("expected inherited global PR attribution, got %+v", resp.Effective.Attribution.PR)
+	}
+
+	if !resp.Effective.Prompts.Features["mermaid"] || !resp.Effective.Prompts.Features["math"] {
+		t.Fatalf("expected mermaid=true, math=true, got %+v", resp.Effective.Prompts.Features)
+	}
+
+	wantAppend := []string{"Keep functions short.", "Use Go 1.27."}
+	if !slices.Equal(resp.Effective.Prompts.Append, wantAppend) {
+		t.Fatalf("effective append = %v, want %v", resp.Effective.Prompts.Append, wantAppend)
+	}
+
+	if resp.Effective.CLI.TipsEnabled() {
+		t.Fatal("expected effective cli.tips = false")
+	}
+
+	// 4. Reset project overrides and verify project settings.json removes empty sections cleanly.
+	if err := workspace.UpdateSettings(rootDir, api.UpdateSettingsRequest{
+		Scope: api.ScopeProject,
+		Attribution: &api.AttributionPatch{
+			Commit: api.PatchReset[string](),
+		},
+		Prompts: &api.PromptsPatch{
+			Features: map[string]*bool{"mermaid": nil},
+			Append:   api.PatchReset[[]string](),
+		},
+	}); err != nil {
+		t.Fatalf("UpdateSettings project reset: %v", err)
+	}
+
+	projectPath, err := workspace.ProjectSettingsPath(rootDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rawProj, err := os.ReadFile(projectPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if strings.TrimSpace(string(rawProj)) != "{}" {
+		t.Fatalf("expected empty project settings object after resetting all keys, got:\n%s", rawProj)
+	}
+
+	resp, err = workspace.GetSettings(rootDir, nil)
+	if err != nil {
+		t.Fatalf("GetSettings after reset: %v", err)
+	}
+
+	if resp.Effective.Attribution.Commit == nil ||
+		*resp.Effective.Attribution.Commit != "Co-Authored-By: Bot <bot@example.com>" {
+		t.Fatalf("expected commit inherited from global after reset, got %+v", resp.Effective.Attribution.Commit)
+	}
+
+	if resp.Effective.Prompts.Features["mermaid"] {
+		t.Fatalf(
+			"expected mermaid inherited false from global after project reset, got %+v",
+			resp.Effective.Prompts.Features,
+		)
+	}
+
+	// 5. Validation errors map to errs.Invalid.
+	badRequests := []struct {
+		name string
+		req  api.UpdateSettingsRequest
+	}{
+		{
+			name: "unknown scope",
+			req:  api.UpdateSettingsRequest{Scope: api.ScopeSession},
+		},
+		{
+			name: "empty scope",
+			req:  api.UpdateSettingsRequest{},
+		},
+		{
+			name: "cli on project scope",
+			req: api.UpdateSettingsRequest{
+				Scope: api.ScopeProject,
+				CLI:   &api.CLIPatch{Tips: api.PatchSet(false)},
+			},
+		},
+		{
+			name: "unknown prompt feature",
+			req: api.UpdateSettingsRequest{
+				Scope:   api.ScopeGlobal,
+				Prompts: &api.PromptsPatch{Features: map[string]*bool{"bogus": &trueVal}},
+			},
+		},
+		{
+			name: "blank append entry",
+			req: api.UpdateSettingsRequest{
+				Scope:   api.ScopeGlobal,
+				Prompts: &api.PromptsPatch{Append: api.PatchSet([]string{"valid", "   "})},
+			},
+		},
+	}
+
+	for _, tc := range badRequests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := workspace.UpdateSettings(rootDir, tc.req)
+			if err == nil || !errs.IsKind(err, errs.Invalid) {
+				t.Fatalf("UpdateSettings(%s) err = %v, want errs.Invalid", tc.name, err)
+			}
+		})
+	}
+}
+
+func TestUpdateSettingsPatchWireJSONRoundTrip(t *testing.T) {
+	raw := `{"scope":"project","attribution":{"commit":null},"prompts":{"features":{"mermaid":null}}}`
+
+	var req api.UpdateSettingsRequest
+	if err := json.Unmarshal([]byte(raw), &req); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+
+	if !req.Attribution.Commit.Set || req.Attribution.Commit.Value != nil {
+		t.Fatalf("expected Commit Set=true, Value=nil; got %+v", req.Attribution.Commit)
+	}
+
+	if req.Attribution.PR.Set {
+		t.Fatalf("expected omitted PR Set=false, got %+v", req.Attribution.PR)
+	}
+
+	if v, ok := req.Prompts.Features["mermaid"]; !ok || v != nil {
+		t.Fatalf("expected mermaid key present with nil value, got %+v", req.Prompts.Features)
+	}
+
+	encoded, err := json.Marshal(req)
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+
+	if strings.Contains(string(encoded), `"pr"`) {
+		t.Fatalf("omitted field leaked into JSON: %s", encoded)
+	}
+
+	if !strings.Contains(string(encoded), `"commit":null`) {
+		t.Fatalf("expected explicit commit:null in JSON: %s", encoded)
 	}
 }

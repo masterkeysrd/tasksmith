@@ -214,6 +214,22 @@ While browsing history, the composer's bottom border is replaced by a centered r
 | `↑` / `↓` / `k` / `j` / `PgUp` / `PgDn` / `Space` / `g` / `G` | Effective | Scroll the viewport (line / page / top / bottom). |
 | `Esc` | Sandbox Editor | Close the editor and return to the composer. |
 
+## Settings Editor (`/settings`)
+
+| Keybinding | Scope | Action |
+| :--- | :--- | :--- |
+| `Tab` / `Shift+Tab` / `←` / `→` / `1` `2` `3` `4` | Settings Editor | Switch tab (forward / reverse / direct). |
+| `s` | General / Prompts / Instructions | Switch the edited scope between `Project` and `Global`. |
+| `↑` / `↓` / `k` / `j` / `Ctrl+P` / `Ctrl+N` | General / Prompts / Instructions | Move the row cursor. |
+| `Space` / `Enter` / `t` | General / Prompts | Toggle attribution (default vs. disabled `""`), `cli.tips` (Global scope only), or the highlighted prompt feature. |
+| `e` | General / Instructions | Open inline single-line input to edit custom attribution text or the highlighted `prompts.append` entry (`Enter` saves, `Esc` cancels). |
+| `a` | Instructions | Add a new `prompts.append` instruction line (inline input). |
+| `d` / `Backspace` / `Delete` | Instructions | Delete the highlighted `prompts.append` entry. |
+| `r` / `x` / `Backspace` / `Delete` | General / Prompts | Reset the highlighted field (delete key from the active scope to inherit). |
+| `r` / `x` | Instructions | Reset/clear all `prompts.append` entries in the active scope. |
+| `↑` / `↓` / `k` / `j` / `PgUp` / `PgDn` / `Space` / `g` / `G` | Effective | Scroll the viewport (line / page / top / bottom). |
+| `Esc` | Settings Editor | Close the editor and return to the composer. |
+
 ## MCP Browser (`/mcp`)
 
 | Keybinding | Scope | Action |

@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 	"github.com/masterkeysrd/tasksmith/internal/core/fsutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 )
@@ -39,6 +41,7 @@ type Attribution struct {
 type PromptFeature struct {
 	Name           string
 	DefaultEnabled bool
+	Description    string
 	Instruction    string
 }
 
@@ -46,6 +49,7 @@ var builtinPromptFeatures = []PromptFeature{
 	{
 		Name:           "mermaid",
 		DefaultEnabled: true,
+		Description:    "Enable fenced Mermaid diagram guidance (flowcharts, sequence, ER diagrams).",
 		Instruction: "Use concise fenced `mermaid` blocks (`flowchart`/`graph`, " +
 			"`sequenceDiagram`, or `erDiagram`) when a visual diagram genuinely " +
 			"clarifies architecture, control flow, or data relationships. " +
@@ -54,9 +58,35 @@ var builtinPromptFeatures = []PromptFeature{
 	{
 		Name:           "math",
 		DefaultEnabled: true,
+		Description:    "Enable LaTeX math formatting guidance ($...$ and $$...$$).",
 		Instruction: "Use standard LaTeX math notation (`$...$` inline, `$$...$$` display) " +
 			"when writing mathematical formulas or equations.",
 	},
+}
+
+// BuiltinPromptFeatures returns metadata for all built-in prompt capability
+// toggles in deterministic order.
+func BuiltinPromptFeatures() []api.PromptFeatureInfo {
+	out := make([]api.PromptFeatureInfo, len(builtinPromptFeatures))
+	for i, feat := range builtinPromptFeatures {
+		out[i] = api.PromptFeatureInfo{
+			Name:           feat.Name,
+			DefaultEnabled: feat.DefaultEnabled,
+			Description:    feat.Description,
+		}
+	}
+
+	return out
+}
+
+func isBuiltinPromptFeature(name string) bool {
+	for _, feat := range builtinPromptFeatures {
+		if feat.Name == name {
+			return true
+		}
+	}
+
+	return false
 }
 
 // EffectivePrompts holds the resolved prompt feature flags and appended user
@@ -345,4 +375,369 @@ func readSettingsFile(path string) (Settings, error) {
 	}
 
 	return s, nil
+}
+
+// GetSettings loads global and project settings.json files for rootDir and
+// returns their per-scope documents, merged effective settings, defaults, and
+// portable display paths.
+func GetSettings(rootDir string, portablePath func(string) string) (*api.SettingsResponse, error) {
+	globalPath, err := GlobalSettingsPath()
+	if err != nil {
+		return nil, fmt.Errorf("workspace: resolve global settings path: %w", err)
+	}
+
+	globalSettings, err := readSettingsFile(globalPath)
+	if err != nil {
+		return nil, err
+	}
+
+	var projectPath string
+
+	var projectSettings Settings
+
+	if strings.TrimSpace(rootDir) != "" {
+		projectPath, err = ProjectSettingsPath(rootDir)
+		if err != nil {
+			return nil, fmt.Errorf("workspace: resolve project settings path: %w", err)
+		}
+
+		projectSettings, err = readSettingsFile(projectPath)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	effAttr := mergeAttribution(globalSettings.Attribution, projectSettings.Attribution)
+	effPrompts := mergePrompts(globalSettings.Prompts, projectSettings.Prompts)
+
+	appendOut := slices.Clone(effPrompts.Append)
+	if appendOut == nil {
+		appendOut = []string{}
+	}
+
+	globalDoc := api.Settings{
+		Attribution: globalSettings.Attribution.Clone(),
+		Prompts:     globalSettings.Prompts.Clone(),
+	}
+	if globalSettings.CLI != nil {
+		var tipsCopy *bool
+
+		if globalSettings.CLI.Tips != nil {
+			v := *globalSettings.CLI.Tips
+			tipsCopy = &v
+		}
+
+		globalDoc.CLI = &api.CLISettings{Tips: tipsCopy}
+	}
+
+	projectDoc := api.Settings{
+		Attribution: projectSettings.Attribution.Clone(),
+		Prompts:     projectSettings.Prompts.Clone(),
+	}
+
+	displayGlobal := globalPath
+	displayProject := projectPath
+
+	if portablePath != nil {
+		if globalPath != "" {
+			displayGlobal = portablePath(globalPath)
+		}
+
+		if projectPath != "" {
+			displayProject = portablePath(projectPath)
+		}
+	}
+
+	commit := effAttr.Commit
+	pr := effAttr.PR
+	tips := globalSettings.CLI.TipsEnabled()
+
+	return &api.SettingsResponse{
+		Global:  globalDoc,
+		Project: projectDoc,
+		Effective: api.Settings{
+			Attribution: &api.AttributionSettings{
+				Commit: &commit,
+				PR:     &pr,
+			},
+			Prompts: &api.PromptSettings{
+				Features: effPrompts.Features,
+				Append:   appendOut,
+			},
+			CLI: &api.CLISettings{
+				Tips: &tips,
+			},
+		},
+		Defaults: api.SettingsDefaults{
+			CommitAttribution: api.DefaultCommitAttribution,
+			PRAttribution:     api.DefaultPRAttribution,
+			PromptFeatures:    BuiltinPromptFeatures(),
+			TipsDefault:       api.DefaultTipsEnabled,
+		},
+		Paths: api.SettingsPaths{
+			Global:  displayGlobal,
+			Project: displayProject,
+		},
+	}, nil
+}
+
+// UpdateSettings validates and atomically patches one scope's settings.json
+// file while preserving unknown top-level and nested keys.
+func UpdateSettings(rootDir string, req api.UpdateSettingsRequest) error {
+	targetPath, normalizedFeatures, normalizedAppend, err := validateSettingsUpdate(rootDir, req)
+	if err != nil {
+		return err
+	}
+
+	if err := fsutils.UpdateJSONObjectFile(targetPath, 0o600, func(doc map[string]json.RawMessage) error {
+		if req.Attribution != nil {
+			if err := applyAttributionPatch(doc, req.Attribution); err != nil {
+				return err
+			}
+		}
+
+		if req.Prompts != nil {
+			if err := applyPromptsPatch(doc, req.Prompts, normalizedFeatures, normalizedAppend); err != nil {
+				return err
+			}
+		}
+
+		if req.CLI != nil {
+			if err := applyCLIPatch(doc, req.CLI); err != nil {
+				return err
+			}
+		}
+
+		return nil
+	}); err != nil {
+		if _, ok := errors.AsType[*errs.Error](err); ok {
+			return err
+		}
+
+		return fmt.Errorf("workspace: update settings %q: %w", targetPath, err)
+	}
+
+	return nil
+}
+
+func validateSettingsUpdate(
+	rootDir string,
+	req api.UpdateSettingsRequest,
+) (string, map[string]*bool, []string, error) {
+	var targetPath string
+
+	switch req.Scope {
+	case api.ScopeGlobal:
+		path, err := GlobalSettingsPath()
+		if err != nil {
+			return "", nil, nil, fmt.Errorf("workspace: resolve global settings path: %w", err)
+		}
+
+		targetPath = path
+	case api.ScopeProject:
+		if strings.TrimSpace(rootDir) == "" {
+			return "", nil, nil, errs.E(errs.Invalid, api.ErrCodeBadRequest, "workspace root directory is required")
+		}
+
+		path, err := ProjectSettingsPath(rootDir)
+		if err != nil {
+			return "", nil, nil, fmt.Errorf("workspace: resolve project settings path: %w", err)
+		}
+
+		targetPath = path
+	default:
+		return "", nil, nil, errs.E(
+			errs.Invalid,
+			api.ErrCodeBadRequest,
+			fmt.Sprintf("invalid settings scope %q: expected %q or %q", req.Scope, api.ScopeGlobal, api.ScopeProject),
+		)
+	}
+
+	if req.CLI != nil && req.Scope != api.ScopeGlobal {
+		return "", nil, nil, errs.E(
+			errs.Invalid,
+			api.ErrCodeBadRequest,
+			"cli settings are only supported in global scope",
+		)
+	}
+
+	var normalizedFeatures map[string]*bool
+
+	var normalizedAppend []string
+
+	if req.Prompts != nil {
+		if len(req.Prompts.Features) > 0 {
+			normalizedFeatures = make(map[string]*bool, len(req.Prompts.Features))
+
+			for rawKey, val := range req.Prompts.Features {
+				key := strings.TrimSpace(rawKey)
+				if key == "" || !isBuiltinPromptFeature(key) {
+					return "", nil, nil, errs.E(
+						errs.Invalid,
+						api.ErrCodeBadRequest,
+						fmt.Sprintf("unknown prompt feature %q", rawKey),
+					)
+				}
+
+				if val == nil {
+					normalizedFeatures[key] = nil
+					continue
+				}
+
+				v := *val
+				normalizedFeatures[key] = &v
+			}
+		}
+
+		if req.Prompts.Append.Set && req.Prompts.Append.Value != nil {
+			normalizedAppend = make([]string, 0, len(*req.Prompts.Append.Value))
+
+			for _, entry := range *req.Prompts.Append.Value {
+				trimmed := strings.TrimSpace(entry)
+				if trimmed == "" {
+					return "", nil, nil, errs.E(
+						errs.Invalid,
+						api.ErrCodeBadRequest,
+						"prompts.append entries must not be empty",
+					)
+				}
+
+				normalizedAppend = append(normalizedAppend, trimmed)
+			}
+		}
+	}
+
+	return targetPath, normalizedFeatures, normalizedAppend, nil
+}
+
+func applyAttributionPatch(doc map[string]json.RawMessage, patch *api.AttributionPatch) error {
+	return updateJSONSection(doc, "attribution", func(sec map[string]json.RawMessage) error {
+		if patch.Commit.Set {
+			if patch.Commit.Value == nil {
+				delete(sec, "commit")
+			} else {
+				raw, err := fsutils.MarshalRawJSON(strings.TrimSpace(*patch.Commit.Value))
+				if err != nil {
+					return fmt.Errorf("workspace: marshal attribution.commit: %w", err)
+				}
+
+				sec["commit"] = raw
+			}
+		}
+
+		if patch.PR.Set {
+			if patch.PR.Value == nil {
+				delete(sec, "pr")
+			} else {
+				raw, err := fsutils.MarshalRawJSON(strings.TrimSpace(*patch.PR.Value))
+				if err != nil {
+					return fmt.Errorf("workspace: marshal attribution.pr: %w", err)
+				}
+
+				sec["pr"] = raw
+			}
+		}
+
+		return nil
+	})
+}
+
+func applyPromptsPatch(
+	doc map[string]json.RawMessage,
+	patch *api.PromptsPatch,
+	normalizedFeatures map[string]*bool,
+	normalizedAppend []string,
+) error {
+	return updateJSONSection(doc, "prompts", func(sec map[string]json.RawMessage) error {
+		if len(normalizedFeatures) > 0 {
+			if err := updateJSONSection(sec, "features", func(featSec map[string]json.RawMessage) error {
+				for key, val := range normalizedFeatures {
+					if val == nil {
+						delete(featSec, key)
+						continue
+					}
+
+					raw, err := fsutils.MarshalRawJSON(*val)
+					if err != nil {
+						return fmt.Errorf("workspace: marshal prompts.features.%s: %w", key, err)
+					}
+
+					featSec[key] = raw
+				}
+
+				return nil
+			}); err != nil {
+				return err
+			}
+		}
+
+		if patch.Append.Set {
+			if patch.Append.Value == nil {
+				delete(sec, "append")
+			} else {
+				raw, err := fsutils.MarshalRawJSON(normalizedAppend)
+				if err != nil {
+					return fmt.Errorf("workspace: marshal prompts.append: %w", err)
+				}
+
+				sec["append"] = raw
+			}
+		}
+
+		return nil
+	})
+}
+
+func applyCLIPatch(doc map[string]json.RawMessage, patch *api.CLIPatch) error {
+	return updateJSONSection(doc, "cli", func(sec map[string]json.RawMessage) error {
+		if patch.Tips.Set {
+			if patch.Tips.Value == nil {
+				delete(sec, "tips")
+			} else {
+				raw, err := fsutils.MarshalRawJSON(*patch.Tips.Value)
+				if err != nil {
+					return fmt.Errorf("workspace: marshal cli.tips: %w", err)
+				}
+
+				sec["tips"] = raw
+			}
+		}
+
+		return nil
+	})
+}
+
+func updateJSONSection(
+	parent map[string]json.RawMessage,
+	key string,
+	fn func(sec map[string]json.RawMessage) error,
+) error {
+	sec := make(map[string]json.RawMessage)
+
+	if raw, ok := parent[key]; ok {
+		trimmed := bytes.TrimSpace(raw)
+		if len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null")) {
+			if err := json.Unmarshal(trimmed, &sec); err != nil {
+				return fmt.Errorf("workspace: parse %q section: %w", key, err)
+			}
+		}
+	}
+
+	if err := fn(sec); err != nil {
+		return err
+	}
+
+	if len(sec) == 0 {
+		delete(parent, key)
+		return nil
+	}
+
+	rawSec, err := fsutils.MarshalRawJSON(sec)
+	if err != nil {
+		return fmt.Errorf("workspace: marshal %q section: %w", key, err)
+	}
+
+	parent[key] = rawSec
+
+	return nil
 }

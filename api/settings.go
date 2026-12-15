@@ -1,0 +1,113 @@
+package api
+
+import (
+	"slices"
+)
+
+// DefaultTipsEnabled is the built-in default for cli.tips when unset in
+// global settings.json.
+const DefaultTipsEnabled = true
+
+// Settings represents one scope's settings.json document (or the resolved
+// effective settings across defaults, global, and project scopes).
+type Settings struct {
+	Attribution *AttributionSettings `json:"attribution,omitempty"`
+	Prompts     *PromptSettings      `json:"prompts,omitempty"`
+	CLI         *CLISettings         `json:"cli,omitempty"`
+}
+
+// Clone returns a deep copy of s.
+func (s Settings) Clone() Settings {
+	var cliCopy *CLISettings
+	if s.CLI != nil {
+		cliCopy = &CLISettings{
+			Tips: cloneBoolPtr(s.CLI.Tips),
+		}
+	}
+
+	return Settings{
+		Attribution: s.Attribution.Clone(),
+		Prompts:     s.Prompts.Clone(),
+		CLI:         cliCopy,
+	}
+}
+
+// PromptFeatureInfo describes one built-in prompt capability toggle so clients
+// can render feature controls without hardcoding feature names.
+type PromptFeatureInfo struct {
+	Name           string `json:"name"`
+	DefaultEnabled bool   `json:"default_enabled"`
+	Description    string `json:"description"`
+}
+
+// SettingsDefaults advertises built-in defaults and toggleable prompt features.
+type SettingsDefaults struct {
+	CommitAttribution string              `json:"commit_attribution"`
+	PRAttribution     string              `json:"pr_attribution"`
+	PromptFeatures    []PromptFeatureInfo `json:"prompt_features"`
+	TipsDefault       bool                `json:"tips_default"`
+}
+
+// SettingsPaths reports the portable display paths for global and project
+// settings.json files.
+type SettingsPaths struct {
+	Global  string `json:"global,omitempty"`
+	Project string `json:"project,omitempty"`
+}
+
+// SettingsResponse returns the stored global and project settings.json
+// documents alongside resolved effective values, built-in defaults, and paths.
+type SettingsResponse struct {
+	Global    Settings         `json:"global"`
+	Project   Settings         `json:"project"`
+	Effective Settings         `json:"effective"`
+	Defaults  SettingsDefaults `json:"defaults"`
+	Paths     SettingsPaths    `json:"paths"`
+}
+
+// Clone returns a deep copy of r.
+func (r SettingsResponse) Clone() SettingsResponse {
+	return SettingsResponse{
+		Global:    r.Global.Clone(),
+		Project:   r.Project.Clone(),
+		Effective: r.Effective.Clone(),
+		Defaults: SettingsDefaults{
+			CommitAttribution: r.Defaults.CommitAttribution,
+			PRAttribution:     r.Defaults.PRAttribution,
+			PromptFeatures:    slices.Clone(r.Defaults.PromptFeatures),
+			TipsDefault:       r.Defaults.TipsDefault,
+		},
+		Paths: r.Paths,
+	}
+}
+
+// AttributionPatch describes partial updates to a scope's "attribution" object.
+// Use PatchSet("") to explicitly disable attribution on a surface, or
+// PatchReset[string]() to remove the key and inherit from lower precedence.
+type AttributionPatch struct {
+	Commit PatchValue[string] `json:"commit,omitzero"`
+	PR     PatchValue[string] `json:"pr,omitzero"`
+}
+
+// PromptsPatch describes partial updates to a scope's "prompts" object.
+// In Features, non-nil *bool values set the feature override and nil values
+// delete that feature key from the scope. Append uses PatchValue semantics so
+// PatchSet([]string{}) sets an explicit empty slice while PatchReset deletes
+// the "append" key.
+type PromptsPatch struct {
+	Features map[string]*bool     `json:"features,omitempty"`
+	Append   PatchValue[[]string] `json:"append,omitzero"`
+}
+
+// CLIPatch describes partial updates to global "cli" preferences.
+type CLIPatch struct {
+	Tips PatchValue[bool] `json:"tips,omitzero"`
+}
+
+// UpdateSettingsRequest patches one scope's settings.json document.
+type UpdateSettingsRequest struct {
+	Scope       PermissionScope   `json:"scope"`
+	Attribution *AttributionPatch `json:"attribution,omitempty"`
+	Prompts     *PromptsPatch     `json:"prompts,omitempty"`
+	CLI         *CLIPatch         `json:"cli,omitempty"`
+}

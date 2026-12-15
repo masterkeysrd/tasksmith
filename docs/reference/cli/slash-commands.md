@@ -26,6 +26,7 @@ The session status shows the model resolved by the daemon and the thinking that 
 | **`/revert`** | | `[path] [entry_id]` | Reverts uncommitted file mutations for a specific file, change entry, or the entire session. |
 | **`/permissions`** | `/perm`, `/perms` | *(none)* | Opens the interactive permissions browser to inspect and edit project and global allow/deny rules. |
 | **`/sandbox`** | | *(none)* | Opens the interactive sandbox configuration editor to inspect host kernel sandboxing and edit project/global isolation settings. See [Sandbox Editor](#sandbox-editor-sandbox). |
+| **`/settings`** | `/config` | *(none)* | Opens the interactive settings editor to inspect and edit global and project `settings.json` preferences (`attribution`, `prompts`, `cli.tips`). See [Settings Editor](#settings-editor-settings). |
 | **`/tasks`** | | *(none)* | Opens the background task manager to inspect running commands and stream task logs. |
 | **`/subagents`** | `/subagent` | *(none)* | Opens the interactive subagent browser to inspect running and completed subagents, view live outputs, or terminate tasks. |
 | **`/compact`** | | `[focus]` | Compacts conversation history to free context window space, with optional focus instructions. Requires pending permissions and questions to be resolved first. |
@@ -373,6 +374,19 @@ A three-tab editor over the workspace's sandbox settings, backed by the daemon's
 | **Effective** (`3 Effective`) | Read-only, scrollable view of the effective merge: posture (mode, fail-if-unavailable, allow-unsandboxed, auto-allow bash, network mode with allowed/denied domains, union of excluded commands) plus filesystem rules (working directory and the canonical `allowWrite`, `denyWrite`, `denyRead`, `allowRead` path rules, home-shortened, with empty lists collapsing to `none`). A `lines X-Y of Z` footer tracks the viewport. |
 
 [Keyboard shortcuts](./keybindings.md#sandbox-editor-sandbox).
+
+## Settings Editor (`/settings`)
+
+A four-tab editor over global and project `settings.json` preferences, backed by the daemon's `/v1/settings` API. Project-scope changes persist to `$XDG_DATA_HOME/tasksmith/workspaces/<hash>/settings.json` and Global-scope changes to `~/.config/tasksmith/settings.json`. Saves atomically update the file, refresh live workspace/catalog settings for open sessions immediately on the next turn, and synchronize `cli.tips` directly into the active CLI tip bar. On the three editable tabs, the scope selector renders inline in the tab strip (`scope: [Project] · Global`), with `· saving…` during writes.
+
+| Tab | Content |
+| :--- | :--- |
+| **General** (`1 General`) | Aligned table (`Setting`, `Effective`, `<Scope> override`) for `attribution.commit`, `attribution.pr`, and `cli.tips`. Toggle attribution between the default trailer/footer and explicit disabled (`""`), edit custom text inline (`e`), or reset (`r`/`x`/`Backspace`/`Delete`) to remove the scope key and inherit. `cli.tips` is global-only: Project scope shows it locked (`global-only`), while Global scope toggles or resets it directly. |
+| **Prompts** (`2 Prompts`) | Dynamic built-in `prompts.features` toggles (`mermaid`, `math`, etc. driven by daemon metadata) showing effective state (`on`/`off`) and scope override (`true`/`false`/`inherited`), with toggle and reset-to-inherit actions. |
+| **Instructions** (`3 Instructions (<n>)`) | Manage `prompts.append` instruction lines for the active scope: add (`a`), edit (`e`), delete (`d`), or reset (`r`/`x`). In Project scope, global lines appear below under `Inherited from Global (<n>)`. |
+| **Effective** (`4 Effective`) | Read-only scrollable preview of resolved effective attribution, `cli.tips`, prompt feature flags, concatenated `prompts.append` lines (global then project), and portable `Global`/`Project` file paths. |
+
+[Keyboard shortcuts](./keybindings.md#settings-editor-settings).
 
 ## Status Line Editor (`/statusline`)
 

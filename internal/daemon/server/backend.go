@@ -60,6 +60,8 @@ type WorkspaceBackend interface {
 	) (*api.PermissionsResponse, error)
 	GetSandbox(ctx context.Context, workspace string) (*api.SandboxResponse, error)
 	UpdateSandbox(ctx context.Context, workspace string, req api.UpdateSandboxRequest) (*api.SandboxResponse, error)
+	GetSettings(ctx context.Context, workspace string) (*api.SettingsResponse, error)
+	UpdateSettings(ctx context.Context, workspace string, req api.UpdateSettingsRequest) (*api.SettingsResponse, error)
 	GetTrustStatus(ctx context.Context, workspace string) (*api.TrustStatus, error)
 	TrustWorkspace(ctx context.Context, req api.TrustFolderRequest) error
 	RevokeTrust(ctx context.Context, workspace string) error

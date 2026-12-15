@@ -169,6 +169,49 @@ func UseUpdateSandbox(done func(error)) wind.MutationResult[api.UpdateSandboxReq
 	}, invalidateOnSuccess[api.UpdateSandboxRequest](sandboxKey{}, done))
 }
 
+type settingsKey struct{ client *client.Client }
+
+func UseSettings() wind.Result[api.SettingsResponse] {
+	c := controller.Use().Client()
+
+	return useClientQuery(c, settingsKey{c}, true, func(ctx context.Context) (api.SettingsResponse, error) {
+		resp, err := c.GetSettings(ctx)
+		if resp == nil || err != nil {
+			return api.SettingsResponse{}, err
+		}
+
+		return *resp, nil
+	})
+}
+
+func UseUpdateSettings(done func(api.SettingsResponse, error)) wind.MutationResult[api.UpdateSettingsRequest] {
+	c := controller.Use().Client()
+
+	return useMutation(c, func(ctx context.Context, p api.UpdateSettingsRequest) (api.SettingsResponse, error) {
+		resp, err := c.UpdateSettings(ctx, p)
+		if resp == nil || err != nil {
+			return api.SettingsResponse{}, err
+		}
+
+		return *resp, nil
+	}, wind.MutationOptions[api.UpdateSettingsRequest, api.SettingsResponse]{
+		OnSuccess: func(resp api.SettingsResponse, _ api.UpdateSettingsRequest, mc wind.MutationContext) {
+			key := settingsKey{c}
+			mc.Client.CancelQueries(key)
+			wind.SetQueryData(mc.Client, key, resp)
+
+			if done != nil {
+				done(resp, nil)
+			}
+		},
+		OnError: func(err error, _ api.UpdateSettingsRequest, _ wind.MutationContext) {
+			if done != nil {
+				done(api.SettingsResponse{}, err)
+			}
+		},
+	})
+}
+
 func UseReloadWorkspace(success func(), failure func(error)) wind.MutationResult[struct{}] {
 	st := controller.Use()
 	reload := func(ctx context.Context, _ struct{}) (struct{}, error) {

@@ -418,6 +418,39 @@ func TestCmdLoginPointsToAuthSubcommand(t *testing.T) {
 	}
 }
 
+func TestCmdInteractiveViewsForwardToDaemon(t *testing.T) {
+	for _, cmd := range []string{"/settings", "/config", "/sandbox", "/permissions"} {
+		t.Run(cmd, func(t *testing.T) {
+			d := newDaemon(t)
+			var sent string
+
+			d.routes.HandleFunc("POST /v1/sessions/fresh-1/send", func(w http.ResponseWriter, r *http.Request) {
+				var req api.SendRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					t.Fatalf("decode send: %v", err)
+				}
+
+				sent = req.Content
+				w.WriteHeader(http.StatusBadRequest)
+				respond(api.Error{
+					Kind:    api.ErrKindInvalid,
+					Code:    api.ErrCodeUnknownCommand,
+					Message: "session: unknown slash command",
+				})(w, r)
+			})
+
+			got := d.run(t, exec.Options{Prompt: cmd}, exec.ExitError)
+			if sent != cmd {
+				t.Fatalf("sent = %q, want %q", sent, cmd)
+			}
+
+			if !strings.Contains(got, "unknown slash command") {
+				t.Fatalf("expected unknown slash command failure, got: %s", got)
+			}
+		})
+	}
+}
+
 func modelDaemon(t *testing.T) (*daemon, <-chan bool) {
 	t.Helper()
 	d := newDaemon(t)

@@ -304,6 +304,42 @@ func (d *Daemon) UpdateSandbox(
 	return d.GetSandbox(ctx, rawWS)
 }
 
+// GetSettings returns the stored global and project settings.json documents,
+// resolved effective values, built-in defaults, and portable display paths.
+func (d *Daemon) GetSettings(ctx context.Context, rawWS string) (*api.SettingsResponse, error) {
+	rt, err := d.workspace(ctx, rawWS)
+	if err != nil {
+		return nil, err
+	}
+
+	ws := rt.Workspace()
+
+	return workspace.GetSettings(ws.RootDir(), ws.PortablePath)
+}
+
+// UpdateSettings validates and atomically patches one scope's settings.json
+// file, refreshes live workspace/catalog settings and active sessions, and
+// returns the updated [api.SettingsResponse].
+func (d *Daemon) UpdateSettings(
+	ctx context.Context,
+	rawWS string,
+	req api.UpdateSettingsRequest,
+) (*api.SettingsResponse, error) {
+	rt, err := d.workspace(ctx, rawWS)
+	if err != nil {
+		return nil, err
+	}
+
+	ws := rt.Workspace()
+	if err := workspace.UpdateSettings(ws.RootDir(), req); err != nil {
+		return nil, err
+	}
+
+	d.runtimes.RefreshSettings(rt, req.Scope)
+
+	return d.GetSettings(ctx, rawWS)
+}
+
 func (d *Daemon) GetTrustStatus(ctx context.Context, rawWS string) (*api.TrustStatus, error) {
 	cleanDir, err := fsutils.CleanPath(rawWS)
 	if err != nil {

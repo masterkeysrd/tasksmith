@@ -55,6 +55,9 @@
 //   - `GET  /v1/sandbox`                     – Sandbox scopes, effective settings, host backend
 //     availability, and resolved paths.
 //   - `PUT  /v1/sandbox`                     – Validate and overwrite one sandbox.json scope (global or project).
+//   - `GET  /v1/settings`                    – Global and project settings.json scopes, effective merge,
+//     defaults, and portable paths.
+//   - `PATCH /v1/settings`                   – Validate and atomically patch one settings.json scope.
 //   - `GET  /v1/workspace/mcps`              – List configured MCP servers with status and discoveries.
 //   - `POST /v1/workspace/mcps/{name}/restart` – Reconnect an MCP server and re-discover its items.
 //   - `POST /v1/workspace/mcps/{name}/auth`  – Start or resume an MCP server's authorization flow.

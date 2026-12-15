@@ -243,6 +243,7 @@ func (r *Registry) registerBuiltins() {
 	r.registerChangesCommands()
 	r.registerPermissionCommands()
 	r.registerSandboxCommands()
+	r.registerSettingsCommands()
 	r.registerTaskCommands()
 	r.registerSubagentCommands()
 	r.registerDaemonCommands()

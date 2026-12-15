@@ -83,8 +83,8 @@ Optional JSON settings for daemon-wide runtime preferences and global CLI user p
 
 | Scope | Path | Precedence |
 | :--- | :--- | :--- |
-| Project | `$XDG_DATA_HOME/tasksmith/workspaces/<hash>/settings.json` | Highest (overrides global per daemon field) |
-| Global | `$XDG_CONFIG_HOME/tasksmith/settings.json` | User-wide default (written by `/setup` and `/tips`) |
+| Project | `$XDG_DATA_HOME/tasksmith/workspaces/<hash>/settings.json` | Highest (overrides global per daemon field; edited via `/settings`) |
+| Global | `$XDG_CONFIG_HOME/tasksmith/settings.json` | User-wide default (edited via `/settings`, `/setup`, and `/tips`) |
 
 ```json
 {

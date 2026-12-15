@@ -190,6 +190,20 @@ func TestNewAndValidation(t *testing.T) {
 		t.Errorf("UpdateSandbox empty CWD error = %v, want %v", err, client.ErrEmptyWorkspace)
 	}
 
+	if _, err := emptyCWDClient.GetSettings(ctx); !errors.Is(err, client.ErrEmptyWorkspace) {
+		t.Errorf("GetSettings empty CWD error = %v, want %v", err, client.ErrEmptyWorkspace)
+	}
+
+	if _, err := emptyCWDClient.UpdateSettings(
+		ctx,
+		api.UpdateSettingsRequest{},
+	); !errors.Is(
+		err,
+		client.ErrEmptyWorkspace,
+	) {
+		t.Errorf("UpdateSettings empty CWD error = %v, want %v", err, client.ErrEmptyWorkspace)
+	}
+
 	if _, err := emptyCWDClient.CreateSession(
 		ctx,
 		api.CreateSessionRequest{},

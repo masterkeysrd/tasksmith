@@ -292,6 +292,12 @@ type mockBackend struct {
 	updateSandboxReq   api.UpdateSandboxRequest
 	updateSandboxWS    string
 	getSandboxCalled   int
+	settingsResp       *api.SettingsResponse
+	settingsErr        error
+	updateSettingsErr  error
+	updateSettingsReq  api.UpdateSettingsRequest
+	updateSettingsWS   string
+	getSettingsCalled  int
 	createSessResp     *api.Session
 	createSessCreated  bool
 	createSessErr      error
@@ -543,6 +549,26 @@ func (m *mockBackend) UpdateSandbox(
 	}
 
 	return m.sandboxResp, m.sandboxErr
+}
+
+func (m *mockBackend) GetSettings(ctx context.Context, workspace string) (*api.SettingsResponse, error) {
+	m.getSettingsCalled++
+	return m.settingsResp, m.settingsErr
+}
+
+func (m *mockBackend) UpdateSettings(
+	ctx context.Context,
+	workspace string,
+	req api.UpdateSettingsRequest,
+) (*api.SettingsResponse, error) {
+	m.updateSettingsReq = req
+	m.updateSettingsWS = workspace
+
+	if m.updateSettingsErr != nil {
+		return nil, m.updateSettingsErr
+	}
+
+	return m.settingsResp, m.settingsErr
 }
 
 func (m *mockBackend) CreateSession(
@@ -1143,6 +1169,109 @@ func TestSandboxRoutes(t *testing.T) {
 
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("get sandbox error status = %d, want 500", rec.Code)
+	}
+}
+
+func TestWorkspaceRouterSettingsEndpoints(t *testing.T) {
+	commit := api.DefaultCommitAttribution
+	pr := ""
+	tips := true
+
+	mock := &mockBackend{
+		settingsResp: &api.SettingsResponse{
+			Global: api.Settings{
+				Attribution: &api.AttributionSettings{Commit: &commit},
+				CLI:         &api.CLISettings{Tips: &tips},
+			},
+			Effective: api.Settings{
+				Attribution: &api.AttributionSettings{Commit: &commit, PR: &pr},
+				Prompts: &api.PromptSettings{
+					Features: map[string]bool{"mermaid": true, "math": true},
+					Append:   []string{},
+				},
+				CLI: &api.CLISettings{Tips: &tips},
+			},
+			Defaults: api.SettingsDefaults{
+				CommitAttribution: api.DefaultCommitAttribution,
+				PRAttribution:     api.DefaultPRAttribution,
+				TipsDefault:       true,
+			},
+			Paths: api.SettingsPaths{
+				Global:  "~/.config/tasksmith/settings.json",
+				Project: "~/.local/share/tasksmith/workspaces/hash/settings.json",
+			},
+		},
+	}
+	handler := setupTestServer(mock)
+
+	// GET /v1/settings
+	req := httptest.NewRequest(http.MethodGet, "/v1/settings", nil)
+	req.Header.Set(api.HeaderCWD, "/ws")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("get settings status = %d", rec.Code)
+	}
+
+	var getResp api.SettingsResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &getResp); err != nil {
+		t.Fatalf("decode settings body: %v", err)
+	}
+
+	if !getResp.Effective.CLI.TipsEnabled() || getResp.Paths.Global == "" {
+		t.Fatalf("unexpected settings response: %+v", getResp)
+	}
+
+	// PATCH /v1/settings with explicit set and null reset
+	patchBody := `{"scope":"project","attribution":{"commit":null,"pr":"Custom PR"},` +
+		`"prompts":{"features":{"mermaid":false},"append":["Keep concise."]}}`
+	req = httptest.NewRequest(http.MethodPatch, "/v1/settings", strings.NewReader(patchBody))
+	req.Header.Set(api.HeaderCWD, "/ws")
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("patch settings status = %d body=%s", rec.Code, rec.Body.String())
+	}
+
+	if mock.updateSettingsWS != "/ws" || mock.updateSettingsReq.Scope != api.ScopeProject {
+		t.Fatalf("unexpected updateSettings target: ws=%q req=%+v", mock.updateSettingsWS, mock.updateSettingsReq)
+	}
+
+	if !mock.updateSettingsReq.Attribution.Commit.Set || mock.updateSettingsReq.Attribution.Commit.Value != nil {
+		t.Fatalf("expected commit reset, got %+v", mock.updateSettingsReq.Attribution.Commit)
+	}
+
+	if !mock.updateSettingsReq.Attribution.PR.Set ||
+		mock.updateSettingsReq.Attribution.PR.Value == nil ||
+		*mock.updateSettingsReq.Attribution.PR.Value != "Custom PR" {
+		t.Fatalf("expected pr set, got %+v", mock.updateSettingsReq.Attribution.PR)
+	}
+
+	// PATCH with invalid JSON maps to 400.
+	req = httptest.NewRequest(http.MethodPatch, "/v1/settings", strings.NewReader(`{bad`))
+	req.Header.Set(api.HeaderCWD, "/ws")
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("patch invalid JSON status = %d, want 400", rec.Code)
+	}
+
+	// Backend validation error maps to 400.
+	mock.updateSettingsErr = &api.Error{
+		Kind:    api.ErrKindInvalid,
+		Code:    api.ErrCodeBadRequest,
+		Message: "invalid settings scope",
+	}
+	req = httptest.NewRequest(http.MethodPatch, "/v1/settings", strings.NewReader(`{"scope":"session"}`))
+	req.Header.Set(api.HeaderCWD, "/ws")
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("patch invalid scope status = %d, want 400", rec.Code)
 	}
 }
 

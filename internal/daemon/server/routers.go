@@ -278,6 +278,8 @@ func (w *workspaceRouter) initRoutes() {
 		DeleteRoute("/v1/permissions", w.deletePermissionRule),
 		GetRoute("/v1/sandbox", w.getSandbox),
 		PutRoute("/v1/sandbox", w.putSandbox),
+		GetRoute("/v1/settings", w.getSettings),
+		PatchRoute("/v1/settings", w.patchSettings),
 		GetRoute("/v1/workspace/trust", w.getTrustStatus),
 		PostRoute("/v1/workspace/trust", w.postTrustFolder),
 		DeleteRoute("/v1/workspace/trust", w.deleteTrustFolder),
@@ -805,6 +807,30 @@ func (w *workspaceRouter) putSandbox(rw http.ResponseWriter, r *http.Request) {
 	}
 
 	resp, err := w.b.UpdateSandbox(r.Context(), RequestWorkspace(r), req)
+	if err != nil {
+		WriteError(rw, err)
+		return
+	}
+	WriteJSON(rw, http.StatusOK, resp)
+}
+
+func (w *workspaceRouter) getSettings(rw http.ResponseWriter, r *http.Request) {
+	resp, err := w.b.GetSettings(r.Context(), RequestWorkspace(r))
+	if err != nil {
+		WriteError(rw, err)
+		return
+	}
+	WriteJSON(rw, http.StatusOK, resp)
+}
+
+func (w *workspaceRouter) patchSettings(rw http.ResponseWriter, r *http.Request) {
+	req, err := DecodeJSON[api.UpdateSettingsRequest](r)
+	if err != nil {
+		WriteError(rw, err)
+		return
+	}
+
+	resp, err := w.b.UpdateSettings(r.Context(), RequestWorkspace(r), req)
 	if err != nil {
 		WriteError(rw, err)
 		return
