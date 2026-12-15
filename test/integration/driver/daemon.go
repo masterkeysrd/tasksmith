@@ -8,6 +8,7 @@ import (
 
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
+	"github.com/masterkeysrd/tasksmith/internal/core/sys"
 	"github.com/masterkeysrd/tasksmith/internal/daemon"
 )
 
@@ -40,13 +41,11 @@ func (d *Daemon) GetRaw(t testing.TB, path string) (*http.Response, error) {
 	return d.httpClient.Do(req)
 }
 
-func unixHTTPClient(path string) *http.Client {
-	var dialer net.Dialer
-
+func ipcHTTPClient(path string) *http.Client {
 	return &http.Client{
 		Transport: &http.Transport{
 			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-				return dialer.DialContext(ctx, "unix", path)
+				return sys.DialIPC(ctx, path)
 			},
 		},
 	}

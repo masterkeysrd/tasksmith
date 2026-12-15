@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net"
 	"net/http"
 	"os"
 	"slices"
@@ -112,7 +111,7 @@ func TestDaemonServeCommandLifecycle(t *testing.T) {
 func serveLifecycleTestDaemon(t *testing.T, socket, build string) <-chan struct{} {
 	t.Helper()
 
-	ln, err := net.Listen("unix", socket)
+	ln, err := sys.ListenIPC(t.Context(), socket)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,8 +135,13 @@ func serveLifecycleTestDaemon(t *testing.T, socket, build string) <-chan struct{
 
 		_ = json.NewEncoder(w).Encode(api.HealthResponse{Version: build})
 	})
+
 	go func() { _ = srv.Serve(ln) }()
-	t.Cleanup(func() { _ = srv.Close() })
+
+	t.Cleanup(func() {
+		_ = srv.Close()
+		_ = sys.CleanupIPC(socket)
+	})
 
 	return done
 }

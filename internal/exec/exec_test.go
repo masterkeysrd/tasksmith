@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -19,6 +18,7 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/sys"
 	"github.com/masterkeysrd/tasksmith/internal/exec"
 	"github.com/masterkeysrd/tasksmith/internal/version"
 	"github.com/masterkeysrd/tasksmith/test/testutil"
@@ -56,10 +56,11 @@ func newDaemon(t *testing.T) *daemon {
 		<-r.Context().Done()
 	})
 
-	ln, err := net.Listen("unix", d.socket)
+	ln, err := sys.ListenIPC(t.Context(), d.socket)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, pattern := d.routes.Handler(r); pattern != "" {
 			d.routes.ServeHTTP(w, r)
@@ -74,7 +75,10 @@ func newDaemon(t *testing.T) *daemon {
 	_ = srv.Listener.Close()
 	srv.Listener = ln
 	srv.Start()
-	t.Cleanup(srv.Close)
+	t.Cleanup(func() {
+		srv.Close()
+		_ = sys.CleanupIPC(d.socket)
+	})
 
 	return d
 }

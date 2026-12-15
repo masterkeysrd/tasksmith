@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/tasksmith/client"
+	"github.com/masterkeysrd/tasksmith/internal/core/sys"
 )
 
 type Daemon struct {
@@ -127,7 +128,7 @@ func (d *Daemon) GetRaw(t testing.TB, path string) (*http.Response, []byte, erro
 
 	hc := &http.Client{
 		Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return (&net.Dialer{}).DialContext(ctx, "unix", d.driver.env.socket)
+			return sys.DialIPC(ctx, d.driver.env.socket)
 		}},
 		Timeout: 5 * time.Second,
 	}

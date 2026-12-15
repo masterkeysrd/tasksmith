@@ -150,7 +150,7 @@ func New(t testing.TB, shared *Environment, opts ...Option) *Driver {
 		}
 	})
 
-	httpClient := unixHTTPClient(path)
+	httpClient := ipcHTTPClient(path)
 	if o.observe != nil {
 		httpClient.Transport = observingTransport{httpClient.Transport.(*http.Transport), o.observe}
 	}

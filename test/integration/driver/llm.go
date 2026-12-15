@@ -164,52 +164,52 @@ func textStream(ctx context.Context, req *llm.Request, chunks []string) (llm.Str
 	}, nil
 }
 
-func (g *FakeLLM) LLM(ctx context.Context, model models.Model, cfg llm.ModelConfig) (*llm.Model, error) {
+func (p *FakeLLM) LLM(ctx context.Context, model models.Model, cfg llm.ModelConfig) (*llm.Model, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 
-	return llm.NewModel(g, string(model.ID), &cfg)
+	return llm.NewModel(p, string(model.ID), &cfg)
 }
 
-func (g *FakeLLM) Decision(_ context.Context, m models.Model, _ llm.ModelConfig) (*decision.Model, error) {
-	return decision.NewModel(g, m.ID.Name(), nil)
+func (p *FakeLLM) Decision(_ context.Context, m models.Model, _ llm.ModelConfig) (*decision.Model, error) {
+	return decision.NewModel(p, m.ID.Name(), nil)
 }
 
-func (g *FakeLLM) Embedding(context.Context, models.Model) (*embedding.Model, error) {
+func (p *FakeLLM) Embedding(context.Context, models.Model) (*embedding.Model, error) {
 	return nil, gateway.ErrUnsupportedCapability
 }
 
-func (g *FakeLLM) ListProviders() []gateway.ProviderInfo {
-	return g.Providers
+func (p *FakeLLM) ListProviders() []gateway.ProviderInfo {
+	return p.Providers
 }
 
-func (g *FakeLLM) ListModels(_ context.Context, provider string) ([]profile.Profile, bool, error) {
-	models, ok := g.Models[provider]
+func (p *FakeLLM) ListModels(_ context.Context, provider string) ([]profile.Profile, bool, error) {
+	models, ok := p.Models[provider]
 	return models, ok, nil
 }
 
-func (g *FakeLLM) GetProfileContext(_ context.Context, id string) (profile.Profile, bool) {
-	return g.GetProfile(id)
+func (p *FakeLLM) GetProfileContext(_ context.Context, id string) (profile.Profile, bool) {
+	return p.GetProfile(id)
 }
 
-func (g *FakeLLM) GetProfile(qualifiedID string) (profile.Profile, bool) {
+func (p *FakeLLM) GetProfile(qualifiedID string) (profile.Profile, bool) {
 	id := models.ID(qualifiedID)
-	if prof, found := g.profile(id.Name()); found {
+	if prof, found := p.profile(id.Name()); found {
 		return prof, true
 	}
 
-	return g.profile(string(id))
+	return p.profile(string(id))
 }
 
-func (g *FakeLLM) Quota(context.Context, models.Model) (*api.ModelQuota, error) {
+func (p *FakeLLM) Quota(context.Context, models.Model) (*api.ModelQuota, error) {
 	return nil, nil
 }
 
-func (g *FakeLLM) QuotaSnapshots(context.Context) (*api.QuotaSnapshotResponse, error) {
+func (p *FakeLLM) QuotaSnapshots(context.Context) (*api.QuotaSnapshotResponse, error) {
 	return &api.QuotaSnapshotResponse{}, nil
 }
 
-func (g *FakeLLM) QuotaCapable(models.Model) bool { return false }
+func (p *FakeLLM) QuotaCapable(models.Model) bool { return false }
 
-func (g *FakeLLM) Close() error { return nil }
+func (p *FakeLLM) Close() error { return nil }
