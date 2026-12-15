@@ -14,13 +14,13 @@ TaskSmith adheres to the XDG Base Directory Specification for state persistence,
 | **Global Providers** | `~/.config/tasksmith/agents/providers/*.yaml` | User-tier model provider manifests available across all workspaces. | Permanent |
 | **Global Agents** | `~/.config/tasksmith/agents/agents/*.agent.md` | User-tier custom agent personas and instructions. | Permanent |
 | **Global Rules** | `~/.config/tasksmith/permissions.json` | Persistent machine-wide permission allow and deny rules. | Permanent |
-| **Global Settings** | `~/.config/tasksmith/settings.json` | Machine-wide daemon and CLI preferences such as git commit/PR attribution trailers and interactive CLI tips (`0600`). | Permanent |
+| **Global Settings** | `~/.config/tasksmith/settings.json` | Machine-wide daemon and CLI preferences such as git commit/PR attribution trailers, prompt feature guidance/appends, and interactive CLI tips (`0600`). | Permanent |
 | **Provider Credentials** | `$XDG_DATA_HOME/tasksmith/credentials/` | OAuth 2.0 PKCE credentials with restricted permissions (`0600`). | Permanent |
 | **Trust Store** | `~/.local/share/tasksmith/trust.json` | Machine-wide trusted directories registry, trust scopes (`folder` / `parent`), and executable fingerprints (`$XDG_DATA_HOME`). | Permanent |
 | **Workspace Metadata** | `~/.local/share/tasksmith/workspaces/<hash>/workspace.json` | Workspace schema version and binary version for automated upgrade migrations. | Permanent |
 | **Workspace DB** | `~/.local/share/tasksmith/workspaces/<hash>/tasksmith.db` | SQLite database storing turn journals, messages, and session state (`$XDG_DATA_HOME`). | Permanent |
 | **Project Rules** | `~/.local/share/tasksmith/workspaces/<hash>/permissions.json` | Project-scoped persistent permission allow and deny rules. | Permanent |
-| **Project Settings** | `~/.local/share/tasksmith/workspaces/<hash>/settings.json` | Project-scoped daemon preference overrides (e.g., per-workspace attribution overrides; never committed to git). | Permanent |
+| **Project Settings** | `~/.local/share/tasksmith/workspaces/<hash>/settings.json` | Project-scoped daemon preference overrides (e.g., per-workspace attribution or prompt feature overrides; never committed to git). | Permanent |
 | **Runtime Socket** | `$XDG_RUNTIME_DIR/tasksmith/brain.sock` | Active Unix domain IPC socket used by CLI and daemon. | Ephemeral |
 | **Fallback Socket** | `~/.local/state/tasksmith/run/brain.sock` | Socket location when `XDG_RUNTIME_DIR` is unset (runtime home resolves under `$XDG_STATE_HOME`). | Ephemeral |
 | **Process Lock** | `$XDG_RUNTIME_DIR/tasksmith/brain.lock` | File lock ensuring a single background daemon runs per user. | Ephemeral |
@@ -94,6 +94,15 @@ Optional JSON settings for daemon-wide runtime preferences and global CLI user p
   },
   "cli": {
     "tips": true
+  },
+  "prompts": {
+    "features": {
+      "mermaid": true,
+      "math": true
+    },
+    "append": [
+      "Keep responses concise and prefer standard library helpers."
+    ]
   }
 }
 ```
@@ -103,6 +112,8 @@ Optional JSON settings for daemon-wide runtime preferences and global CLI user p
 | `attribution.commit` | string (optional) | `""` (disabled) | Trailer appended to `git commit` guidance in the `bash` tool. Omit to inherit from global; set to `""` to explicitly disable and instruct agents not to add AI co-author trailers. |
 | `attribution.pr` | string (optional) | `""` (disabled) | Footer appended below a `---` rule in `gh pr create` guidance. Omit to inherit from global; set to `""` to explicitly disable PR attribution footers. |
 | `cli.tips` | boolean (optional) | `true` (enabled) | Global CLI preference controlling interactive tips above the composer (draft/streaming workflow hints plus idle-session `/compact` after 3m and `/clear` after 1h nudges). Toggled live with `/tips [on\|off]`. |
+| `prompts.features` | `map[string]bool` (optional) | `{"mermaid": true, "math": true}` | Per-feature toggles for built-in `<output_capabilities>` guidance injected into top-level human-facing session system prompts (`mermaid` fenced diagrams and `math` LaTeX notation). Omitted keys inherit from global or built-in defaults; set a key to `false` to disable it. Unknown keys are ignored. |
+| `prompts.append` | `string[]` (optional) | `[]` | Extra user-supplied instructions injected into top-level human-facing session system prompts inside `<user_instructions>`. Blank entries are skipped; global and project entries are trimmed and concatenated in scope order (global then project). |
 
 During first-run onboarding and `/setup`, the **Git & PR Attribution** step defaults to enabled (showing the exact commit trailer and PR footer preview) and writes the user's choice to `$XDG_CONFIG_HOME/tasksmith/settings.json`. Unconfigured headless runs default to disabled.
 

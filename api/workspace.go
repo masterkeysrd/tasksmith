@@ -1,6 +1,8 @@
 package api
 
 import (
+	"maps"
+	"slices"
 	"strings"
 	"time"
 )
@@ -184,6 +186,28 @@ func (c *CLISettings) TipsEnabled() bool {
 	}
 
 	return *c.Tips
+}
+
+// PromptSettings configures optional built-in prompt feature guidance and
+// extra user-supplied instructions appended to top-level session system
+// prompts. In Features, omitted keys inherit from a lower-precedence scope
+// (project -> global -> built-in default); an explicit false disables the
+// feature.
+type PromptSettings struct {
+	Features map[string]bool `json:"features,omitempty"`
+	Append   []string        `json:"append,omitempty"`
+}
+
+// Clone returns a deep copy of p, or nil when p is nil.
+func (p *PromptSettings) Clone() *PromptSettings {
+	if p == nil {
+		return nil
+	}
+
+	return &PromptSettings{
+		Features: maps.Clone(p.Features),
+		Append:   slices.Clone(p.Append),
+	}
 }
 
 // DefaultAttributionSettings returns the default enabled attribution strings.

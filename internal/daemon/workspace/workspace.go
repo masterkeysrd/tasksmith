@@ -165,6 +165,7 @@ type Workspace struct {
 	subprocessEnv map[string]string
 	runtimeEnv    RuntimeEnv
 	attribution   Attribution
+	prompts       EffectivePrompts
 	catalog       *Catalog
 	mcp           MCPService
 }
@@ -235,6 +236,7 @@ func (w *Workspace) PrepareReload(ctx context.Context) (*Workspace, func(), erro
 		w.subprocessEnv = next.subprocessEnv
 		w.runtimeEnv = next.runtimeEnv
 		w.attribution = next.attribution
+		w.prompts = next.prompts
 		w.catalog = next.catalog
 		w.mcp = next.mcp
 	}
@@ -320,13 +322,20 @@ func (w *Workspace) Reload(ctx context.Context) error {
 		slog.Warn("workspace: unable to load attribution settings; defaulting to disabled", "error", attrErr)
 	}
 
+	prompts, promptsErr := LoadEffectivePrompts(rootDir)
+	if promptsErr != nil {
+		slog.Warn("workspace: unable to load prompt settings; using defaults", "error", promptsErr)
+		prompts = DefaultPrompts()
+	}
+
 	w.registry = reg
 	w.rootDir = rootDir
 	w.env = loadedEnv
 	w.subprocessEnv = subEnv
 	w.runtimeEnv = runtimeEnv
 	w.attribution = attribution
-	w.catalog = newCatalogWithEnv(reg, w.cwd, rootDir, &runtimeEnv, &attribution)
+	w.prompts = prompts
+	w.catalog = newCatalogWithEnv(reg, w.cwd, rootDir, &runtimeEnv, &attribution, &prompts)
 	// The catalog is freshly built, so it carries no resource probe; re-install it
 	// against the runtime this workspace already has attached. The caller holds the
 	// workspace write lock, so w.mcp is read directly rather than through MCP().
@@ -701,4 +710,24 @@ func (w *Workspace) Attribution() Attribution {
 	}
 
 	return attr
+}
+
+// Prompts returns the effective prompt feature and append preferences for this
+// workspace by merging global and per-workspace settings.json files, falling
+// back to the cached reload snapshot on read error.
+func (w *Workspace) Prompts() EffectivePrompts {
+	rootDir := w.RootDir()
+
+	prompts, err := LoadEffectivePrompts(rootDir)
+	if err != nil {
+		slog.Warn("workspace: load prompt settings", "root", rootDir, "error", err)
+
+		w.mu.RLock()
+		cached := w.prompts.clone()
+		w.mu.RUnlock()
+
+		return cached
+	}
+
+	return prompts
 }

@@ -5,11 +5,18 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/masterkeysrd/loom/llm"
+	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/loom/profile"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
+	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/harness"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/session"
@@ -491,5 +498,234 @@ func TestSlashCommandAndSkillReceiveRuntimeEnvAndLimits(t *testing.T) {
 		if !strings.Contains(skillText, want) {
 			t.Errorf("skill turn missing %q in:\n%s", want, skillText)
 		}
+	}
+}
+
+type promptCaptureProvider struct {
+	llm.Provider
+	mu           sync.Mutex
+	systemPrompt string
+}
+
+func (*promptCaptureProvider) Name() string                    { return "local" }
+func (*promptCaptureProvider) ListProfiles() []profile.Profile { return nil }
+func (*promptCaptureProvider) GetProfile(string) (profile.Profile, bool) {
+	return profile.Profile{}, false
+}
+
+func (p *promptCaptureProvider) Stream(ctx context.Context, req *llm.Request) (llm.StreamResponse, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	p.mu.Lock()
+	if len(req.Messages) > 0 && req.Messages[0].Role() == message.RoleSystem {
+		p.systemPrompt = req.Messages[0].GetContent().Text()
+	}
+	p.mu.Unlock()
+
+	return func(yield func(message.AssistantChunk, error) bool) {
+		yield(message.AssistantChunk{
+			Content: message.Content{&message.TextBlock{Text: "ok"}},
+			Done:    true,
+		}, nil)
+	}, nil
+}
+
+func (p *promptCaptureProvider) lastSystemPrompt() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	return p.systemPrompt
+}
+
+type promptCaptureGateway struct {
+	session.Gateway
+	provider *promptCaptureProvider
+}
+
+func (g promptCaptureGateway) LLM(_ context.Context, m models.Model, c llm.ModelConfig) (*llm.Model, error) {
+	return llm.NewModel(g.provider, string(m.ID), &c)
+}
+
+func captureSystemPrompt(
+	t *testing.T,
+	ws *workspace.Workspace,
+	agentName string,
+	parent *session.Session,
+	restored bool,
+) string {
+	t.Helper()
+
+	prov := &promptCaptureProvider{}
+
+	cfg := sessionConfig(t)
+	cfg.DB = childSessionDB(t)
+	cfg.Root = t.TempDir()
+	cfg.Timeline = nil
+	cfg.Journal = nil
+	cfg.MediaStore = nil
+	cfg.Harness = nil
+	cfg.WorkDir = ws.CWD()
+	cfg.Workspace = ws
+	cfg.Catalog = testCatalog(t, ws, warp.ProviderModel{ID: "chat-model"})
+	cfg.Session.Model = "local/chat-model"
+	cfg.Session.Agent = agentName
+	cfg.Parent = parent
+	cfg.Gateway = func() session.Gateway { return promptCaptureGateway{provider: prov} }
+
+	var (
+		sess *session.Session
+		err  error
+	)
+
+	if restored {
+		dbSess := &session.Session{
+			ID:      uuid.NewString(),
+			Title:   "Restored session",
+			WorkDir: ws.CWD(),
+			Config:  cfg.Session,
+		}
+		sess, err = session.Open(t.Context(), dbSess, cfg)
+	} else {
+		sess, err = session.New(t.Context(), cfg)
+	}
+
+	if err != nil {
+		t.Fatalf("open session(%q): %v", agentName, err)
+	}
+
+	if parent == nil {
+		t.Cleanup(func() { closeTestResource(t, sess) })
+	} else {
+		t.Cleanup(func() { _ = sess.Close() })
+	}
+
+	if err := sess.Send(t.Context(), api.SendRequest{Content: "ping"}); err != nil {
+		t.Fatalf("Send(%q): %v", agentName, err)
+	}
+
+	if err := sess.Wait(t.Context()); err != nil {
+		t.Fatalf("Wait(%q): %v", agentName, err)
+	}
+
+	return prov.lastSystemPrompt()
+}
+
+func TestSystemPromptCapabilitiesAndUserInstructions(t *testing.T) {
+	testutils.SetupXDG(t, "session-prompt-features")
+	dir := t.TempDir()
+
+	agentsDir := filepath.Join(dir, ".agents", "agents")
+	if err := os.MkdirAll(agentsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	customAgent := "---\n" +
+		"apiVersion: warp/v1alpha1\n" +
+		"kind: Agent\n" +
+		"metadata:\n" +
+		"  name: custom\n" +
+		"  description: Custom human-facing agent\n" +
+		"spec:\n" +
+		"  triggers:\n" +
+		"    - human\n" +
+		"---\n" +
+		"You are a custom standalone agent.\n"
+	if err := os.WriteFile(filepath.Join(agentsDir, "custom.agent.md"), []byte(customAgent), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	ws, err := workspace.Open(t.Context(), dir)
+	if err != nil {
+		t.Fatalf("workspace.Open: %v", err)
+	}
+
+	// 1. Default settings inject <output_capabilities> (mermaid + math) for main and custom agents.
+	for _, agentName := range []string{workspace.AgentNameMain, "custom"} {
+		prompt := captureSystemPrompt(t, ws, agentName, nil, false)
+
+		if !strings.Contains(prompt, "<output_capabilities>\n") ||
+			!strings.Contains(prompt, "mermaid") ||
+			!strings.Contains(prompt, "LaTeX math") {
+			t.Errorf("agent %q missing default <output_capabilities>:\n%s", agentName, prompt)
+		}
+
+		if strings.Contains(prompt, "<user_instructions>\n") {
+			t.Errorf("agent %q unexpectedly included <user_instructions>:\n%s", agentName, prompt)
+		}
+	}
+
+	// 2. Disabling mermaid in settings.json omits mermaid even on main (proving no hardcoded line),
+	// keeps math, and injects prompts.append into <user_instructions>.
+	globalPath, err := workspace.GlobalSettingsPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.MkdirAll(filepath.Dir(globalPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	settingsJSON := "{\n" +
+		"  \"prompts\": {\n" +
+		"    \"features\": {\n" +
+		"      \"mermaid\": false\n" +
+		"    },\n" +
+		"    \"append\": [\n" +
+		"      \"Prefer standard library solutions.\"\n" +
+		"    ]\n" +
+		"  }\n" +
+		"}\n"
+	if err := os.WriteFile(globalPath, []byte(settingsJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, agentName := range []string{workspace.AgentNameMain, "custom"} {
+		prompt := captureSystemPrompt(t, ws, agentName, nil, false)
+
+		if strings.Contains(prompt, "mermaid") {
+			t.Errorf("agent %q still contains mermaid when disabled:\n%s", agentName, prompt)
+		}
+
+		if !strings.Contains(prompt, "<output_capabilities>\n") || !strings.Contains(prompt, "LaTeX math") {
+			t.Errorf("agent %q missing math in <output_capabilities>:\n%s", agentName, prompt)
+		}
+
+		if !strings.Contains(
+			prompt,
+			"<user_instructions>\n- Prefer standard library solutions.\n</user_instructions>",
+		) {
+			t.Errorf("agent %q missing <user_instructions>:\n%s", agentName, prompt)
+		}
+	}
+
+	// 3. Delegated subagents and title-generator never receive <output_capabilities> or <user_instructions>.
+	parentCfg := sessionConfig(t)
+	parentCfg.DB = childSessionDB(t)
+	parentCfg.WorkDir = dir
+	parentCfg.Workspace = ws
+	parentCfg.Catalog = testCatalog(t, ws, warp.ProviderModel{ID: "chat-model"})
+	parentCfg.Session.Model = "local/chat-model"
+	parentCfg.Gateway = func() session.Gateway { return childGateway{} }
+	parentCfg.Harness = scriptedHarness{
+		stream: func(context.Context, harness.Input) iter.Seq2[any, error] {
+			return func(func(any, error) bool) {}
+		},
+	}
+	parent := openSession(t, parentCfg)
+
+	subPrompt := captureSystemPrompt(t, ws, "custom", parent, false)
+	if !strings.Contains(subPrompt, "<subagent_context>") {
+		t.Fatalf("expected <subagent_context> in subagent prompt:\n%s", subPrompt)
+	}
+
+	if strings.Contains(subPrompt, "<output_capabilities>") || strings.Contains(subPrompt, "<user_instructions>") {
+		t.Fatalf("delegated subagent must not receive capabilities or user instructions:\n%s", subPrompt)
+	}
+
+	titlePrompt := captureSystemPrompt(t, ws, workspace.AgentNameTitleGenerator, nil, true)
+	if strings.Contains(titlePrompt, "<output_capabilities>") || strings.Contains(titlePrompt, "<user_instructions>") {
+		t.Fatalf("title-generator must not receive capabilities or user instructions:\n%s", titlePrompt)
 	}
 }

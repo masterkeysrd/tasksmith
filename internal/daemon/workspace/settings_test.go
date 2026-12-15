@@ -240,3 +240,230 @@ func TestUpdateGlobalAttributionPreservesCLISettings(t *testing.T) {
 		t.Fatalf("expected unescaped angle brackets in settings.json, got:\n%s", content)
 	}
 }
+
+func TestSettingsPromptsDefaultDualScopeMergeAndRender(t *testing.T) {
+	testutils.SetupXDG(t, "settings-prompts")
+	rootDir := t.TempDir()
+
+	// 1. Default without any settings.json enables both mermaid and math.
+	got, err := workspace.LoadEffectivePrompts(rootDir)
+	if err != nil {
+		t.Fatalf("LoadEffectivePrompts (empty): %v", err)
+	}
+
+	if !got.FeatureEnabled("mermaid") || !got.FeatureEnabled("math") {
+		t.Fatalf("expected mermaid and math enabled by default, got %+v", got.Features)
+	}
+
+	if len(got.Append) != 0 {
+		t.Fatalf("expected empty append by default, got %+v", got.Append)
+	}
+
+	caps := got.RenderCapabilitiesBlock()
+	if !strings.HasPrefix(caps, "<output_capabilities>\n- ") ||
+		!strings.HasSuffix(caps, "\n</output_capabilities>") ||
+		!strings.Contains(caps, "mermaid") ||
+		!strings.Contains(caps, "LaTeX math") {
+		t.Fatalf("unexpected default capabilities block:\n%s", caps)
+	}
+
+	if got.RenderCapabilitiesBlock() != caps {
+		t.Fatal("expected deterministic capabilities block rendering")
+	}
+
+	if got.RenderAppendBlock() != "" {
+		t.Fatalf("expected empty append block by default, got %q", got.RenderAppendBlock())
+	}
+
+	// 2. Global disables mermaid while keeping math enabled and adds append + unknown feature.
+	globalPath, err := workspace.GlobalSettingsPath()
+	if err != nil {
+		t.Fatalf("GlobalSettingsPath: %v", err)
+	}
+
+	if err := os.MkdirAll(filepath.Dir(globalPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	globalJSON := "{\n" +
+		"  \"prompts\": {\n" +
+		"    \"features\": {\n" +
+		"      \"mermaid\": false,\n" +
+		"      \"unknown_future_flag\": true\n" +
+		"    },\n" +
+		"    \"append\": [\n" +
+		"      \"  Prefer concise explanations.  \",\n" +
+		"      \"   \",\n" +
+		"      \"Use metric units.\"\n" +
+		"    ]\n" +
+		"  }\n" +
+		"}\n"
+	if err := os.WriteFile(globalPath, []byte(globalJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err = workspace.LoadEffectivePrompts(rootDir)
+	if err != nil {
+		t.Fatalf("LoadEffectivePrompts (global): %v", err)
+	}
+
+	if got.FeatureEnabled("mermaid") || !got.FeatureEnabled("math") {
+		t.Fatalf("expected mermaid=false, math=true, got %+v", got.Features)
+	}
+
+	caps = got.RenderCapabilitiesBlock()
+	if strings.Contains(caps, "mermaid") || !strings.Contains(caps, "LaTeX math") {
+		t.Fatalf("unexpected capabilities block after global disable:\n%s", caps)
+	}
+
+	if strings.Contains(caps, "unknown_future_flag") {
+		t.Fatalf("unknown feature key leaked into capabilities block:\n%s", caps)
+	}
+
+	// 3. Project override re-enables mermaid, disables math, and appends after global.
+	projectPath, err := workspace.ProjectSettingsPath(rootDir)
+	if err != nil {
+		t.Fatalf("ProjectSettingsPath: %v", err)
+	}
+
+	if err := os.MkdirAll(filepath.Dir(projectPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	projectJSON := "{\n" +
+		"  \"prompts\": {\n" +
+		"    \"features\": {\n" +
+		"      \"mermaid\": true,\n" +
+		"      \"math\": false\n" +
+		"    },\n" +
+		"    \"append\": [\n" +
+		"      \"\",\n" +
+		"      \"Focus on Go 1.27 idioms.\"\n" +
+		"    ]\n" +
+		"  }\n" +
+		"}\n"
+	if err := os.WriteFile(projectPath, []byte(projectJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err = workspace.LoadEffectivePrompts(rootDir)
+	if err != nil {
+		t.Fatalf("LoadEffectivePrompts (project): %v", err)
+	}
+
+	if !got.FeatureEnabled("mermaid") || got.FeatureEnabled("math") {
+		t.Fatalf("expected mermaid=true, math=false, got %+v", got.Features)
+	}
+
+	caps = got.RenderCapabilitiesBlock()
+	if !strings.Contains(caps, "mermaid") || strings.Contains(caps, "LaTeX math") {
+		t.Fatalf("unexpected capabilities block after project override:\n%s", caps)
+	}
+
+	wantAppend := "<user_instructions>\n" +
+		"- Prefer concise explanations.\n" +
+		"- Use metric units.\n" +
+		"- Focus on Go 1.27 idioms.\n" +
+		"</user_instructions>"
+	if gotAppend := got.RenderAppendBlock(); gotAppend != wantAppend {
+		t.Fatalf("RenderAppendBlock() =\n%s\nwant:\n%s", gotAppend, wantAppend)
+	}
+
+	// 4. Disabling all features produces an empty capabilities block.
+	disableAll := "{\n" +
+		"  \"prompts\": {\n" +
+		"    \"features\": {\n" +
+		"      \"mermaid\": false,\n" +
+		"      \"math\": false\n" +
+		"    }\n" +
+		"  }\n" +
+		"}\n"
+	if err := os.WriteFile(projectPath, []byte(disableAll), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err = workspace.LoadEffectivePrompts(rootDir)
+	if err != nil {
+		t.Fatalf("LoadEffectivePrompts (disable all): %v", err)
+	}
+
+	if got.RenderCapabilitiesBlock() != "" {
+		t.Fatalf("expected empty capabilities block when all disabled, got %q", got.RenderCapabilitiesBlock())
+	}
+}
+
+func TestUpdateGlobalAttributionPreservesPromptsAndMalformedFallsBack(t *testing.T) {
+	testutils.SetupXDG(t, "settings-preserve-prompts")
+	dir := t.TempDir()
+
+	globalPath, err := workspace.GlobalSettingsPath()
+	if err != nil {
+		t.Fatalf("GlobalSettingsPath: %v", err)
+	}
+
+	if err := os.MkdirAll(filepath.Dir(globalPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	seed := "{\n" +
+		"  \"prompts\": {\n" +
+		"    \"features\": {\n" +
+		"      \"mermaid\": false\n" +
+		"    },\n" +
+		"    \"append\": [\n" +
+		"      \"Always explain tradeoffs.\"\n" +
+		"    ]\n" +
+		"  }\n" +
+		"}\n"
+	if err := os.WriteFile(globalPath, []byte(seed), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := workspace.UpdateGlobalAttribution(api.DefaultAttributionSettings()); err != nil {
+		t.Fatalf("UpdateGlobalAttribution: %v", err)
+	}
+
+	loaded, err := workspace.LoadGlobalSettings()
+	if err != nil {
+		t.Fatalf("LoadGlobalSettings: %v", err)
+	}
+
+	if loaded.Prompts == nil ||
+		loaded.Prompts.Features["mermaid"] ||
+		len(loaded.Prompts.Append) != 1 ||
+		loaded.Prompts.Append[0] != "Always explain tradeoffs." {
+		t.Fatalf("expected prompts preserved across UpdateGlobalAttribution, got %+v", loaded.Prompts)
+	}
+
+	cloned := loaded.Prompts.Clone()
+	cloned.Features["mermaid"] = true
+	cloned.Append[0] = "mutated"
+
+	if loaded.Prompts.Features["mermaid"] || loaded.Prompts.Append[0] != "Always explain tradeoffs." {
+		t.Fatal("PromptSettings.Clone did not deep copy fields")
+	}
+
+	ws, err := workspace.Open(t.Context(), dir)
+	if err != nil {
+		t.Fatalf("workspace.Open: %v", err)
+	}
+
+	if ws.Catalog().Prompts().FeatureEnabled("mermaid") || !ws.Prompts().FeatureEnabled("math") {
+		t.Fatalf("expected ws prompts mermaid=false, math=true, got %+v", ws.Prompts())
+	}
+
+	// Malformed settings.json must fall back cleanly to DefaultPrompts().
+	if err := os.WriteFile(globalPath, []byte("{bad-json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	wsMalformed, err := workspace.Open(t.Context(), dir)
+	if err != nil {
+		t.Fatalf("workspace.Open failed on malformed settings.json: %v", err)
+	}
+
+	defPrompts := wsMalformed.Catalog().Prompts()
+	if !defPrompts.FeatureEnabled("mermaid") || !defPrompts.FeatureEnabled("math") {
+		t.Fatalf("expected DefaultPrompts() fallback on malformed settings.json, got %+v", defPrompts)
+	}
+}

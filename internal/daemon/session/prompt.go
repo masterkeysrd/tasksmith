@@ -152,6 +152,23 @@ func (s *Session) attribution() workspace.Attribution {
 	return attr
 }
 
+func (s *Session) prompts() workspace.EffectivePrompts {
+	rootDir := s.workspace.RootDir()
+
+	prompts, err := workspace.LoadEffectivePrompts(rootDir)
+	if err != nil {
+		s.logger.Warn(
+			"failed to load prompt settings",
+			log.String("root", rootDir),
+			log.String("error", err.Error()),
+		)
+
+		return s.workspace.Catalog().Prompts()
+	}
+
+	return prompts
+}
+
 func (s *Session) baseRenderGlobals() map[string]any {
 	return workspace.RenderGlobals(
 		s.runtimeEnv(),
@@ -207,6 +224,20 @@ func (s *Session) renderSystemPrompt(agentName string, baseGlobals map[string]an
 	// `<workspace_rules>` inside the rules_and_guidelines description.
 	if resolved != nil && len(resolved.Rules) > 0 && !strings.Contains(agentPrompt, "<workspace_rules>\n") {
 		if block := renderWorkspaceRules(resolved, cat, globals); block != "" {
+			parts = append(parts, block)
+		}
+	}
+
+	if s.ParentID == "" && agentName != workspace.AgentNameTitleGenerator {
+		prompts := s.prompts()
+
+		if block := prompts.RenderCapabilitiesBlock(); block != "" &&
+			!strings.Contains(agentPrompt, "<output_capabilities>\n") {
+			parts = append(parts, block)
+		}
+
+		if block := prompts.RenderAppendBlock(); block != "" &&
+			!strings.Contains(agentPrompt, "<user_instructions>\n") {
 			parts = append(parts, block)
 		}
 	}

@@ -23,9 +23,30 @@ func TestCLISettingsTipsRoundTripPreservesAttribution(t *testing.T) {
 		t.Fatal("expected LoadTipsEnabled default to be true when settings.json is absent")
 	}
 
-	// Seed settings.json via daemon UpdateGlobalAttribution with angle brackets.
+	// Seed settings.json via daemon UpdateGlobalAttribution with angle brackets
+	// and verify prompts survive CLI updates too.
 	if err := workspace.UpdateGlobalAttribution(api.DefaultAttributionSettings()); err != nil {
 		t.Fatalf("UpdateGlobalAttribution: %v", err)
+	}
+
+	globalPath, err := workspace.GlobalSettingsPath()
+	if err != nil {
+		t.Fatalf("GlobalSettingsPath: %v", err)
+	}
+
+	rawSeed, err := os.ReadFile(globalPath)
+	if err != nil {
+		t.Fatalf("read seeded settings.json: %v", err)
+	}
+
+	injected := strings.Replace(
+		string(rawSeed),
+		"\n}",
+		",\n  \"prompts\": {\n    \"features\": {\n      \"mermaid\": false\n    }\n  }\n}",
+		1,
+	)
+	if err := os.WriteFile(globalPath, []byte(injected), 0o600); err != nil {
+		t.Fatalf("write seeded prompts: %v", err)
 	}
 
 	// Disable tips from CLI and verify attribution + unescaped angle brackets survive.
@@ -41,7 +62,7 @@ func TestCLISettingsTipsRoundTripPreservesAttribution(t *testing.T) {
 		t.Fatal("expected LoadTipsEnabled() to return false after save")
 	}
 
-	globalPath, err := workspace.GlobalSettingsPath()
+	globalPath, err = workspace.GlobalSettingsPath()
 	if err != nil {
 		t.Fatalf("GlobalSettingsPath: %v", err)
 	}
@@ -78,6 +99,10 @@ func TestCLISettingsTipsRoundTripPreservesAttribution(t *testing.T) {
 
 	if wsSettings.CLI == nil || wsSettings.CLI.TipsEnabled() {
 		t.Fatalf("expected cli.tips=false in workspace settings, got %+v", wsSettings.CLI)
+	}
+
+	if wsSettings.Prompts == nil || wsSettings.Prompts.Features["mermaid"] {
+		t.Fatalf("expected prompts.features.mermaid=false preserved after SaveTipsEnabled, got %+v", wsSettings.Prompts)
 	}
 
 	// Now update attribution from daemon side and verify cli.tips=false survives.

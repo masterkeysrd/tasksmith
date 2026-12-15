@@ -380,3 +380,98 @@ func TestMarkdownAttachmentContext(t *testing.T) {
 		}
 	}
 }
+
+func TestMarkdownMermaidBlock(t *testing.T) {
+	source := "Here is a flow:\n\n```mermaid\ngraph LR\n  A[Client] --> B[BackgroundDaemonService]\n```\n"
+
+	wide := testutils.Render(t, components.Markdown.Props(components.MarkdownProps{
+		Source: source,
+	}), 80, 16)
+
+	if !strings.Contains(wide, "Client") ||
+		!strings.Contains(wide, "Daemon") ||
+		!strings.Contains(wide, "┏") ||
+		!strings.Contains(wide, "▶") ||
+		strings.Contains(wide, "READONLY") {
+		t.Fatalf("expected rendered mermaid diagram at wide width:\n%s", wide)
+	}
+
+	narrow := testutils.Render(t, components.Markdown.Props(components.MarkdownProps{
+		Source: source,
+	}), 24, 20)
+
+	if !strings.Contains(narrow, "graph LR") ||
+		!strings.Contains(narrow, "A[Client] -->") ||
+		strings.Contains(narrow, "▶") {
+		t.Fatalf("expected CodeBlock fallback at narrow width:\n%s", narrow)
+	}
+
+	if normalized := normalizeAlertText(narrow); !strings.Contains(normalized, "Mermaid diagram needs at least") ||
+		!strings.Contains(normalized, "(current: 24) — showing source.") {
+		t.Fatalf("expected width fallback Alert notice at narrow width:\n%s", narrow)
+	}
+
+	plainNarrow := testutils.Render(t, components.Markdown.Props(components.MarkdownProps{
+		Source:          source,
+		PlainCodeBlocks: true,
+	}), 24, 16)
+
+	if !strings.Contains(plainNarrow, "  graph LR") ||
+		strings.Contains(plainNarrow, "    graph LR") ||
+		!strings.Contains(plainNarrow, "\n┃ Mermaid diagram") {
+		t.Fatalf("expected plain CodeBlock fallback with Alert at narrow width:\n%s", plainNarrow)
+	}
+}
+
+func TestMarkdownMermaidQuotedEdgeLabels(t *testing.T) {
+	source := strings.Join([]string{
+		"```mermaid",
+		"flowchart LR",
+		`  UI["Client UI"] -->|"HTTP over Unix socket"| Daemon["Local daemon"]`,
+		`  Daemon -->|"Live events over SSE"| UI`,
+		"```",
+	}, "\n")
+
+	env := testutils.NewEnv(t, 120, 18)
+	out := env.Render(components.Markdown.Props(components.MarkdownProps{
+		Source: source,
+	}))
+
+	if strings.Contains(out, `"`) {
+		t.Fatalf("expected outer edge-label quotes stripped in markdown mermaid block:\n%s", out)
+	}
+
+	for _, want := range []string{
+		"Client UI",
+		"Local daemon",
+		"┃━ HTTP over Unix socket ━▶┃",
+		" Live events over SSE ",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q in markdown mermaid output:\n%s", want, out)
+		}
+	}
+
+	if strings.Contains(out, "HTTP━") || strings.Contains(out, "Live━") {
+		t.Fatalf("horizontal connector bled through edge-label spaces:\n%s", out)
+	}
+
+	foundLabel := false
+
+	for y, line := range strings.Split(out, "\n") {
+		if x := firstCellIndex(line, "HTTP over Unix socket"); x >= 0 {
+			cell := env.Backend.LastFrame().Surface.CellAt(x, y)
+			if cell.Style&backend.CellItalic == 0 {
+				t.Fatalf("expected italic edge label in markdown mermaid block:\n%s", out)
+			}
+
+			foundLabel = true
+
+			break
+		}
+	}
+
+	if !foundLabel {
+		t.Fatalf("did not locate edge label coordinates in markdown mermaid output:\n%s", out)
+	}
+}

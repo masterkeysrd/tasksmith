@@ -133,12 +133,16 @@ type Catalog struct {
 	// attribution caches the workspace's effective git commit/PR attribution
 	// settings from global and per-workspace settings.json.
 	attribution atomic.Pointer[Attribution]
+
+	// prompts caches the workspace's effective prompt feature flags and
+	// appended user instructions from global and per-workspace settings.json.
+	prompts atomic.Pointer[EffectivePrompts]
 }
 
 // NewCatalog constructs a Catalog proxying reg for the given cwd and rootDir,
 // pre-materializing all effective resources in lock-free memdb stores.
 func NewCatalog(reg *warp.Registry, cwd, rootDir string) *Catalog {
-	return newCatalogWithEnv(reg, cwd, rootDir, nil, nil)
+	return newCatalogWithEnv(reg, cwd, rootDir, nil, nil, nil)
 }
 
 func newCatalogWithEnv(
@@ -146,6 +150,7 @@ func newCatalogWithEnv(
 	cwd, rootDir string,
 	env *RuntimeEnv,
 	attr *Attribution,
+	prompts *EffectivePrompts,
 ) *Catalog {
 	c := &Catalog{
 		registry:   reg,
@@ -172,10 +177,31 @@ func newCatalogWithEnv(
 		c.attribution.Store(&cp)
 	}
 
+	if prompts != nil {
+		cp := prompts.clone()
+		c.prompts.Store(&cp)
+	}
+
 	c.state.Store(&catalogState{toolTokens: make(map[string]int)})
 	c.populate()
 
 	return c
+}
+
+// SetPrompts replaces the cached prompt preferences snapshot on this catalog.
+func (c *Catalog) SetPrompts(prompts EffectivePrompts) {
+	cp := prompts.clone()
+	c.prompts.Store(&cp)
+}
+
+// Prompts returns the catalog's cached prompt preferences snapshot, falling
+// back to [DefaultPrompts] when unset.
+func (c *Catalog) Prompts() EffectivePrompts {
+	if p := c.prompts.Load(); p != nil {
+		return p.clone()
+	}
+
+	return DefaultPrompts()
 }
 
 // SetAttribution replaces the cached attribution snapshot used when rendering

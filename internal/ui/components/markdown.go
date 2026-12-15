@@ -592,13 +592,22 @@ func (r *markdownRenderer) block(n ast.Node) kx.Node {
 		}
 		plain := r.props.PlainCodeBlocks || r.scheme.Transparent
 
-		return CodeBlock.Props(CodeBlockProps{
+		cbProps := CodeBlockProps{
 			Code:       strings.TrimRight(string(n.Lines().Value(r.src)), "\n"),
 			Lang:       lang,
 			HideHeader: plain,
 			Compact:    plain,
 			Style:      sheet.NoGap.When(n.NextSibling() != nil, sheet.Gap).When(plain, sheet.Indent),
-		})
+		}
+		if strings.EqualFold(lang, "mermaid") {
+			return MermaidDiagram.Props(MermaidDiagramProps{
+				Source:   cbProps.Code,
+				Fallback: cbProps,
+				Style:    cbProps.Style,
+			})
+		}
+
+		return CodeBlock.Props(cbProps)
 	case *ast.List:
 		return MarkdownList.Props(MarkdownListProps{
 			List:        node,
