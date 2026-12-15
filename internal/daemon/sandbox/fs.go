@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/masterkeysrd/tasksmith/internal/core/fsutils"
-	"golang.org/x/sys/unix"
 )
 
 func (s *session) isSessionWritePath(absPath string) bool {
@@ -210,40 +209,9 @@ func (f *sandboxFS) OpenNoFollow(ctx context.Context, path string) (fs.File, err
 		return nil, fmt.Errorf("sandbox: %q is not a regular file", path)
 	}
 
-	root, err := os.Open(f.s.workDir)
+	cur, err := openNoFollowRegular(f.s.workDir, rel, path)
 	if err != nil {
 		return nil, err
-	}
-	defer func() { _ = root.Close() }()
-
-	const flags = unix.O_RDONLY | unix.O_NOFOLLOW | unix.O_CLOEXEC | unix.O_NONBLOCK | unix.O_NOCTTY
-
-	cur := root
-	for part := range strings.SplitSeq(rel, string(filepath.Separator)) {
-		fd, openErr := unix.Openat(int(cur.Fd()), part, flags, 0)
-		if cur != root {
-			_ = cur.Close()
-		}
-
-		if openErr != nil {
-			if errors.Is(openErr, unix.ELOOP) {
-				return nil, fmt.Errorf("%w: symlink at %q", ErrPathEscape, path)
-			}
-
-			return nil, openErr
-		}
-		cur = os.NewFile(uintptr(fd), filepath.Join(cur.Name(), part))
-	}
-
-	info, err := cur.Stat()
-	if err != nil {
-		_ = cur.Close()
-		return nil, err
-	}
-
-	if !info.Mode().IsRegular() {
-		_ = cur.Close()
-		return nil, fmt.Errorf("sandbox: %q is not a regular file", path)
 	}
 
 	return &sandboxFile{File: cur, readOnly: true}, nil

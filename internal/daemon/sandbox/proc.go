@@ -13,7 +13,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -168,13 +167,13 @@ func resolveExecutable(cmdName, pathEnv, workDir string) (string, error) {
 	return "", fmt.Errorf("sandbox: executable %q not found in sandbox PATH", name)
 }
 
-func (p *sandboxProc) prepareExecCmd(cmd Command) (*exec.Cmd, error) {
+func (p *sandboxProc) prepareExecCmd(cmd Command) (*exec.Cmd, *procTree, error) {
 	if p.s.isClosed() {
-		return nil, ErrSandboxClosed
+		return nil, nil, ErrSandboxClosed
 	}
 
 	if cmd.Unsandboxed && (cmd.ReadOnly || p.s.readOnly.Load()) {
-		return nil, fmt.Errorf(
+		return nil, nil, fmt.Errorf(
 			"%w: unsandboxed execution is not allowed when the command or session is read-only",
 			ErrReadOnly,
 		)
@@ -182,7 +181,7 @@ func (p *sandboxProc) prepareExecCmd(cmd Command) (*exec.Cmd, error) {
 
 	targetDir, err := p.resolveWorkDir(cmd.Dir)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	p.s.envMu.Lock()
@@ -190,11 +189,11 @@ func (p *sandboxProc) prepareExecCmd(cmd Command) (*exec.Cmd, error) {
 
 	if p.s.mode == ModeNative && !cmd.Unsandboxed {
 		if err := p.s.ensureTempDirLocked(); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 
 		if err := p.s.ensureNetProxyLocked(); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 
@@ -202,7 +201,7 @@ func (p *sandboxProc) prepareExecCmd(cmd Command) (*exec.Cmd, error) {
 
 	resolvedBin, err := resolveExecutable(cmd.Name, pathEnv, targetDir)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	bin := resolvedBin
@@ -213,18 +212,21 @@ func (p *sandboxProc) prepareExecCmd(cmd Command) (*exec.Cmd, error) {
 
 		bin, args, wrapErr = wrapNativeCommand(p.s, targetDir, resolvedBin, args, cmd.ReadOnly)
 		if wrapErr != nil {
-			return nil, wrapErr
+			return nil, nil, wrapErr
 		}
+	}
+
+	tree, err := newProcTree()
+	if err != nil {
+		return nil, nil, err
 	}
 
 	execCmd := exec.Command(bin, args...)
 	execCmd.Dir = targetDir
 	execCmd.Env = envSlice
-	execCmd.SysProcAttr = &syscall.SysProcAttr{
-		Setpgid: true,
-	}
+	tree.prepareCmd(execCmd)
 
-	return execCmd, nil
+	return execCmd, tree, nil
 }
 
 func (p *sandboxProc) Exec(ctx context.Context, cmd Command) (*ExecResult, error) {
@@ -271,8 +273,9 @@ func (p *sandboxProc) Exec(ctx context.Context, cmd Command) (*ExecResult, error
 	close(watchDone)
 	close(procHandle.done)
 
-	// Reap any leftover child processes in the process group.
-	_ = syscall.Kill(-pid, syscall.SIGKILL)
+	// Reap any leftover child processes in the process group / job.
+	_ = procHandle.tree.killTree()
+	_ = procHandle.tree.close()
 	p.unregister(pid)
 
 	duration := time.Since(procHandle.start)
@@ -317,7 +320,7 @@ func (p *sandboxProc) startExec(cmd Command, stdoutBuf, stderrBuf *bytes.Buffer)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	execCmd, err := p.prepareExecCmd(cmd)
+	execCmd, tree, err := p.prepareExecCmd(cmd)
 	if err != nil {
 		return nil, err
 	}
@@ -341,6 +344,15 @@ func (p *sandboxProc) startExec(cmd Command, stdoutBuf, stderrBuf *bytes.Buffer)
 	start := time.Now()
 
 	if err := execCmd.Start(); err != nil {
+		_ = tree.close()
+		return nil, err
+	}
+
+	if err := tree.attach(execCmd.Process); err != nil {
+		_ = execCmd.Process.Kill()
+		_ = execCmd.Wait()
+		_ = tree.close()
+
 		return nil, err
 	}
 
@@ -348,6 +360,7 @@ func (p *sandboxProc) startExec(cmd Command, stdoutBuf, stderrBuf *bytes.Buffer)
 	procHandle := &sandboxProcess{
 		p:     p,
 		cmd:   execCmd,
+		tree:  tree,
 		pid:   pid,
 		start: start,
 		done:  make(chan struct{}),
@@ -369,19 +382,22 @@ func (p *sandboxProc) Start(ctx context.Context, cmd Command) (Process, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	execCmd, err := p.prepareExecCmd(cmd)
+	execCmd, tree, err := p.prepareExecCmd(cmd)
 	if err != nil {
 		return nil, err
 	}
 
 	stdinPipe, err := execCmd.StdinPipe()
 	if err != nil {
+		_ = tree.close()
 		return nil, err
 	}
 
 	stdoutPipe, err := execCmd.StdoutPipe()
 	if err != nil {
 		_ = stdinPipe.Close()
+		_ = tree.close()
+
 		return nil, err
 	}
 
@@ -389,6 +405,7 @@ func (p *sandboxProc) Start(ctx context.Context, cmd Command) (Process, error) {
 	if err != nil {
 		_ = stdinPipe.Close()
 		_ = stdoutPipe.Close()
+		_ = tree.close()
 
 		return nil, err
 	}
@@ -399,6 +416,18 @@ func (p *sandboxProc) Start(ctx context.Context, cmd Command) (Process, error) {
 		_ = stdinPipe.Close()
 		_ = stdoutPipe.Close()
 		_ = stderrPipe.Close()
+		_ = tree.close()
+
+		return nil, err
+	}
+
+	if err := tree.attach(execCmd.Process); err != nil {
+		_ = stdinPipe.Close()
+		_ = stdoutPipe.Close()
+		_ = stderrPipe.Close()
+		_ = execCmd.Process.Kill()
+		_ = execCmd.Wait()
+		_ = tree.close()
 
 		return nil, err
 	}
@@ -407,6 +436,7 @@ func (p *sandboxProc) Start(ctx context.Context, cmd Command) (Process, error) {
 	procHandle := &sandboxProcess{
 		p:      p,
 		cmd:    execCmd,
+		tree:   tree,
 		pid:    pid,
 		start:  start,
 		stdin:  stdinPipe,
@@ -445,7 +475,7 @@ func (p *sandboxProc) closeAll() error {
 	var errs []error
 
 	for _, proc := range procs {
-		if err := proc.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) && !errors.Is(err, syscall.ESRCH) {
+		if err := proc.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
 			errs = append(errs, err)
 		}
 	}
@@ -457,6 +487,7 @@ func (p *sandboxProc) closeAll() error {
 type sandboxProcess struct {
 	p        *sandboxProc
 	cmd      *exec.Cmd
+	tree     *procTree
 	pid      int
 	start    time.Time
 	stdin    io.WriteCloser
@@ -488,7 +519,8 @@ func (sp *sandboxProcess) Wait() (*ExecResult, error) {
 	sp.waitOnce.Do(func() {
 		waitErr := sp.cmd.Wait()
 		close(sp.done)
-		_ = syscall.Kill(-sp.pid, syscall.SIGKILL)
+		_ = sp.tree.killTree()
+		_ = sp.tree.close()
 		sp.p.unregister(sp.pid)
 
 		duration := time.Since(sp.start)
@@ -512,26 +544,11 @@ func (sp *sandboxProcess) Wait() (*ExecResult, error) {
 }
 
 func (sp *sandboxProcess) Signal(sig os.Signal) error {
-	sysSig, ok := sig.(syscall.Signal)
-	if !ok {
-		return sp.cmd.Process.Signal(sig)
-	}
-
-	err := syscall.Kill(-sp.pid, sysSig)
-	if errors.Is(err, syscall.ESRCH) {
-		return os.ErrProcessDone
-	}
-
-	return err
+	return sp.tree.signal(sig)
 }
 
 func (sp *sandboxProcess) Kill() error {
-	err := syscall.Kill(-sp.pid, syscall.SIGKILL)
-	if errors.Is(err, syscall.ESRCH) {
-		return nil
-	}
-
-	return err
+	return sp.tree.killTree()
 }
 
 func exitCodeFromError(err error) int {
