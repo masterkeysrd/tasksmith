@@ -80,6 +80,7 @@ var PermissionPartsPrompt = kx.FC("PermissionPartsPrompt", func(props Permission
 	scopeTag := fmt.Sprintf("[%s]", cur.Scope)
 	canAllowAllOnce := step < len(uncovered)-1
 	repeatHint := permissionRepeatHint(props.Request)
+	reviewReason := permissionReviewReasonLine(props.Request)
 	menuItems := buildPartMenuItems(patterns, scopeTag, canAllowAllOnce, props.OnAcceptEdits != nil, &sheet.Scope)
 	menuIndex := components.ClampCursor(cur.MenuIndex, len(menuItems))
 
@@ -179,6 +180,9 @@ var PermissionPartsPrompt = kx.FC("PermissionPartsPrompt", func(props Permission
 		}),
 		kx.If(repeatHint != "", func() kx.Node {
 			return term.Box.Style(sheet.Row, term.Span.Style(sheet.Hint, kx.Text(repeatHint)))
+		}),
+		kx.If(reviewReason != "", func() kx.Node {
+			return term.Box.Style(sheet.Row, term.Span.Style(sheet.Muted, kx.Text(reviewReason)))
 		}),
 		trail.Newline(1),
 		components.ActionMenu.Props(components.ActionMenuProps{

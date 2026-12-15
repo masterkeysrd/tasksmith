@@ -4081,6 +4081,7 @@ type autoReviewer struct {
 	intents    []string
 	approveFor string
 	approveAll bool
+	reasonCode string
 }
 
 func (r *autoReviewer) Review(ctx context.Context, req permreview.ReviewRequest) permreview.Result {
@@ -4090,7 +4091,12 @@ func (r *autoReviewer) Review(ctx context.Context, req permreview.ReviewRequest)
 
 	r.intents = append(r.intents, req.UserIntent)
 	if !r.approveAll && (r.approveFor == "" || !strings.Contains(req.Request.Target, r.approveFor)) {
-		return permreview.Result{Verdict: permreview.VerdictDefer, ReasonCode: permreview.ReasonDeferred}
+		reason := r.reasonCode
+		if reason == "" {
+			reason = permreview.ReasonDeferred
+		}
+
+		return permreview.Result{Verdict: permreview.VerdictDefer, ReasonCode: reason}
 	}
 
 	return permreview.Result{
@@ -5166,6 +5172,147 @@ func TestLastUserIntentTextShortFollowUpAndCropping(t *testing.T) {
 
 	if len(gotLong) > 900 {
 		t.Fatalf("cropped multi-turn intent unexpectedly long: len=%d", len(gotLong))
+	}
+}
+
+func TestLastUserIntentTextEnrichesBriefReplyWithPrecedingAssistantContext(t *testing.T) {
+	longTail := "Should I update .agents/rules/docs.rule.md and run make test unsandboxed?"
+	longAssistant := strings.Repeat("background analysis ", 60) + longTail
+
+	sBrief := harness.State{
+		Messages: message.MessageList{
+			message.NewUserText("Update the documentation"),
+			&message.Assistant{Content: message.Content{
+				&message.ThinkingBlock{Thinking: "hidden reasoning"},
+				&message.ToolCall{ID: "tc-1", Name: "view"},
+				&message.TextBlock{Text: longAssistant},
+			}},
+			message.NewUserText("yes"),
+		},
+	}
+
+	gotBrief := sBrief.LastUserIntentText()
+	if !strings.Contains(gotBrief, "[prev] Update the documentation") {
+		t.Fatalf("missing prior user turn in brief intent:\n%s", gotBrief)
+	}
+
+	if !strings.Contains(gotBrief, "Prior assistant context: …") || !strings.Contains(gotBrief, longTail) {
+		t.Fatalf("expected tail excerpt of preceding assistant proposal:\n%s", gotBrief)
+	}
+
+	if strings.Contains(gotBrief, "hidden reasoning") {
+		t.Fatalf("reasoning block leaked into user_intent:\n%s", gotBrief)
+	}
+
+	if !strings.HasSuffix(gotBrief, "\nLatest user message: yes") {
+		t.Fatalf("expected Latest user message suffix, got:\n%s", gotBrief)
+	}
+
+	// Long self-contained prompt (>120 runes) must not include assistant context.
+	longSelfContained := strings.Repeat("Please inspect internal/daemon/harness/graph.go carefully. ", 3)
+	sLong := harness.State{
+		Messages: message.MessageList{
+			message.NewUserText("Earlier request"),
+			&message.Assistant{Content: message.Content{&message.TextBlock{Text: "Earlier assistant reply"}}},
+			message.NewUserText(longSelfContained),
+		},
+	}
+
+	gotLong := sLong.LastUserIntentText()
+	if strings.Contains(gotLong, "Earlier assistant reply") || strings.Contains(gotLong, "Prior assistant context") {
+		t.Fatalf("long prompt unexpectedly included assistant context:\n%s", gotLong)
+	}
+}
+
+func TestAutoPermissionReviewerReceivesAssistantContextOnBriefYesAndPopulatesReviewReason(t *testing.T) {
+	ctx := context.Background()
+	db := openTestSQLite(t)
+	_, reg, perm := newTestToolsRegistry(t)
+	perm.SetMode(api.ModeAuto)
+	autoPerm := &reviewingPermManager{SessionManager: perm}
+
+	prov := &fakeProvider{
+		stepHandler: func(_ context.Context, _ *llm.Request, turn int) ([]message.AssistantChunk, error) {
+			if turn == 1 {
+				return []message.AssistantChunk{{
+					ID: "asst-proposal",
+					Content: []message.Block{&message.TextBlock{
+						Text: "Should I write needs-human.txt to apply the requested fix?",
+					}},
+					Done: true,
+				}}, nil
+			}
+
+			return []message.AssistantChunk{{
+				ID: "asst-call",
+				Content: []message.Block{
+					&message.ToolCall{ID: "call-defer", Name: "write", Args: map[string]any{
+						"path": "needs-human.txt", "content": "content",
+					}},
+				},
+				Done: true,
+			}}, nil
+		},
+	}
+
+	reviewer := &autoReviewer{
+		approveFor: "never-matches",
+		reasonCode: permreview.ReasonBelowThreshold,
+	}
+
+	h, err := harness.New(harness.Config{
+		ID:          "thread-permreview-brief-yes",
+		DB:          db,
+		Bash:        &fakeBashRunner{},
+		Spiller:     newTestSpiller(t),
+		Permissions: autoPerm,
+		Queue:       &fakeQueue{},
+		Logger:      log.Default(),
+		Reviewer:    reviewer,
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	if err := h.Configure(harness.NodeOptions{Model: newTestModel(t, prov), Tools: reg}); err != nil {
+		t.Fatalf("Configure: %v", err)
+	}
+
+	for _, err := range h.Stream(ctx, harness.Input{Message: message.NewUserText("check the workspace")}) {
+		if err != nil {
+			t.Fatalf("turn 1 Stream: %v", err)
+		}
+	}
+
+	var interrupted []api.PermissionRequest
+
+	for ev, err := range h.Stream(ctx, harness.Input{Message: message.NewUserText("yes")}) {
+		if err != nil {
+			t.Fatalf("turn 2 Stream: %v", err)
+		}
+
+		if intr, ok := ev.(harness.Interrupted); ok {
+			interrupted = intr.Permissions
+		}
+	}
+
+	intents := reviewer.recordedIntents()
+	if len(intents) != 1 {
+		t.Fatalf("reviewer calls = %d, want 1", len(intents))
+	}
+
+	if !strings.Contains(intents[0], "Prior assistant context: Should I write needs-human.txt") ||
+		!strings.Contains(intents[0], "Latest user message: yes") {
+		t.Fatalf("expected grounded assistant context in reviewer user_intent, got:\n%s", intents[0])
+	}
+
+	if len(interrupted) != 1 {
+		t.Fatalf("interrupted = %+v, want 1 permission request", interrupted)
+	}
+
+	wantReason := "auto-review: below confidence threshold"
+	if interrupted[0].ReviewReason != wantReason {
+		t.Fatalf("ReviewReason = %q, want %q", interrupted[0].ReviewReason, wantReason)
 	}
 }
 

@@ -394,6 +394,8 @@ func (s State) LastUserMessageID() string {
 
 const (
 	latestUserIntentMaxRunes     = 600
+	briefUserIntentMaxRunes      = 120
+	priorAssistantMaxBytes       = 800
 	shortUserIntentRuneThreshold = 200
 	priorShortUserIntentMaxRunes = 250
 	priorLongUserIntentMaxRunes  = 200
@@ -403,15 +405,20 @@ const (
 
 // LastUserIntentText returns a compact, token-budgeted projection of the most
 // recent genuine user prompt (plus up to 1–2 cropped prior genuine user turns
-// for follow-up context). Synthetic system messages (reminders, !cmd outputs,
-// tasks, compactions, subagent traffic), assistant messages, tool results, and
-// injected <system_reminders> blocks are excluded.
+// for follow-up context). When the latest user reply is brief (<= 120 runes),
+// it also includes a bounded tail excerpt of the immediately preceding
+// assistant message (if any) so short confirmations like "yes" retain what
+// was proposed. Synthetic system messages (reminders, !cmd outputs, tasks,
+// compactions, subagent traffic), tool results, and injected <system_reminders>
+// blocks are excluded.
 func (s State) LastUserIntentText() string {
 	var turns []string
 	var latestHasOverride bool
+	latestIdx := -1
+	prevUserIdx := -1
 
-	for _, m := range slices.Backward(s.Messages) {
-		u, ok := m.(*message.User)
+	for i, v := range slices.Backward(s.Messages) {
+		u, ok := v.(*message.User)
 		if !ok || u == nil || SystemKindOf(u) != "" {
 			continue
 		}
@@ -423,6 +430,7 @@ func (s State) LastUserIntentText() string {
 
 		if len(turns) == 0 {
 			latestHasOverride = hasOverride
+			latestIdx = i
 			turns = append(turns, text)
 
 			if hasOverride {
@@ -440,6 +448,10 @@ func (s State) LastUserIntentText() string {
 		if len(turns)-1 >= maxPrior {
 			break
 		}
+
+		if prevUserIdx < 0 {
+			prevUserIdx = i
+		}
 		turns = append(turns, text)
 	}
 
@@ -452,7 +464,13 @@ func (s State) LastUserIntentText() string {
 	}
 
 	latest := cropIntentRunes(turns[0], latestUserIntentMaxRunes)
-	if len(turns) == 1 {
+
+	var asstExcerpt string
+	if prevUserIdx >= 0 && utf8.RuneCountInString(strings.TrimSpace(turns[0])) <= briefUserIntentMaxRunes {
+		asstExcerpt = precedingAssistantExcerpt(s.Messages, prevUserIdx, latestIdx)
+	}
+
+	if len(turns) == 1 && asstExcerpt == "" {
 		return latest
 	}
 
@@ -461,13 +479,69 @@ func (s State) LastUserIntentText() string {
 		priorMax = priorShortUserIntentMaxRunes
 	}
 
-	lines := make([]string, 0, len(turns))
+	lines := make([]string, 0, len(turns)+1)
 	for i := len(turns) - 1; i >= 1; i-- {
 		lines = append(lines, "[prev] "+cropIntentRunes(turns[i], priorMax))
 	}
+
+	if asstExcerpt != "" {
+		lines = append(lines, "Prior assistant context: "+asstExcerpt)
+		lines = append(lines, "Latest user message: "+latest)
+
+		return strings.Join(lines, "\n")
+	}
+
 	lines = append(lines, "[latest] "+latest)
 
 	return strings.Join(lines, "\n")
+}
+
+func precedingAssistantExcerpt(msgs message.MessageList, prevUserIdx, latestIdx int) string {
+	for i := latestIdx - 1; i > prevUserIdx && i >= 0; i-- {
+		a, ok := msgs[i].(*message.Assistant)
+		if !ok || a == nil {
+			continue
+		}
+
+		if text := extractAssistantIntentText(a); text != "" {
+			return cropIntentTailBytes(text, priorAssistantMaxBytes)
+		}
+	}
+
+	return ""
+}
+
+func extractAssistantIntentText(a *message.Assistant) string {
+	var parts []string
+
+	for _, b := range a.Content {
+		tb, ok := b.(*message.TextBlock)
+		if !ok {
+			continue
+		}
+
+		text := strings.TrimSpace(tb.Text)
+		if text == "" {
+			continue
+		}
+		parts = append(parts, text)
+	}
+
+	return strings.Join(parts, "\n")
+}
+
+func cropIntentTailBytes(s string, maxBytes int) string {
+	s = strings.TrimSpace(s)
+	if maxBytes <= 0 || len(s) <= maxBytes {
+		return s
+	}
+
+	start := len(s) - maxBytes
+	for start < len(s) && !utf8.RuneStart(s[start]) {
+		start++
+	}
+
+	return "…" + strings.TrimSpace(s[start:])
 }
 
 func extractUserIntentMessage(u *message.User) (string, bool) {

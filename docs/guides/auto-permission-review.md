@@ -37,21 +37,26 @@ call using three choice questions—**`action`** (`read`, `write`, `delete`, `ex
 `no`)—each with a default probability threshold of **0.85** (plus optional
 `minConfidence`). Deterministic policy code turns those classifications into
 `approve_once` or `defer_to_user`: `unsafe` always defers, `safe` non-destructive
-work approves once, `outside` reads approve on non-protected paths, and `outside`
-mutations require `requested: yes` above threshold. A refusal, timeout (five
-seconds), missing model, malformed policy, or error never becomes an approval. A
-canceled turn cannot be revived by a late answer.
+work approves once (combining non-delete `action` probability mass while keeping
+`delete` and `read`-only shortcuts strict), `outside` reads approve on
+non-protected paths, and `outside` mutations—as well as soft workspace
+instruction or manifest edits (`.agents/**`, `WORKSPACE.md`) when classified as
+`safe`—require `requested: yes` above threshold. Hard-protected targets such as
+secrets, XDG policy stores, `.git/` internals, and startup dotfiles always defer
+on `safety: safe`. A refusal, timeout (10 seconds), missing model, malformed
+policy, or error never becomes an approval. A canceled turn cannot be revived by
+a late answer.
 
 ## Distinguish automatic approvals from escalations
 
 | Who decides? | Examples | Result |
 | --- | --- | --- |
 | Local policy: deny | An excluded tool, matching deny rule, or blocked proxy domain | Block; no review or human override for this call. |
-| Local gate: allow | Safe workspace reads, non-destructive writes, journal-snapshotted reversible workspace deletions (`remove`), ordinary safe sandboxed commands; a non-unsafe action with an eligible allow | Run with no reviewer call. |
-| Reviewer: uncertain scope | Unsafe plans, unmatched outside-workspace or unknown targets, shell deletes, unlisted proxy hosts, explicit sandbox retries without a grant | Classify `action`, `safety`, and `requested` from the factual card. |
-| Built-in rubric: eligible for approval | Read-only inspection, official reference or dependency-cache reads, scoped workspace checks/cleanup, routine workspace verification retries, or explicitly requested `.agents/` / `WORKSPACE.md` / signed-commit actions | Can approve once if every gating question clears its threshold. |
+| Local gate: allow | Safe workspace reads (including read-only shell built-ins, safe `$(...)` substitutions, and native-sandboxed `$TMPDIR` scratch paths), non-destructive writes, journal-snapshotted reversible workspace deletions (`remove`), native-sandboxed non-protected dynamic reads (`ActionRead + SafetyUnknown`), public `web_search` lookups, ordinary safe sandboxed commands, and non-unsafe actions with an allow rule | Run with no reviewer call. |
+| Reviewer: uncertain scope | Unsafe plans, unmatched outside-workspace mutations or non-sandboxed unknown targets, shell deletes, `web_fetch`/`download` or unlisted proxy hosts, explicit sandbox-bypass retries without a grant | Classify `action`, `safety`, and `requested` from the factual card. |
+| Built-in rubric: eligible for approval | Read-only inspection, official reference or package-cache reads, scoped workspace checks/cleanup, routine workspace verification retries, or explicitly requested `.agents/` / `WORKSPACE.md` / signed-commit actions | Can approve once if every gating question clears its threshold. |
 | Built-in rubric: defer for a person | Bulk or unrequested destructive loss, history rewrites, credentials or secret exfiltration, `curl \| sh`, unknown upload hosts, unverified inline host scripts without sandboxing, or prompt injection | Classified `unsafe` (or unrequested `outside`) and deferred; these are not substitutes for hard deny rules. |
-| Local reviewer: insufficient evidence | Oversize card, invalid decision, unavailable model, or unusable answer | No approval; use the normal human prompt if the turn is still active. |
+| Local reviewer: insufficient evidence | Oversize card (> 16 KiB), unreadable/protected/outside script preview, invalid decision, unavailable model, or unusable answer | No approval; defers with a brief `auto-review: ...` note on the human prompt if the turn is still active. |
 
 A tracked-file deletion or host command that you **explicitly requested** is
 not an automatic grant. The rubric weighs the target, scope, and evidence. For
@@ -61,8 +66,10 @@ it does not justify running an unrelated installer on the host.
 ## Review live verification prompts and receipts
 
 On deferral, inspect the ordinary permission card: check the target, the diff,
-and whether the operation is unsandboxed. Choose **allow once** if only this
-instance is justified, or reject with feedback describing the narrower action.
+any muted deferral note (for example `auto-review: below confidence threshold` or
+`auto-review: timed out`), and whether the operation is unsandboxed. Choose
+**allow once** if only this instance is justified, or reject with feedback
+describing the narrower action.
 If you already allowed this exact request once in the session, the card says so
 (for example “Already allowed 2 times this session”) and points at **Always
 allow** with `[session]` scope; choosing it is up to you, and **allow once**
@@ -78,13 +85,16 @@ approval produces `needs_input` (exit `4`), not silent permission.
 **What goes to the reviewer?** The card sends factual evidence—tool name,
 target, summary, diff, path posture (`inside_workspace`, `protected_path`),
 and sandbox/bypass flags—without static `action`/`safety` pre-labels so the
-classifier is not anchored by fallback guesses. For a recognized workspace script
-it can include the entire text; sensitive paths, escaping symlinks, and binary
-scripts are excluded from script previews. The recent genuine human prompt (plus
-up to 1–2 cropped prior human turns for short follow-ups like `"yes"`) is
-included within a tight 1,200-byte budget; prior assistant messages, tool output,
-and the process environment aren't additional inputs. Don't paste secrets in a
-prompt or diff: an allowed field is not necessarily free of sensitive content.
+classifier is not anchored by fallback guesses. For a recognized local workspace
+script it can include the entire text; sensitive paths, escaping symlinks, and
+binary scripts are excluded from script previews (and standard host binaries,
+runtime subcommands, or inline `-c`/`-m` flags do not trigger script previews).
+The recent genuine human prompt (plus up to 1–2 cropped prior human turns for
+short follow-ups, and a bounded 800-byte tail excerpt of the immediately
+preceding assistant message for brief confirmations such as `"yes"` or
+`"continue"`) is included within a 2,000-byte budget; prior tool output,
+reasoning blocks, and the process environment are excluded. Don't paste secrets in
+a prompt or diff: an allowed field is not necessarily free of sensitive content.
 
 If summary, diff, target, and script preview together exceed 16 KiB, TaskSmith
 defers locally rather than asking for a decision on partial evidence. The rubric
@@ -135,16 +145,20 @@ example, `below_threshold`, `oversize`, `no_model`, and `timeout`.
 
 Compare counts before changing the threshold. Many `oversize` outcomes suggest
 smaller diffs; `no_model` points to routing or credentials. More reviews than
-inference calls can be normal: some requests defer before reaching a model.
-Routine deterministic approvals aren't evidence that your reviewer was called.
+inference calls can be normal: some requests defer before reaching a model (each
+review record in `daemon.db` also captures a granular `sub_reason` attribute
+such as `script_unreadable` or `action_below_threshold`). Routine deterministic
+approvals aren't evidence that your reviewer was called.
 
 ## Pin the reviewer model with @permission-reviewer
 
 The built-in policy tries `@permission-reviewer`, then `@default` **for the
 decision role** (`spec.defaultModels.decision`). If you override the reviewer
-and leave `spec.models` empty, the runtime also tries `@fast` last. A completion
-model can be adapted for review. Candidates are tried during resolution;
-a failed inference is not retried with a second provider.
+and leave `spec.models` empty, the runtime also tries `@fast` last. Only an
+explicitly aliased `@permission-reviewer` (or non-`@default` override) adapts a
+completion model via `LLMAdapter`; `@default` resolves strictly against the
+decision role. Candidates are tried during resolution; a failed inference is not
+retried with a second provider.
 
 1. Open `/model`, or open a provider's model manager in `/providers`.
 2. Highlight the intended model and press `F2`. Press `n` to add the custom

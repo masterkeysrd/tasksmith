@@ -225,6 +225,7 @@ const (
 	AttrRevert     = "revert"
 
 	AttrOutcome      = "outcome"
+	AttrSubReason    = "sub_reason"
 	AttrRequestClass = "request_class"
 	AttrDecision     = "decision_scope"
 	AttrRubricDigest = "rubric_digest"

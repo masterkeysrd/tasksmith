@@ -18,8 +18,8 @@ import (
 )
 
 type PermissionPromptStyles struct {
-	Row, Header, Panel, Title, Scope, Hint, Warning, Tool, Delimiter, Secondary, Shell, Inspection style.Style
-	Subtitle, Target, CommandViewer, FeedbackRow, FeedbackLabel, Input                             style.Style
+	Row, Header, Panel, Title, Scope, Hint, Muted, Warning, Tool, Delimiter, Secondary, Shell, Inspection style.Style
+	Subtitle, Target, CommandViewer, FeedbackRow, FeedbackLabel, Input                                    style.Style
 }
 
 func NewPermissionPromptStyles(s *theme.Scheme) PermissionPromptStyles {
@@ -41,6 +41,7 @@ func NewPermissionPromptStyles(s *theme.Scheme) PermissionPromptStyles {
 			WhiteSpace(style.WhiteSpacePre),
 		Scope: scope.WhiteSpace(style.WhiteSpacePre),
 		Hint:  scope.WhiteSpace(style.WhiteSpacePreWrap),
+		Muted: c.Muted.WhiteSpace(style.WhiteSpacePreWrap),
 		Warning: c.Error.
 			Bold(true).
 			WhiteSpace(style.WhiteSpacePreWrap),
@@ -114,6 +115,7 @@ var PermissionCommandPrompt = kx.FC("PermissionCommandPrompt", func(props Permis
 	patterns := props.Request.GrantPatterns
 	hasParts := len(props.Request.Parts) > 0
 	repeatHint := permissionRepeatHint(props.Request)
+	reviewReason := permissionReviewReasonLine(props.Request)
 
 	totalRows := len(patterns) + 2
 	if props.OnAcceptEdits != nil {
@@ -225,6 +227,9 @@ var PermissionCommandPrompt = kx.FC("PermissionCommandPrompt", func(props Permis
 		}),
 		kx.If(repeatHint != "", func() kx.Node {
 			return term.Box.Style(sheet.Row, term.Span.Style(sheet.Hint, kx.Text(repeatHint)))
+		}),
+		kx.If(reviewReason != "", func() kx.Node {
+			return term.Box.Style(sheet.Row, term.Span.Style(sheet.Muted, kx.Text(reviewReason)))
 		}),
 		trail.Newline(1),
 		components.ActionMenu.Props(components.ActionMenuProps{
@@ -483,6 +488,15 @@ func permissionRepeatHint(req api.PermissionRequest) string {
 		count,
 		req.SuggestedScope,
 	)
+}
+
+func permissionReviewReasonLine(req api.PermissionRequest) string {
+	reason := strings.TrimSpace(req.ReviewReason)
+	if reason == "" {
+		return ""
+	}
+
+	return compactSingleLine(reason, 120)
 }
 
 func compactSingleLine(s string, maxRunes int) string {

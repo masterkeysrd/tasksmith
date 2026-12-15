@@ -813,3 +813,53 @@ func TestPermissionPromptFourPlusPartsCompactFallbackAndToggle(t *testing.T) {
 		t.Fatalf("decisions = %+v, want one whole-command allow once", got)
 	}
 }
+
+func TestPermissionPromptRendersReviewReasonOnSingleAndPartsCards(t *testing.T) {
+	st := testStore(t)
+
+	single := api.PermissionRequest{
+		ID:           "req-reason",
+		ToolCallID:   "call-reason",
+		ToolName:     "bash",
+		Action:       api.ActionExec,
+		Safety:       api.SafetyOutside,
+		Target:       "curl https://example.org",
+		Summary:      "Fetch external resource",
+		ReviewReason: "auto-review: below confidence threshold",
+	}
+
+	singleApp := testutils.NewApp(t, controller.Provider(st, PermissionPrompt.Props(PermissionPromptProps{
+		Request: single,
+	})), 100, 24)
+
+	if out := singleApp.Text(); !strings.Contains(out, "auto-review: below confidence threshold") {
+		t.Fatalf("expected ReviewReason on single PermissionPrompt, got:\n%s", out)
+	}
+
+	parts := api.PermissionRequest{
+		ID:           "req-parts-reason",
+		ToolCallID:   "call-parts-reason",
+		ToolName:     "bash",
+		Action:       api.ActionExec,
+		Target:       "go test ./... && git push origin main",
+		PerPart:      true,
+		ReviewReason: "auto-review: timed out",
+		Parts: []api.PermissionPart{
+			{ID: "p1", Command: "go test ./...", Covered: true},
+			{
+				ID:            "p2",
+				Command:       "git push origin main",
+				GrantPatterns: []string{"bash(git push *)"},
+			},
+		},
+		GrantPatterns: []string{"bash(git push *)"},
+	}
+
+	partsApp := testutils.NewApp(t, controller.Provider(st, PermissionPrompt.Props(PermissionPromptProps{
+		Request: parts,
+	})), 110, 30)
+
+	if out := partsApp.Text(); !strings.Contains(out, "auto-review: timed out") {
+		t.Fatalf("expected ReviewReason on PermissionPartsPrompt, got:\n%s", out)
+	}
+}

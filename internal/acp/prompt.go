@@ -536,6 +536,10 @@ func (a *agent) permission(
 		content = append(content, sdk.ToolContent(sdk.TextBlock(q.Diff)))
 	}
 
+	if q.ReviewReason != "" {
+		content = append(content, sdk.ToolContent(sdk.TextBlock(q.ReviewReason)))
+	}
+
 	if len(q.Parts) > 0 {
 		content = append(content, sdk.ToolContent(sdk.TextBlock(permissionPartsText(q))))
 	}

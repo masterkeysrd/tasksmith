@@ -626,6 +626,10 @@ type PermissionRequest struct {
 	// more uncovered parts collapse to a whole-command prompt with empty
 	// GrantPatterns) and the request is decided as a whole.
 	PerPart bool `json:"per_part,omitempty"`
+	// ReviewReason explains why the auto-mode permission reviewer deferred this
+	// request to the human prompt (for example "auto-review: timed out"). Empty
+	// when the reviewer did not run.
+	ReviewReason string `json:"review_reason,omitempty"`
 }
 
 // Clone returns a deep copy of the request, so queued or recorded copies never

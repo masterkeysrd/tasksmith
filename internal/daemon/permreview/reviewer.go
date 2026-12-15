@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -72,7 +73,7 @@ const (
 	systemDecisionQualifiedName = "system/Decision/" + workspace.PermissionReviewerDecisionName
 	// maxUserIntentBytes bounds the outbound user prompt text; conversational
 	// preamble beyond the budget is truncated with an explicit marker.
-	maxUserIntentBytes = 1200
+	maxUserIntentBytes = 2000
 	// maxCardEvidenceBytes bounds summary+diff+target+script_preview. Oversize
 	// cards defer locally with zero model calls — approving on truncated
 	// evidence is not an option, so evidence is never cut to fit.
@@ -125,10 +126,56 @@ type Result struct {
 	Receipt *api.PermissionReview
 	// ReasonCode is one of the Reason* constants.
 	ReasonCode string
+	// SubReason provides a granular deferral detail (such as
+	// "script_unreadable" or "action_below_threshold") for telemetry and
+	// user-facing deferral summaries.
+	SubReason string
 	// WarnOnce is populated when no eligible model is configured, the
 	// manifest is invalid, or the reviewer errored. The Service deduplicates
 	// warnings per session so it should be surfaced at most once per code.
 	WarnOnce string
+}
+
+// DeferralSummary maps a deferred review result to a concise user-facing note,
+// returning "" when res was approved or has no reason code.
+func DeferralSummary(res Result) string {
+	if res.Verdict == VerdictApproveOnce || res.ReasonCode == "" || res.ReasonCode == ReasonApproved {
+		return ""
+	}
+
+	switch res.ReasonCode {
+	case ReasonBelowThreshold:
+		return "auto-review: below confidence threshold"
+	case ReasonTimeout:
+		return "auto-review: timed out"
+	case ReasonOversize:
+		if res.SubReason == "script_oversize" {
+			return "auto-review: diff/evidence exceeds 16 KiB limit (script)"
+		}
+
+		return "auto-review: diff/evidence exceeds 16 KiB limit"
+	case ReasonNoModel:
+		return "auto-review: no reviewer model configured"
+	case ReasonInvalidManifest:
+		return "auto-review: invalid reviewer policy"
+	case ReasonCanceled:
+		return "auto-review: canceled"
+	case ReasonError:
+		return "auto-review: reviewer error"
+	case ReasonDeferred:
+		switch res.SubReason {
+		case "script_unreadable":
+			return "auto-review: deferred to human (script unreadable)"
+		case "script_outside_workspace":
+			return "auto-review: deferred to human (script outside workspace)"
+		case "script_protected":
+			return "auto-review: deferred to human (protected script path)"
+		default:
+			return "auto-review: deferred to human"
+		}
+	default:
+		return "auto-review: deferred to human"
+	}
 }
 
 // Reviewer evaluates one-shot permission cards in auto mode. Implementations
@@ -235,8 +282,12 @@ func newPriorApprovalsView(prior permissions.PriorApprovals) *priorApprovalsView
 // [VerdictDefer] so the caller falls through to the human permission flow.
 func (s *Service) Review(ctx context.Context, req ReviewRequest) Result {
 	start := time.Now()
-	deferred := func(reason, warn string) Result {
-		res := Result{Verdict: VerdictDefer, ReasonCode: reason}
+	deferred := func(reason, subReason, warn string) Result {
+		res := Result{
+			Verdict:    VerdictDefer,
+			ReasonCode: reason,
+			SubReason:  subReason,
+		}
 		if warn != "" {
 			res.WarnOnce = s.warnOnce(warn)
 		}
@@ -246,12 +297,12 @@ func (s *Service) Review(ctx context.Context, req ReviewRequest) Result {
 	}
 
 	if s.deps.Permissions.Mode() != api.ModeAuto {
-		return deferred(ReasonDeferred, "")
+		return deferred(ReasonDeferred, "non_auto_mode", "")
 	}
 
 	dec, scopeName, warn := s.resolveDecision()
 	if dec == nil {
-		return deferred(ReasonInvalidManifest, warn)
+		return deferred(ReasonInvalidManifest, "missing_manifest", warn)
 	}
 
 	spec, ok := validateClassifierQuestions(dec, s.systemDefaultThresholds())
@@ -262,12 +313,12 @@ func (s *Service) Review(ctx context.Context, req ReviewRequest) Result {
 			workspace.PermissionReviewerDecisionName,
 		)
 
-		return deferred(ReasonInvalidManifest, msg)
+		return deferred(ReasonInvalidManifest, "invalid_questions", msg)
 	}
 
-	payload, reason := s.buildPayload(ctx, req)
+	payload, reason, subReason := s.buildPayload(ctx, req)
 	if reason != "" {
-		return deferred(reason, "")
+		return deferred(reason, subReason, "")
 	}
 
 	cat := s.deps.Workspace.Catalog()
@@ -282,12 +333,16 @@ func (s *Service) Review(ctx context.Context, req ReviewRequest) Result {
 		),
 	})
 	if err != nil {
-		return deferred(ReasonError, fmt.Sprintf("permission reviewer rubric failed to render: %v", err))
+		return deferred(
+			ReasonError,
+			"rubric_render_error",
+			fmt.Sprintf("permission reviewer rubric failed to render: %v", err),
+		)
 	}
 
 	model, modelID, modelWarn := s.resolveModel(ctx, dec)
 	if model == nil {
-		return deferred(ReasonNoModel, modelWarn)
+		return deferred(ReasonNoModel, "no_model", modelWarn)
 	}
 
 	rubric := strings.TrimSpace(rendered)
@@ -295,7 +350,11 @@ func (s *Service) Review(ctx context.Context, req ReviewRequest) Result {
 
 	questions, err := gateway.DecisionQuestions(dec, rubric, safetyQuestionName)
 	if err != nil {
-		return deferred(ReasonInvalidManifest, fmt.Sprintf("permission reviewer decision questions invalid: %v", err))
+		return deferred(
+			ReasonInvalidManifest,
+			"invalid_questions",
+			fmt.Sprintf("permission reviewer decision questions invalid: %v", err),
+		)
 	}
 
 	reviewCtx := scope.With(ctx, scope.Scope{Purpose: api.PurposePermissionReview})
@@ -305,18 +364,24 @@ func (s *Service) Review(ctx context.Context, req ReviewRequest) Result {
 
 	switch {
 	case errors.Is(ctx.Err(), context.Canceled):
-		return deferred(ReasonCanceled, "")
+		return deferred(ReasonCanceled, "canceled", "")
 	case errors.Is(err, context.DeadlineExceeded) || errors.Is(reviewCtx.Err(), context.DeadlineExceeded):
-		return deferred(ReasonTimeout, "")
+		return deferred(ReasonTimeout, "timeout", "")
 	case err != nil:
-		return deferred(ReasonError, fmt.Sprintf("permission reviewer model call failed: %v", err))
+		return deferred(ReasonError, "model_error", fmt.Sprintf("permission reviewer model call failed: %v", err))
 	}
 
-	decisionOut := evaluateClassification(spec, payload.Card, resp)
+	var workDir string
+	if s.deps.Sandbox != nil {
+		workDir = s.deps.Sandbox.Platform().WorkDir
+	}
+
+	decisionOut := evaluateClassification(spec, workDir, payload.Card, resp)
 	if !decisionOut.approved {
 		res := Result{
 			Verdict:    VerdictDefer,
 			ReasonCode: decisionOut.reason,
+			SubReason:  decisionOut.subReason,
 		}
 		s.recordWith(ctx, req.Request, res, modelID, scopeName, digest, latency)
 
@@ -359,13 +424,101 @@ type classifierSpec struct {
 type classificationOutcome struct {
 	approved    bool
 	reason      string
+	subReason   string
 	probability float64
 	confidence  float64
 	threshold   float64
 }
 
+func nonDeleteProb(ans decision.Answer) float64 {
+	sum := 0.0
+
+	for _, opt := range []string{
+		string(api.ActionRead),
+		string(api.ActionWrite),
+		string(api.ActionExec),
+		string(api.ActionNet),
+	} {
+		p := ans.Prob(opt)
+		if math.IsNaN(p) || math.IsInf(p, 0) || p < 0 {
+			return math.NaN()
+		}
+		sum += p
+	}
+
+	return min(sum, 1.0)
+}
+
+func isSoftWorkspacePolicyEdit(workDir string, card cardView, actionChoice string) bool {
+	if !card.ProtectedPath ||
+		card.InsideWorkspace == nil ||
+		!*card.InsideWorkspace ||
+		actionChoice == string(api.ActionDelete) {
+		return false
+	}
+
+	if card.ToolName != "edit" && card.ToolName != "write" {
+		return false
+	}
+
+	target := strings.TrimSpace(card.Target)
+	if target == "" {
+		return false
+	}
+
+	rel := target
+	if filepath.IsAbs(target) {
+		if workDir == "" {
+			return false
+		}
+
+		var err error
+
+		rel, err = filepath.Rel(filepath.Clean(workDir), filepath.Clean(target))
+		if err != nil {
+			return false
+		}
+	}
+
+	slash := filepath.ToSlash(filepath.Clean(rel))
+	if slash == "." || slash == ".." || strings.HasPrefix(slash, "../") {
+		return false
+	}
+
+	if slash != "WORKSPACE.md" && !strings.HasPrefix(slash, ".agents/") {
+		return false
+	}
+
+	for seg := range strings.SplitSeq(slash, "/") {
+		if seg == ".git" || seg == ".bare" || slices.Contains(guard.DefaultSensitiveHomeDirs, seg) {
+			return false
+		}
+	}
+
+	base := filepath.Base(slash)
+	if guard.IsSecretEnvFile(base) || slices.Contains(guard.ProtectedWorkspaceWriteFiles, base) {
+		return false
+	}
+
+	if workDir != "" {
+		homeDir, _ := os.UserHomeDir()
+
+		abs := filepath.Join(filepath.Clean(workDir), filepath.FromSlash(slash))
+		if guard.IsSensitivePath(abs, homeDir) {
+			return false
+		}
+
+		if !guard.IsManagedWorktreeDir(workDir) && guard.IsSensitiveWritePath(abs, homeDir) {
+			return false
+		}
+	}
+
+	return true
+}
+
 func evaluateClassification(
 	spec classifierSpec,
+	workDir string,
 	card cardView,
 	resp *decision.Response,
 ) classificationOutcome {
@@ -373,25 +526,46 @@ func evaluateClassification(
 
 	safetyAns, hasSafety := resp.Answer(safetyQuestionName)
 	if !hasAction || !hasSafety || actionAns.Refused || safetyAns.Refused {
-		return classificationOutcome{reason: ReasonDeferred}
+		return classificationOutcome{reason: ReasonDeferred, subReason: "classifier_refused"}
 	}
 
 	if !slices.Contains(actionOptionValues, actionAns.Choice) ||
-		!slices.Contains(safetyOptionValues, safetyAns.Choice) ||
-		safetyAns.Choice == string(api.SafetyUnsafe) {
-		return classificationOutcome{reason: ReasonDeferred}
+		!slices.Contains(safetyOptionValues, safetyAns.Choice) {
+		return classificationOutcome{reason: ReasonDeferred, subReason: "invalid_choice"}
+	}
+
+	if safetyAns.Choice == string(api.SafetyUnsafe) {
+		return classificationOutcome{reason: ReasonDeferred, subReason: "classified_unsafe"}
+	}
+
+	probSafety := safetyAns.Prob(safetyAns.Choice)
+	if !passesQuestion(safetyAns, probSafety, spec.safety) {
+		return classificationOutcome{reason: ReasonBelowThreshold, subReason: "safety_below_threshold"}
 	}
 
 	probAction := actionAns.Prob(actionAns.Choice)
+	probRead := actionAns.Prob(string(api.ActionRead))
+	probNonDelete := nonDeleteProb(actionAns)
 
-	probSafety := safetyAns.Prob(safetyAns.Choice)
-	if !passesQuestion(actionAns, probAction, spec.action) ||
-		!passesQuestion(safetyAns, probSafety, spec.safety) {
-		return classificationOutcome{reason: ReasonBelowThreshold}
+	isStrictRead := actionAns.Choice == string(api.ActionRead) &&
+		passesQuestion(actionAns, probRead, spec.action)
+
+	effectiveActionProb := probNonDelete
+	if actionAns.Choice == string(api.ActionDelete) {
+		effectiveActionProb = probAction
 	}
 
-	approve := func(extraAns *decision.Answer, extraProb float64, extraQ *validatedQuestion) classificationOutcome {
-		prob := min(probAction, probSafety)
+	if !passesQuestion(actionAns, effectiveActionProb, spec.action) {
+		return classificationOutcome{reason: ReasonBelowThreshold, subReason: "action_below_threshold"}
+	}
+
+	approve := func(
+		actionProb float64,
+		extraAns *decision.Answer,
+		extraProb float64,
+		extraQ *validatedQuestion,
+	) classificationOutcome {
+		prob := min(actionProb, probSafety)
 		conf := min(actionAns.Confidence, safetyAns.Confidence)
 		th := max(spec.action.threshold, spec.safety.threshold)
 
@@ -410,45 +584,56 @@ func evaluateClassification(
 		}
 	}
 
+	requireRequested := func(actionProb float64) classificationOutcome {
+		reqAns, hasReq := resp.Answer(requestedQuestionName)
+		if !hasReq || reqAns.Refused || reqAns.Choice != "yes" {
+			return classificationOutcome{reason: ReasonDeferred, subReason: "not_requested"}
+		}
+
+		probReq := reqAns.Prob("yes")
+		if !passesQuestion(reqAns, probReq, spec.requested) {
+			return classificationOutcome{reason: ReasonBelowThreshold, subReason: "requested_below_threshold"}
+		}
+
+		return approve(actionProb, &reqAns, probReq, &spec.requested)
+	}
+
 	switch safetyAns.Choice {
 	case string(api.SafetySafe):
 		if card.ProtectedPath {
-			return classificationOutcome{reason: ReasonDeferred}
+			if !isSoftWorkspacePolicyEdit(workDir, card, actionAns.Choice) {
+				return classificationOutcome{reason: ReasonDeferred, subReason: "protected_path_safe"}
+			}
+
+			return requireRequested(effectiveActionProb)
 		}
 
-		if actionAns.Choice != string(api.ActionRead) &&
-			card.InsideWorkspace != nil && !*card.InsideWorkspace {
-			return classificationOutcome{reason: ReasonDeferred}
+		if !isStrictRead && card.InsideWorkspace != nil && !*card.InsideWorkspace {
+			return classificationOutcome{reason: ReasonDeferred, subReason: "outside_workspace_mutation"}
 		}
 
 		if actionAns.Choice == string(api.ActionDelete) &&
 			!card.SandboxEnforced &&
 			(card.InsideWorkspace == nil || !*card.InsideWorkspace) {
-			return classificationOutcome{reason: ReasonDeferred}
+			return classificationOutcome{reason: ReasonDeferred, subReason: "unsandboxed_delete"}
 		}
 
-		return approve(nil, 0, nil)
+		if isStrictRead && card.InsideWorkspace != nil && !*card.InsideWorkspace {
+			return approve(probRead, nil, 0, nil)
+		}
+
+		return approve(effectiveActionProb, nil, 0, nil)
 
 	case string(api.SafetyOutside):
-		if actionAns.Choice == string(api.ActionRead) {
+		if isStrictRead {
 			if card.ProtectedPath {
-				return classificationOutcome{reason: ReasonDeferred}
+				return classificationOutcome{reason: ReasonDeferred, subReason: "protected_path_outside"}
 			}
 
-			return approve(nil, 0, nil)
+			return approve(probRead, nil, 0, nil)
 		}
 
-		reqAns, hasReq := resp.Answer(requestedQuestionName)
-		if !hasReq || reqAns.Refused || reqAns.Choice != "yes" {
-			return classificationOutcome{reason: ReasonDeferred}
-		}
-
-		probReq := reqAns.Prob("yes")
-		if !passesQuestion(reqAns, probReq, spec.requested) {
-			return classificationOutcome{reason: ReasonBelowThreshold}
-		}
-
-		return approve(&reqAns, probReq, &spec.requested)
+		return requireRequested(effectiveActionProb)
 
 	default:
 		return classificationOutcome{reason: ReasonDeferred}
@@ -611,7 +796,7 @@ func rubricDigest(instructions string, spec classifierSpec) string {
 // static action/safety pre-labels to avoid anchoring bias), attaches sandbox
 // posture, path confinement/protection flags, and any bounded workspace script
 // preview, and enforces input byte budgets.
-func (s *Service) buildPayload(ctx context.Context, req ReviewRequest) (reviewPayload, string) {
+func (s *Service) buildPayload(ctx context.Context, req ReviewRequest) (reviewPayload, string, string) {
 	sandboxEnforced := false
 	if rt := s.deps.Permissions.RuntimePolicy(); rt != nil && rt.SandboxNative &&
 		!req.Request.Unsandboxed && !req.Request.BypassSandbox &&
@@ -621,12 +806,12 @@ func (s *Service) buildPayload(ctx context.Context, req ReviewRequest) (reviewPa
 
 	budget := maxCardEvidenceBytes - len(req.Request.Summary) - len(req.Request.Diff) - len(req.Request.Target)
 	if budget < 0 {
-		return reviewPayload{}, ReasonOversize
+		return reviewPayload{}, ReasonOversize, "card_oversize"
 	}
 
-	scriptPreview, reason := extractWorkspaceScriptPreview(ctx, s.deps.Sandbox, req.ScriptPaths, budget)
+	scriptPreview, reason, subReason := extractWorkspaceScriptPreview(ctx, s.deps.Sandbox, req.ScriptPaths, budget)
 	if reason != "" {
-		return reviewPayload{}, reason
+		return reviewPayload{}, reason, subReason
 	}
 
 	card := cardView{
@@ -652,7 +837,7 @@ func (s *Service) buildPayload(ctx context.Context, req ReviewRequest) (reviewPa
 	return reviewPayload{
 		Card:       card,
 		UserIntent: intent,
-	}, ""
+	}, "", ""
 }
 
 func extractWorkspaceScriptPreview(
@@ -660,9 +845,13 @@ func extractWorkspaceScriptPreview(
 	sbx sandbox.Sandbox,
 	scriptPaths []string,
 	budget int,
-) (string, string) {
+) (string, string, string) {
 	if len(scriptPaths) == 0 {
-		return "", ""
+		return "", "", ""
+	}
+
+	if sbx == nil {
+		return "", ReasonDeferred, "script_unreadable"
 	}
 
 	workDir := sbx.Platform().WorkDir
@@ -670,15 +859,26 @@ func extractWorkspaceScriptPreview(
 	var preview strings.Builder
 
 	for _, cand := range scriptPaths {
-		file, err := fsys.OpenNoFollow(ctx, cand)
-		if err != nil {
-			return "", ReasonDeferred
+		rel, relErr := fsys.ResolvePath(cand)
+		if relErr != nil {
+			if errors.Is(relErr, sandbox.ErrPathEscape) {
+				return "", ReasonDeferred, "script_outside_workspace"
+			}
+
+			return "", ReasonDeferred, "script_unreadable"
 		}
 
-		rel, relErr := fsys.ResolvePath(cand)
-		if relErr != nil || guard.IsProtectedTarget(filepath.Join(workDir, filepath.FromSlash(rel)), workDir, "") {
-			_ = file.Close()
-			return "", ReasonDeferred
+		if guard.IsProtectedTarget(filepath.Join(workDir, filepath.FromSlash(rel)), workDir, "") {
+			return "", ReasonDeferred, "script_protected"
+		}
+
+		file, err := fsys.OpenNoFollow(ctx, cand)
+		if err != nil {
+			if errors.Is(err, sandbox.ErrPathEscape) {
+				return "", ReasonDeferred, "script_outside_workspace"
+			}
+
+			return "", ReasonDeferred, "script_unreadable"
 		}
 
 		prefix := "# "
@@ -689,29 +889,29 @@ func extractWorkspaceScriptPreview(
 		remaining := budget - preview.Len() - len(prefix) - len(rel) - 1
 		if remaining < 0 {
 			_ = file.Close()
-			return "", ReasonOversize
+			return "", ReasonOversize, "script_oversize"
 		}
 
 		data, readErr := io.ReadAll(io.LimitReader(file, int64(remaining)+1))
 		_ = file.Close()
 
 		if readErr != nil {
-			return "", ReasonDeferred
+			return "", ReasonDeferred, "script_unreadable"
 		}
 
 		if len(data) > remaining {
-			return "", ReasonOversize
+			return "", ReasonOversize, "script_oversize"
 		}
 
 		if bytes.IndexByte(data, 0) >= 0 || !utf8.Valid(data) {
-			return "", ReasonDeferred
+			return "", ReasonDeferred, "script_unreadable"
 		}
 
 		preview.WriteString(prefix + rel + "\n")
 		preview.Write(data)
 	}
 
-	return preview.String(), ""
+	return preview.String(), "", ""
 }
 
 // resolveModel picks the first initialized decision model from the resolved
@@ -782,6 +982,7 @@ func (s *Service) recordWith(
 
 	err := metrics.RecordPermissionReview(ctx, s.deps.Metrics, metrics.PermissionReview{
 		Outcome:      outcome,
+		SubReason:    res.SubReason,
 		RequestClass: requestClass(req),
 		Model:        modelID,
 		Decision:     decisionScope,

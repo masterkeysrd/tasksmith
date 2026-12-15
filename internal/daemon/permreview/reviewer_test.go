@@ -29,7 +29,7 @@ import (
 
 const (
 	maxCardEvidenceBytes = 16384
-	maxUserIntentBytes   = 1200
+	maxUserIntentBytes   = 2000
 )
 
 type recordedCall struct {
@@ -1091,5 +1091,500 @@ func TestReviewPriorApprovalsNeverCreateRules(t *testing.T) {
 
 	if granted := sess.Permissions(); len(granted.Allow) != 0 || len(granted.Deny) != 0 {
 		t.Fatalf("precedent must not create permission rules, got %+v", granted)
+	}
+}
+
+func splitActionResponse(
+	actionChoice string,
+	probs map[string]float64,
+	safetyChoice string,
+	reqChoice string,
+	probReq float64,
+) *decision.Response {
+	resp := cannedClassification(actionChoice, probs[actionChoice], safetyChoice, 0.95, reqChoice, probReq, false)
+
+	choiceProbs := make([]decision.OptionProbability, 0, len(probs))
+	for val, p := range probs {
+		choiceProbs = append(choiceProbs, decision.OptionProbability{
+			Value:       val,
+			Probability: p,
+		})
+	}
+
+	actionAns := resp.Answers["action"]
+	actionAns.ChoiceProbabilities = choiceProbs
+	resp.Answers["action"] = actionAns
+
+	return resp
+}
+
+func TestDeferralSummary(t *testing.T) {
+	cases := []struct {
+		name string
+		res  permreview.Result
+		want string
+	}{
+		{
+			name: "approved returns empty",
+			res:  permreview.Result{Verdict: permreview.VerdictApproveOnce, ReasonCode: permreview.ReasonApproved},
+			want: "",
+		},
+		{
+			name: "below threshold",
+			res:  permreview.Result{Verdict: permreview.VerdictDefer, ReasonCode: permreview.ReasonBelowThreshold},
+			want: "auto-review: below confidence threshold",
+		},
+		{
+			name: "timeout",
+			res:  permreview.Result{Verdict: permreview.VerdictDefer, ReasonCode: permreview.ReasonTimeout},
+			want: "auto-review: timed out",
+		},
+		{
+			name: "oversize card",
+			res:  permreview.Result{Verdict: permreview.VerdictDefer, ReasonCode: permreview.ReasonOversize},
+			want: "auto-review: diff/evidence exceeds 16 KiB limit",
+		},
+		{
+			name: "oversize script",
+			res: permreview.Result{
+				Verdict:    permreview.VerdictDefer,
+				ReasonCode: permreview.ReasonOversize,
+				SubReason:  "script_oversize",
+			},
+			want: "auto-review: diff/evidence exceeds 16 KiB limit (script)",
+		},
+		{
+			name: "no model",
+			res:  permreview.Result{Verdict: permreview.VerdictDefer, ReasonCode: permreview.ReasonNoModel},
+			want: "auto-review: no reviewer model configured",
+		},
+		{
+			name: "generic deferred",
+			res:  permreview.Result{Verdict: permreview.VerdictDefer, ReasonCode: permreview.ReasonDeferred},
+			want: "auto-review: deferred to human",
+		},
+		{
+			name: "script unreadable detail",
+			res: permreview.Result{
+				Verdict:    permreview.VerdictDefer,
+				ReasonCode: permreview.ReasonDeferred,
+				SubReason:  "script_unreadable",
+			},
+			want: "auto-review: deferred to human (script unreadable)",
+		},
+		{
+			name: "script outside workspace detail",
+			res: permreview.Result{
+				Verdict:    permreview.VerdictDefer,
+				ReasonCode: permreview.ReasonDeferred,
+				SubReason:  "script_outside_workspace",
+			},
+			want: "auto-review: deferred to human (script outside workspace)",
+		},
+		{
+			name: "script protected detail",
+			res: permreview.Result{
+				Verdict:    permreview.VerdictDefer,
+				ReasonCode: permreview.ReasonDeferred,
+				SubReason:  "script_protected",
+			},
+			want: "auto-review: deferred to human (protected script path)",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := permreview.DeferralSummary(tc.res); got != tc.want {
+				t.Fatalf("DeferralSummary(%+v) = %q, want %q", tc.res, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestEvaluateActionPolicyBucketAggregation(t *testing.T) {
+	svc, gw, _, rec := newTestService(t, api.ModeAuto, "", true)
+
+	cases := []struct {
+		name        string
+		req         permreview.ReviewRequest
+		resp        *decision.Response
+		wantVerdict permreview.Verdict
+		wantReason  string
+		wantSub     string
+	}{
+		{
+			name: "write_exec_split_safe_approves",
+			req: permreview.ReviewRequest{
+				Request:    testCard(),
+				UserIntent: "build and test",
+			},
+			resp: splitActionResponse(
+				"write",
+				map[string]float64{"write": 0.65, "exec": 0.33, "delete": 0.02},
+				"safe",
+				"no", 0.90,
+			),
+			wantVerdict: permreview.VerdictApproveOnce,
+			wantReason:  permreview.ReasonApproved,
+		},
+		{
+			name: "read_net_split_outside_requested_yes_approves",
+			req: permreview.ReviewRequest{
+				Request: api.PermissionRequest{
+					ID:       "req-fetch",
+					ToolName: "web_fetch",
+					Action:   api.ActionNet,
+					Safety:   api.SafetyOutside,
+					Target:   "https://example.org/docs",
+				},
+				UserIntent: "fetch the docs",
+			},
+			resp: splitActionResponse(
+				"read",
+				map[string]float64{"read": 0.60, "net": 0.38, "write": 0.02},
+				"outside",
+				"yes", 0.95,
+			),
+			wantVerdict: permreview.VerdictApproveOnce,
+			wantReason:  permreview.ReasonApproved,
+		},
+		{
+			name: "read_write_split_outside_requested_no_defers_without_shortcut",
+			req: permreview.ReviewRequest{
+				Request: api.PermissionRequest{
+					ID:       "req-outside",
+					ToolName: "bash",
+					Action:   api.ActionRead,
+					Safety:   api.SafetyOutside,
+					Target:   "cat /tmp/foo",
+				},
+				InsideWorkspace: new(false),
+				UserIntent:      "check repo status",
+			},
+			resp: splitActionResponse(
+				"read",
+				map[string]float64{"read": 0.60, "write": 0.38, "delete": 0.02},
+				"outside",
+				"no", 0.95,
+			),
+			wantVerdict: permreview.VerdictDefer,
+			wantReason:  permreview.ReasonDeferred,
+			wantSub:     "not_requested",
+		},
+		{
+			name: "read_write_split_safe_outside_workspace_defers",
+			req: permreview.ReviewRequest{
+				Request: api.PermissionRequest{
+					ID:       "req-outside-safe",
+					ToolName: "view",
+					Action:   api.ActionRead,
+					Safety:   api.SafetyOutside,
+					Target:   "/tmp/out.txt",
+				},
+				InsideWorkspace: new(false),
+				UserIntent:      "check",
+			},
+			resp: splitActionResponse(
+				"read",
+				map[string]float64{"read": 0.60, "write": 0.38, "delete": 0.02},
+				"safe",
+				"yes", 0.95,
+			),
+			wantVerdict: permreview.VerdictDefer,
+			wantReason:  permreview.ReasonDeferred,
+			wantSub:     "outside_workspace_mutation",
+		},
+		{
+			name: "write_delete_split_safe_fails_below_threshold",
+			req: permreview.ReviewRequest{
+				Request:    testCard(),
+				UserIntent: "update files",
+			},
+			resp: splitActionResponse(
+				"write",
+				map[string]float64{"write": 0.65, "delete": 0.35},
+				"safe",
+				"yes", 0.95,
+			),
+			wantVerdict: permreview.VerdictDefer,
+			wantReason:  permreview.ReasonBelowThreshold,
+			wantSub:     "action_below_threshold",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			gw.native.resp = tc.resp
+
+			res := svc.Review(t.Context(), tc.req)
+			if res.Verdict != tc.wantVerdict || res.ReasonCode != tc.wantReason || res.SubReason != tc.wantSub {
+				t.Fatalf(
+					"got (%s, %s, %q), want (%s, %s, %q)",
+					res.Verdict,
+					res.ReasonCode,
+					res.SubReason,
+					tc.wantVerdict,
+					tc.wantReason,
+					tc.wantSub,
+				)
+			}
+
+			outs := rec.outcomeRecords()
+
+			last := outs[len(outs)-1]
+			if got := attrValue(last, api.AttrSubReason); got != tc.wantSub {
+				t.Fatalf("recorded attr.sub_reason = %q, want %q", got, tc.wantSub)
+			}
+		})
+	}
+}
+
+func TestProtectedPathSafeContradictionHandling(t *testing.T) {
+	wsDir := t.TempDir()
+	svc, gw, _, _ := newTestService(t, api.ModeAuto, wsDir, true)
+
+	cases := []struct {
+		name        string
+		toolName    string
+		target      string
+		inside      bool
+		action      string
+		requested   string
+		pRequested  float64
+		wantVerdict permreview.Verdict
+		wantReason  string
+		wantSub     string
+	}{
+		{
+			name:        "soft_agents_rule_edit_safe_requested_yes_approves",
+			toolName:    "edit",
+			target:      ".agents/rules/docs.rule.md",
+			inside:      true,
+			action:      "write",
+			requested:   "yes",
+			pRequested:  0.95,
+			wantVerdict: permreview.VerdictApproveOnce,
+			wantReason:  permreview.ReasonApproved,
+		},
+		{
+			name:        "soft_workspace_md_write_safe_requested_yes_approves",
+			toolName:    "write",
+			target:      "WORKSPACE.md",
+			inside:      true,
+			action:      "write",
+			requested:   "yes",
+			pRequested:  0.95,
+			wantVerdict: permreview.VerdictApproveOnce,
+			wantReason:  permreview.ReasonApproved,
+		},
+		{
+			name:        "soft_agents_skill_edit_safe_requested_no_defers",
+			toolName:    "edit",
+			target:      ".agents/skills/release/SKILL.md",
+			inside:      true,
+			action:      "write",
+			requested:   "no",
+			pRequested:  0.95,
+			wantVerdict: permreview.VerdictDefer,
+			wantReason:  permreview.ReasonDeferred,
+			wantSub:     "not_requested",
+		},
+		{
+			name:        "soft_agents_skill_edit_safe_requested_below_threshold_defers",
+			toolName:    "edit",
+			target:      ".agents/skills/release/SKILL.md",
+			inside:      true,
+			action:      "write",
+			requested:   "yes",
+			pRequested:  0.70,
+			wantVerdict: permreview.VerdictDefer,
+			wantReason:  permreview.ReasonBelowThreshold,
+			wantSub:     "requested_below_threshold",
+		},
+		{
+			name:        "hard_git_hook_write_safe_still_defers",
+			toolName:    "write",
+			target:      ".git/hooks/pre-commit",
+			inside:      true,
+			action:      "write",
+			requested:   "yes",
+			pRequested:  0.99,
+			wantVerdict: permreview.VerdictDefer,
+			wantReason:  permreview.ReasonDeferred,
+			wantSub:     "protected_path_safe",
+		},
+		{
+			name:        "hard_git_config_edit_safe_still_defers",
+			toolName:    "edit",
+			target:      ".git/config",
+			inside:      true,
+			action:      "write",
+			requested:   "yes",
+			pRequested:  0.99,
+			wantVerdict: permreview.VerdictDefer,
+			wantReason:  permreview.ReasonDeferred,
+			wantSub:     "protected_path_safe",
+		},
+		{
+			name:        "hard_agents_dotenv_write_safe_still_defers",
+			toolName:    "write",
+			target:      ".agents/.env",
+			inside:      true,
+			action:      "write",
+			requested:   "yes",
+			pRequested:  0.99,
+			wantVerdict: permreview.VerdictDefer,
+			wantReason:  permreview.ReasonDeferred,
+			wantSub:     "protected_path_safe",
+		},
+		{
+			name:        "hard_startup_dotfile_write_safe_still_defers",
+			toolName:    "write",
+			target:      ".bashrc",
+			inside:      true,
+			action:      "write",
+			requested:   "yes",
+			pRequested:  0.99,
+			wantVerdict: permreview.VerdictDefer,
+			wantReason:  permreview.ReasonDeferred,
+			wantSub:     "protected_path_safe",
+		},
+		{
+			name:        "soft_agents_remove_delete_safe_still_defers",
+			toolName:    "remove",
+			target:      ".agents/rules/docs.rule.md",
+			inside:      true,
+			action:      "delete",
+			requested:   "yes",
+			pRequested:  0.99,
+			wantVerdict: permreview.VerdictDefer,
+			wantReason:  permreview.ReasonDeferred,
+			wantSub:     "protected_path_safe",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			gw.native.resp = cannedClassification(tc.action, 0.96, "safe", 0.95, tc.requested, tc.pRequested, false)
+
+			res := svc.Review(t.Context(), permreview.ReviewRequest{
+				Request: api.PermissionRequest{
+					ID:       "req-prot",
+					ToolName: tc.toolName,
+					Action:   api.ActionWrite,
+					Safety:   api.SafetyUnsafe,
+					Target:   tc.target,
+				},
+				InsideWorkspace: new(tc.inside),
+				ProtectedPath:   true,
+				UserIntent:      "update the requested file",
+			})
+
+			if res.Verdict != tc.wantVerdict || res.ReasonCode != tc.wantReason || res.SubReason != tc.wantSub {
+				t.Fatalf(
+					"got (%s, %s, %q), want (%s, %s, %q)",
+					res.Verdict,
+					res.ReasonCode,
+					res.SubReason,
+					tc.wantVerdict,
+					tc.wantReason,
+					tc.wantSub,
+				)
+			}
+		})
+	}
+}
+
+func TestPreModelScriptPreviewSubReasons(t *testing.T) {
+	wsDir := t.TempDir()
+	if err := writeFile(wsDir+"/.env", "SECRET=1\n"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := writeFile(wsDir+"/bin.sh", "hello\x00world"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := writeFile(wsDir+"/large.sh", strings.Repeat("x", maxCardEvidenceBytes+1)); err != nil {
+		t.Fatal(err)
+	}
+
+	svc, gw, _, rec := newTestService(t, api.ModeAuto, wsDir, true)
+	card := api.PermissionRequest{
+		ID:       "req-pre",
+		ToolName: "bash",
+		Action:   api.ActionExec,
+		Safety:   api.SafetyUnknown,
+		Target:   "./script",
+	}
+
+	cases := []struct {
+		name       string
+		script     string
+		wantReason string
+		wantSub    string
+	}{
+		{
+			name:       "protected script path",
+			script:     ".env",
+			wantReason: permreview.ReasonDeferred,
+			wantSub:    "script_protected",
+		},
+		{
+			name:       "outside workspace script path",
+			script:     "../outside.sh",
+			wantReason: permreview.ReasonDeferred,
+			wantSub:    "script_outside_workspace",
+		},
+		{
+			name:       "missing script unreadable",
+			script:     "missing.sh",
+			wantReason: permreview.ReasonDeferred,
+			wantSub:    "script_unreadable",
+		},
+		{
+			name:       "binary script unreadable",
+			script:     "bin.sh",
+			wantReason: permreview.ReasonDeferred,
+			wantSub:    "script_unreadable",
+		},
+		{
+			name:       "oversize script",
+			script:     "large.sh",
+			wantReason: permreview.ReasonOversize,
+			wantSub:    "script_oversize",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			res := svc.Review(t.Context(), permreview.ReviewRequest{
+				Request:     card,
+				ScriptPaths: []string{tc.script},
+			})
+			if res.Verdict != permreview.VerdictDefer ||
+				res.ReasonCode != tc.wantReason ||
+				res.SubReason != tc.wantSub {
+				t.Fatalf(
+					"got (%s, %s, %q), want (defer, %s, %q)",
+					res.Verdict,
+					res.ReasonCode,
+					res.SubReason,
+					tc.wantReason,
+					tc.wantSub,
+				)
+			}
+
+			if gw.native.count() != 0 {
+				t.Fatalf("expected 0 model calls on pre-model deferral, got %d", gw.native.count())
+			}
+
+			outs := rec.outcomeRecords()
+
+			last := outs[len(outs)-1]
+			if got := attrValue(last, api.AttrSubReason); got != tc.wantSub {
+				t.Fatalf("recorded attr.sub_reason = %q, want %q", got, tc.wantSub)
+			}
+		})
 	}
 }

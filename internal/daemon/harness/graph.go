@@ -654,7 +654,7 @@ func NewToolsNode(cfg ToolsNodeConfig) *ToolsNode {
 
 // permissionReviewTimeout bounds one auto-mode permission review so slow or
 // cold-stalled inference falls back promptly to the human approval flow.
-const permissionReviewTimeout = 5 * time.Second
+const permissionReviewTimeout = 10 * time.Second
 
 type cachedAutoReview struct {
 	res      permreview.Result
@@ -957,7 +957,11 @@ func (n *ToolsNode) evaluateCalls(
 						} else if ctx.Err() != nil {
 							return nil, ctx.Err()
 						} else {
+							if summary := permreview.DeferralSummary(res); summary != "" {
+								req.ReviewReason = summary
+							}
 							addPending(req, plan)
+
 							continue
 						}
 					case tools.AccessAllow:
@@ -1170,6 +1174,10 @@ func (n *ToolsNode) evaluateSingleCall(
 				msg, msgErr := newErrorToolMessage(tc, tools.ErrPermissionDenied.Error())
 
 				return msg, nil, nil, msgErr
+			}
+
+			if summary := permreview.DeferralSummary(res); summary != "" {
+				req.ReviewReason = summary
 			}
 
 			return nil, req, nil, nil

@@ -82,6 +82,7 @@ const (
 // recorded; raw commands, paths, summaries, and diffs never are.
 type PermissionReview struct {
 	Outcome      string // one of the ReviewOutcome* constants
+	SubReason    string // optional granular deferral detail (e.g. script_unreadable)
 	RequestClass string // bypass_sandbox | net | unsafe | outside | delete
 	Model        string // "<provider>/<model>" when inference ran
 	Decision     string // decision manifest scope (system/user/workspace/local)
@@ -101,6 +102,7 @@ func RecordPermissionReview(ctx context.Context, r Recorder, c PermissionReview)
 		Status: StatusOK,
 		Attrs: attrs(
 			api.AttrOutcome, c.Outcome,
+			api.AttrSubReason, c.SubReason,
 			api.AttrRequestClass, c.RequestClass,
 			api.AttrModel, c.Model,
 			api.AttrDecision, c.Decision,

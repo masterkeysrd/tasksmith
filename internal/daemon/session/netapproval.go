@@ -60,8 +60,9 @@ type hostReviewFlight struct {
 }
 
 type hostReviewOutcome struct {
-	approved bool
-	err      error
+	approved     bool
+	reviewReason string
+	err          error
 }
 
 // topicObserver is an optional Publisher capability: whether any client is
@@ -84,7 +85,7 @@ func (s *Session) interactive() bool {
 // hostApprovalReviewTimeout bounds the silent decision-model review that
 // precedes a human host prompt in auto mode. The full hostApprovalTimeout
 // still applies to the human prompt after a deferral.
-const hostApprovalReviewTimeout = 5 * time.Second
+const hostApprovalReviewTimeout = 10 * time.Second
 
 // requestHostApproval is the sandbox proxy's OnUnlistedHost callback. It runs
 // the synthetic net(host) plan through the session permission engine: rules
@@ -144,8 +145,13 @@ func (s *Session) requestHostApproval(ctx context.Context, host string, port int
 	// Phase 1: in auto mode, coalesce concurrent same-host connections on a
 	// silent decision-model review without touching s.hostApprovals or status.
 	if perm.Mode() == api.ModeAuto && s.permReviewer != nil {
-		if handled, allow, reviewErr := s.tryAutoHostReview(ctx, perm, *req, plan, host, port); handled {
+		handled, allow, reviewReason, reviewErr := s.tryAutoHostReview(ctx, perm, *req, plan, host, port)
+		if handled {
 			return allow, reviewErr
+		}
+
+		if reviewReason != "" {
+			req.ReviewReason = reviewReason
 		}
 	}
 
@@ -189,18 +195,18 @@ func (s *Session) tryAutoHostReview(
 	plan *tools.Plan,
 	host string,
 	port int,
-) (handled bool, allow bool, err error) {
+) (handled bool, allow bool, reviewReason string, err error) {
 	key := fmt.Sprintf("%s|%d", host, port)
 	s.Lock()
 	if s.closing {
 		s.Unlock()
-		return true, false, errors.New("sandbox: session is closing")
+		return true, false, "", errors.New("sandbox: session is closing")
 	}
 
 	for _, w := range s.hostApprovals {
 		if w.hostKey == key {
 			s.Unlock()
-			return false, false, nil
+			return false, false, "", nil
 		}
 	}
 
@@ -211,16 +217,16 @@ func (s *Session) tryAutoHostReview(
 			select {
 			case <-existing.done:
 				if existing.outcome.err != nil {
-					return true, false, existing.outcome.err
+					return true, false, "", existing.outcome.err
 				}
 
 				if existing.outcome.approved {
-					return true, true, nil
+					return true, true, "", nil
 				}
 
-				return false, false, nil
+				return false, false, existing.outcome.reviewReason, nil
 			case <-ctx.Done():
-				return true, false, ctx.Err()
+				return true, false, "", ctx.Err()
 			}
 		}
 	}
@@ -237,10 +243,10 @@ func (s *Session) tryAutoHostReview(
 	s.hostReviews[key] = flight
 	s.Unlock()
 
-	receipt := s.reviewHostApproval(ctx, perm, req, plan)
+	receipt, reason := s.reviewHostApproval(ctx, perm, req, plan)
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		s.finishHostReviewFlight(key, flight, hostReviewOutcome{err: ctxErr})
-		return true, false, ctxErr
+		return true, false, "", ctxErr
 	}
 	s.Lock()
 	closing := s.closing
@@ -250,12 +256,16 @@ func (s *Session) tryAutoHostReview(
 		closeErr := errors.New("sandbox: session is closing")
 		s.finishHostReviewFlight(key, flight, hostReviewOutcome{err: closeErr})
 
-		return true, false, closeErr
+		return true, false, "", closeErr
 	}
 
 	if receipt == nil {
-		s.finishHostReviewFlight(key, flight, hostReviewOutcome{approved: false})
-		return false, false, nil
+		s.finishHostReviewFlight(key, flight, hostReviewOutcome{
+			approved:     false,
+			reviewReason: reason,
+		})
+
+		return false, false, reason, nil
 	}
 
 	dec := api.PermissionDecision{RequestID: req.ID, Kind: api.DecisionAllowOnce}
@@ -263,7 +273,7 @@ func (s *Session) tryAutoHostReview(
 		wrapErr := fmt.Errorf("session: apply host approval decision: %w", applyErr)
 		s.finishHostReviewFlight(key, flight, hostReviewOutcome{err: wrapErr})
 
-		return true, false, wrapErr
+		return true, false, "", wrapErr
 	}
 	perm.RecordApproval(&req, permissions.ApprovedByReviewer)
 
@@ -274,11 +284,11 @@ func (s *Session) tryAutoHostReview(
 	})
 	if tlErr := s.appendTimeline(s.bgCtx, entry); tlErr != nil {
 		s.finishHostReviewFlight(key, flight, hostReviewOutcome{err: tlErr})
-		return true, false, tlErr
+		return true, false, "", tlErr
 	}
 	s.finishHostReviewFlight(key, flight, hostReviewOutcome{approved: true})
 
-	return true, true, nil
+	return true, true, "", nil
 }
 
 func (s *Session) finishHostReviewFlight(key string, flight *hostReviewFlight, outcome hostReviewOutcome) {
@@ -301,9 +311,9 @@ func (s *Session) reviewHostApproval(
 	perm permissions.SessionManager,
 	req api.PermissionRequest,
 	plan *tools.Plan,
-) *api.PermissionReview {
+) (*api.PermissionReview, string) {
 	if s.permReviewer == nil || perm.Mode() != api.ModeAuto {
-		return nil
+		return nil, ""
 	}
 	s.Lock()
 	agentName := s.Config.Agent
@@ -335,21 +345,21 @@ func (s *Session) reviewHostApproval(
 	}
 
 	if res.Verdict != permreview.VerdictApproveOnce || res.Receipt == nil {
-		return nil
+		return nil, permreview.DeferralSummary(res)
 	}
 	s.Lock()
 	closing := s.closing
 	s.Unlock()
 
 	if closing || ctx.Err() != nil || perm.Mode() != api.ModeAuto {
-		return nil
+		return nil, ""
 	}
 
 	if recheck, _, err := perm.Evaluate(plan); err != nil || recheck == tools.AccessDeny {
-		return nil
+		return nil, ""
 	}
 
-	return res.Receipt
+	return res.Receipt, ""
 }
 
 // lastTurnUserIntent returns the initiating user prompt text of the active
