@@ -251,7 +251,7 @@ func WriteFileAtomicInRoot(root *os.Root, name string, data []byte, perm fs.File
 		return fmt.Errorf("fsutils: close temp file: %w", err)
 	}
 
-	if err := root.Rename(tmpName, name); err != nil {
+	if err := renameFileInRoot(root, tmpName, name); err != nil {
 		return fmt.Errorf("fsutils: rename temp file: %w", err)
 	}
 	cleanup = false
@@ -296,7 +296,7 @@ func CopyFile(srcPath, dstPath string, perm fs.FileMode) error {
 		return fmt.Errorf("fsutils: close temp copy: %w", err)
 	}
 
-	if err := os.Rename(tmpName, dstPath); err != nil {
+	if err := renameFile(tmpName, dstPath); err != nil {
 		return fmt.Errorf("fsutils: rename temp copy: %w", err)
 	}
 	cleanup = false
