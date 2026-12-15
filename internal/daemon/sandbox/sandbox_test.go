@@ -13,10 +13,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
+	"github.com/masterkeysrd/tasksmith/internal/core/sys"
 	"github.com/masterkeysrd/tasksmith/test/testutil"
 )
 
@@ -762,8 +762,8 @@ func TestProcStartStreamingAndCloseCleanup(t *testing.T) {
 	_, _ = proc.Wait()
 
 	// Verify process is no longer alive
-	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
-		t.Fatalf("expected process %d to be terminated after Sandbox.Close(), got err=%v", pid, err)
+	if sys.IsPIDAlive(pid) {
+		t.Fatalf("expected process %d to be terminated after Sandbox.Close()", pid)
 	}
 
 	// Subsequent operations on closed sandbox return ErrSandboxClosed

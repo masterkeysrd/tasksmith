@@ -270,15 +270,6 @@ func (s *session) networkPolicy() NetworkPolicy {
 	return s.cfg.Network
 }
 
-func (s *session) networkPostureLocked() (NetworkPolicy, int) {
-	port := 0
-	if s.netProxy != nil {
-		port = s.netProxy.Port()
-	}
-
-	return s.cfg.Network, port
-}
-
 // SetNetworkPolicy atomically replaces the live network posture for future
 // child processes and in-process dials. The allowlist proxy starts or stops
 // with the Allowlist flag; already-running children keep the profile they
