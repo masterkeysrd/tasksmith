@@ -10,7 +10,6 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -58,8 +57,8 @@ func (d *Daemon) command(ctx context.Context, args []string) *exec.Cmd {
 	for k, v := range d.driver.env.dirs {
 		cmd.Env = append(cmd.Env, k+"="+v)
 	}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+
+	prepareDriverCmd(cmd)
 
 	return cmd
 }
@@ -107,14 +106,7 @@ func (d *Daemon) Serve(t testing.TB, extraArgs ...string) (*DaemonProc, error) {
 		close(p.done)
 	}()
 	t.Cleanup(func() {
-		if err := syscall.Kill(-pid, syscall.SIGTERM); err == nil {
-			select {
-			case <-p.done:
-			case <-time.After(3 * time.Second):
-			}
-			_ = syscall.Kill(-pid, syscall.SIGKILL)
-		}
-		<-p.done
+		stopDriverDaemon(cmd, p.done)
 	})
 	spawned := &client.SpawnedDaemon{PID: pid, Done: p.done}
 
