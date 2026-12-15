@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/alecthomas/chroma/v2"
-	"github.com/alecthomas/chroma/v2/lexers"
+	"github.com/alecthomas/chroma/v3"
+	"github.com/alecthomas/chroma/v3/lexers"
 	kx "github.com/masterkeysrd/kite/kitex"
 	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
@@ -182,11 +182,11 @@ var DiffView = kx.FC("DiffView", func(props DiffProps) kx.Node {
 		} else {
 			codeLine := strings.ReplaceAll(row.Text, "\t", "    ")
 
-			iterator, err := lexer.Tokenise(nil, codeLine)
+			iterator, err := lexer.Tokenise(codeLine)
 			if err != nil {
 				codeSpans = append(codeSpans, term.Span.Style(line.Fallback, kx.Text(codeLine)))
 			} else {
-				for tok := iterator(); tok != chroma.EOF; tok = iterator() {
+				for tok := range iterator {
 					tokStyle := line.withBackground(uicomponents.ResolveTokenStyle(scheme, tok.Type))
 					codeSpans = append(codeSpans, term.Span.Style(
 						tokStyle, kx.Text(tok.Value)))

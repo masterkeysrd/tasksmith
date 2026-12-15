@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alecthomas/chroma/v2/lexers"
+	"github.com/alecthomas/chroma/v3/lexers"
 	"github.com/masterkeysrd/kite/term/backend"
 	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"

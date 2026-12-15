@@ -4,8 +4,8 @@ import (
 	"image/color"
 	"strings"
 
-	"github.com/alecthomas/chroma/v2"
-	"github.com/alecthomas/chroma/v2/lexers"
+	"github.com/alecthomas/chroma/v3"
+	"github.com/alecthomas/chroma/v3/lexers"
 	kx "github.com/masterkeysrd/kite/kitex"
 	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -21,11 +21,12 @@ func HighlightShellSpans(cmd string, scheme *theme.Scheme, base color.Color) []k
 	var spans []kx.Node
 
 	if err != nil {
-		iter, err := chroma.Coalesce(lexers.Get("bash")).Tokenise(&chroma.TokeniseOptions{State: "root"}, cmd)
+		iter, err := chroma.Coalesce(lexers.Get("bash")).Tokenise(cmd, chroma.WithState("root"))
 		if err != nil {
 			return []kx.Node{span(cmd, chroma.Text)}
 		}
-		for tok := iter(); tok != chroma.EOF; tok = iter() {
+
+		for tok := range iter {
 			spans = append(spans, span(tok.Value, tok.Type))
 		}
 

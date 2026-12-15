@@ -5,8 +5,8 @@ import (
 	"image/color"
 	"strings"
 
-	"github.com/alecthomas/chroma/v2"
-	"github.com/alecthomas/chroma/v2/lexers"
+	"github.com/alecthomas/chroma/v3"
+	"github.com/alecthomas/chroma/v3/lexers"
 	kx "github.com/masterkeysrd/kite/kitex"
 	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
@@ -208,7 +208,7 @@ func highlightedCode(sheet *CodeBlockStyles, t *theme.Scheme, lang, codeStr stri
 	lexer = chroma.Coalesce(lexer)
 
 	// Tokenize code string
-	iterator, err := lexer.Tokenise(nil, codeStr)
+	iterator, err := lexer.Tokenise(codeStr)
 
 	if err != nil {
 		return []kx.Node{term.Span.Style(sheet.Token.When(wrap, sheet.WrapToken), kx.Text(codeStr))}
@@ -229,7 +229,7 @@ func highlightedCode(sheet *CodeBlockStyles, t *theme.Scheme, lang, codeStr stri
 		}
 	}
 
-	for tok := iterator(); tok != chroma.EOF; tok = iterator() {
+	for tok := range iterator {
 		switch {
 		case !hasPending:
 			currentType = tok.Type
