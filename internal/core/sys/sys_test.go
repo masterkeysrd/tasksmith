@@ -3,10 +3,10 @@ package sys_test
 import (
 	"context"
 	"errors"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -46,46 +46,153 @@ func TestAcquireAndReleaseLock(t *testing.T) {
 	_ = sys.ReleaseLock(f3)
 }
 
-func TestListenUnix(t *testing.T) {
+func TestListenIPC(t *testing.T) {
 	ctx := context.Background()
 	tmp := t.TempDir()
-	sockPath := filepath.Join(tmp, "sub", "test.sock")
+	endpoint := filepath.Join(tmp, "sub", "test.sock")
 
-	ln, err := sys.ListenUnix(ctx, sockPath)
-	if err != nil {
-		t.Fatalf("ListenUnix: %v", err)
+	if runtime.GOOS != "windows" && len(endpoint) >= 100 {
+		shortDir, err := os.MkdirTemp("/tmp", "ts-ipc-*")
+		if err != nil {
+			shortDir, err = os.MkdirTemp(".", "ts-ipc-*")
+			if err != nil {
+				t.Fatalf("MkdirTemp: %v", err)
+			}
+		}
+
+		t.Cleanup(func() { _ = os.RemoveAll(shortDir) })
+		endpoint = filepath.Join(shortDir, "sub", "test.sock")
 	}
+
+	if err := sys.PrepareIPCDir(endpoint); err != nil {
+		t.Fatalf("PrepareIPCDir: %v", err)
+	}
+
+	ln, err := sys.ListenIPC(ctx, endpoint)
+	if err != nil {
+		t.Fatalf("ListenIPC: %v", err)
+	}
+
 	defer func() {
 		_ = ln.Close()
+		_ = sys.CleanupIPC(endpoint)
 	}()
 
-	fi, err := os.Stat(sockPath)
+	if runtime.GOOS != "windows" {
+		fi, err := os.Stat(endpoint)
+		if err != nil {
+			t.Fatalf("Stat socket: %v", err)
+		}
+
+		if fi.Mode().Type()&os.ModeSocket == 0 {
+			t.Fatalf("expected socket file, got %v", fi.Mode())
+		}
+
+		if fi.Mode().Perm() != 0o600 {
+			t.Errorf("socket permissions = %v, want 0600", fi.Mode().Perm())
+		}
+	}
+
+	if dup, dupErr := sys.ListenIPC(ctx, endpoint); dupErr == nil {
+		_ = dup.Close()
+		t.Fatal("ListenIPC on active endpoint succeeded, want error")
+	}
+
+	accepted := make(chan error, 1)
+
+	go func() {
+		conn, acceptErr := ln.Accept()
+		if conn != nil {
+			_ = conn.Close()
+		}
+
+		accepted <- acceptErr
+	}()
+
+	conn, err := sys.DialIPC(ctx, endpoint)
 	if err != nil {
-		t.Fatalf("Stat socket: %v", err)
-	}
-
-	if fi.Mode().Type()&os.ModeSocket == 0 {
-		t.Fatalf("expected socket file, got %v", fi.Mode())
-	}
-
-	if fi.Mode().Perm() != 0o600 {
-		t.Errorf("socket permissions = %v, want 0600", fi.Mode().Perm())
-	}
-
-	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", sockPath)
-	if err != nil {
-		t.Fatalf("Dial unix socket: %v", err)
+		t.Fatalf("DialIPC: %v", err)
 	}
 	_ = conn.Close()
 
-	_ = ln.Close()
-
-	// Should remove stale socket and re-listen cleanly
-	ln2, err := sys.ListenUnix(ctx, sockPath)
-	if err != nil {
-		t.Fatalf("ListenUnix second time: %v", err)
+	if acceptErr := <-accepted; acceptErr != nil {
+		t.Fatalf("Accept: %v", acceptErr)
 	}
+
+	if err := ln.Close(); err != nil {
+		t.Fatalf("Close listener: %v", err)
+	}
+
+	// Re-listening without explicit CleanupIPC should recover from any stale
+	// socket file on Unix and rebind cleanly on all platforms.
+	ln2, err := sys.ListenIPC(ctx, endpoint)
+	if err != nil {
+		t.Fatalf("ListenIPC second time: %v", err)
+	}
+
 	_ = ln2.Close()
+
+	if err := sys.CleanupIPC(endpoint); err != nil {
+		t.Fatalf("CleanupIPC: %v", err)
+	}
+
+	if err := sys.CleanupIPC(endpoint); err != nil {
+		t.Fatalf("CleanupIPC idempotent: %v", err)
+	}
+}
+
+func TestIsWindowsPipePath(t *testing.T) {
+	tests := []struct {
+		endpoint string
+		want     bool
+	}{
+		{endpoint: `\\.\pipe\tasksmith-dev`, want: true},
+		{endpoint: `  \\.\PIPE\MyPipe  `, want: true},
+		{endpoint: `\\.\Pipe\sub\pipe`, want: true},
+		{endpoint: `C:\Users\alice\brain.sock`, want: false},
+		{endpoint: `/run/tasksmith/brain.sock`, want: false},
+		{endpoint: `\\.\pipe`, want: false},
+		{endpoint: "", want: false},
+	}
+
+	for _, tc := range tests {
+		if got := sys.IsWindowsPipePath(tc.endpoint); got != tc.want {
+			t.Errorf("IsWindowsPipePath(%q) = %t, want %t", tc.endpoint, got, tc.want)
+		}
+	}
+}
+
+func TestWindowsPipeName(t *testing.T) {
+	t.Run("explicit pipe passthrough", func(t *testing.T) {
+		got := sys.WindowsPipeName(`  \\.\PIPE\tasksmith-custom  `)
+		want := `\\.\pipe\tasksmith-custom`
+
+		if got != want {
+			t.Errorf("WindowsPipeName explicit = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("deterministic and case-insensitive path hashing", func(t *testing.T) {
+		upper := sys.WindowsPipeName(`C:\Foo\brain.sock`)
+		lower := sys.WindowsPipeName(`c:\foo\brain.sock`)
+		other := sys.WindowsPipeName(`C:\Bar\brain.sock`)
+
+		if !strings.HasPrefix(upper, `\\.\pipe\tasksmith-`) {
+			t.Fatalf("WindowsPipeName = %q, want \\\\.\\pipe\\tasksmith- prefix", upper)
+		}
+
+		if upper != lower {
+			t.Errorf("WindowsPipeName case mismatch: %q != %q", upper, lower)
+		}
+
+		if upper == other {
+			t.Errorf("WindowsPipeName collision for distinct paths: both %q", upper)
+		}
+
+		if len(upper) != len(`\\.\pipe\tasksmith-`)+16 {
+			t.Errorf("WindowsPipeName length = %d (%q), want 16-char hex digest suffix", len(upper), upper)
+		}
+	})
 }
 
 func TestAcquireLockRecordsHolderPID(t *testing.T) {

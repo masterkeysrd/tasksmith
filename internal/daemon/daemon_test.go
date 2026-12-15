@@ -148,6 +148,8 @@ func TestConfigValidateAndDefaultPaths(t *testing.T) {
 }
 
 func TestLockPathForSocket(t *testing.T) {
+	testutils.SetupXDG(t, "tasksmith-lock-test")
+
 	tests := []struct {
 		socket string
 		want   string
@@ -156,11 +158,21 @@ func TestLockPathForSocket(t *testing.T) {
 		{"relative/brain.sock", "relative/brain.lock"},
 		{"/run/tasksmith/custom.sock", "/run/tasksmith/custom.lock"},
 		{"/run/tasksmith/odd", "/run/tasksmith/odd.lock"},
+		{`C:\Users\alice\brain.sock`, `C:\Users\alice\brain.lock`},
 	}
 	for _, tt := range tests {
 		if got := daemon.LockPathForSocket(tt.socket); got != tt.want {
 			t.Errorf("daemon.LockPathForSocket(%q) = %q, want %q", tt.socket, got, tt.want)
 		}
+	}
+
+	pipeLock := daemon.LockPathForSocket(`\\.\pipe\tasksmith-dev`)
+	if filepath.Base(pipeLock) != "tasksmith-dev.lock" {
+		t.Errorf("daemon.LockPathForSocket(pipe) = %q, want base tasksmith-dev.lock", pipeLock)
+	}
+
+	if filepath.Dir(pipeLock) == `\\.\pipe` {
+		t.Errorf("daemon.LockPathForSocket(pipe) returned invalid pipe filesystem path %q", pipeLock)
 	}
 }
 
