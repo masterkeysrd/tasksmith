@@ -24,6 +24,10 @@ transcripts, or the daemon belongs in `cli/components`.
 | `TabBar` | `kx.FC` | Pure visual strip: `Tabs []TabItem`, `Active int`, `Numbered`, `Meta` or `MetaNode` |
 | `OptionList` | `kx.FC` | `Options []Option`, `Selected int`, `MaxVisible`, `Columns []Column`, `EmptyText`, `Styles *OptionListStyles`, `GroupLabel func(Option) string` |
 | `ActionMenu` | `kx.FC` | `Items []ActionMenuItem` (`ID`, `Label`, `Shortcut`, `Badge`, `BadgeStyle`), `InitialIndex`, `Selected *int`, `Numbered`, `Indent`, `Disabled`, `UnselectedStyle`, `OnChange`, `OnSelect` |
+| `InlineInput` | `kx.FC` | `Label`, `Value`, `Placeholder`, `Helper`, `Error`, `Width`, `Disabled`, `OnChange`, `OnSubmit func(string)`, `OnCancel` (plus `InlineInputBindings()`) |
+| `SettingList` | `kx.FC` | `HeaderLabel`, `HeaderEffective`, `HeaderOverride`, `Items []SettingItem`, `EmptyText`, `Width`, `LabelWidth`, `EffectiveWidth`, `ResetHint`, `ExtraActions`, `OnSwitchScope`, `OnClearError`, `Standalone` |
+| `EditableList` | `kx.FC` | `Header`, `Items []string`, `EmptyText`, `InheritedHeader`, `Inherited []string`, `MaxVisible`, `Width`, `AddLabel`, `EditLabel`, `Placeholder`, `Helper`, `Validate`, `ValidateEdit`, `OnAdd`, `OnEdit`, `OnDelete`, `OnReset`, `ExtraActions`, `OnSwitchScope`, `Standalone` |
+| `SectionedKV` | `kx.FC` | `Sections []KVSection` (`Title`, `Rows []SectionRow` with `Key`/`Value`/`Tone`/`Suffix` or `Text` or `Spans`), `MinLabelWidth`, `MaxHeight`, `Width`, `EmptyText`, `Bindings`, `Standalone` |
 | `ScrollViewer` | `kx.FCC` | `Header []kx.Node`, `HeaderMarginBottom`, `Meta []kx.Node`, `Markdown`, `EmptyText`, `InitialScroll`, `OnScroll`, `MaxHeight`, `OuterStyle`, `ViewportStyle`, `Disabled`, `FollowTail`, `ExtraDeps`, `Actions []ScrollViewerAction`, `Bindings`, `OnClose`, variadic `children` |
 | `Autocomplete` | `kx.FC` | `State AutocompleteState`, `Views map[string]AutocompleteView`, `Bindings []KeyBinding` |
 | `OAuthPrompt` | `kx.FC` | `Title`, `AuthURL`, `Status`, `BrowserOnly`, `EscLabel`, `OnCopy`, `OnSubmit`, `OnClose`; handles clipboard and callback input without owning the flow |
@@ -120,8 +124,8 @@ Composed screen regions, mostly driven by domain selectors (`state.UseSession`, 
   `Autocomplete`, `CompletionViews`), `Picker`, `Slot`, `Queue`, `Tasks`, `Warnings`,
   `OnboardingWizard`.
 - **Prompts & editors**: `PermissionPrompt`, `QuestionPrompt`, `PlanReviewPrompt`,
-  `TrustPrompt`, `ModelSwitchPrompt`, `ProviderReauthPrompt`, `PermissionEditor`,
-  `SandboxEditor`, `ModelAliasEditor`.
+  `TrustPrompt`, `ModelSwitchPrompt`, `ProviderReauthPrompt`, `PermissionConfigEditor`,
+  `SandboxConfigEditor`, `SettingsConfigEditor`, `ScopedEditorShell`, `ModelAliasEditor`.
 - **Per-tool widgets**: `ViewToolWidget`, `LsToolWidget`, `GlobToolWidget`, `GrepToolWidget`,
   `WriteToolWidget`, `EditToolWidget`, `RemoveToolWidget`, `BashToolWidget`, `WebFetchToolWidget`,
   `DownloadToolWidget`, `TasksToolWidget`, `TodosToolWidget`, `InvokeAgentToolWidget`,

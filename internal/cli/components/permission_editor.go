@@ -5,12 +5,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/masterkeysrd/kite/core/dom"
-	"github.com/masterkeysrd/kite/core/event"
 	kx "github.com/masterkeysrd/kite/kitex"
 	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
-	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
@@ -18,8 +15,8 @@ import (
 )
 
 type PermissionConfigEditorStyles struct {
-	Row, Secondary, Input style.Style
-	Selected, Normal      style.Style
+	Row, Secondary   style.Style
+	Selected, Normal style.Style
 }
 
 func NewPermissionConfigEditorStyles(s *theme.Scheme) PermissionConfigEditorStyles {
@@ -28,7 +25,6 @@ func NewPermissionConfigEditorStyles(s *theme.Scheme) PermissionConfigEditorStyl
 	return PermissionConfigEditorStyles{
 		Row:       c.Row,
 		Secondary: c.Secondary,
-		Input:     style.S().Flex(1),
 		Selected:  c.Title.WhiteSpace(style.WhiteSpacePre),
 		Normal:    c.Secondary.WhiteSpace(style.WhiteSpacePre),
 	}
@@ -58,12 +54,6 @@ var PermissionConfigEditor = kx.FC("PermissionConfigEditor", func(props Permissi
 	editTarget, setEditTarget := kx.UseState("")
 	inputText, setInputText := kx.UseState("")
 	localError, setLocalError := kx.UseState("")
-
-	inputRef := kx.UseRef[dom.Element](nil)
-	trail.UseFocus(inputRef, trail.FocusOptions{
-		AutoFocus: true,
-		IsActive:  step() == stepInput,
-	})
 
 	// Resolve active scope
 	activeScope := api.ScopeProject
@@ -189,70 +179,51 @@ var PermissionConfigEditor = kx.FC("PermissionConfigEditor", func(props Permissi
 
 		return uicomponents.Panel.Props(
 			uicomponents.PanelProps{
-				Title:  fmt.Sprintf("%s Rule — %s — %s", verb, scopeTitle, listName),
-				Notice: "Format: tool(pattern)",
-				Error:  cmp.Or(localError(), props.ErrorMessage),
-				Bindings: []uicomponents.KeyBinding{
-					{Key: "enter", Label: "Save"},
-					{Key: "esc", Label: "Cancel"},
-				},
+				Title:    fmt.Sprintf("%s Rule — %s — %s", verb, scopeTitle, listName),
+				Notice:   "Format: tool(pattern)",
+				Error:    cmp.Or(localError(), props.ErrorMessage),
+				Bindings: uicomponents.InlineInputBindings(),
 			},
-			term.Span.Style(sheet.Secondary, kx.Text("Enter a permission rule:")),
-			term.Box.Style(sheet.Row,
-				term.Span.Style(sheet.Selected, kx.Text("❯ ")),
-				term.Input(term.InputProps{
-					Ref:   inputRef,
-					Value: inputText(),
-					Style: sheet.Input,
-					OnValueChange: func(val string) {
-						setInputText(val)
+			uicomponents.InlineInput.Props(uicomponents.InlineInputProps{
+				Label: "Enter a permission rule:",
+				Value: inputText(),
+				OnChange: func(val string) {
+					setInputText(val)
 
-						if localError() != "" {
-							setLocalError("")
+					if localError() != "" {
+						setLocalError("")
+					}
+				},
+				OnSubmit: func(val string) {
+					rule := strings.TrimSpace(val)
+					if rule == "" {
+						setLocalError("Rule must not be empty")
+						return
+					}
+
+					if !strings.Contains(rule, "(") || !strings.HasSuffix(rule, ")") {
+						setLocalError("Invalid rule format: expected tool(pattern)")
+						return
+					}
+
+					setLocalError("")
+
+					if isEdit() {
+						if props.OnEditRule != nil && rule != editTarget() {
+							props.OnEditRule(activeScope, effect, editTarget(), rule)
 						}
-					},
-					OnKeyDown: func(ke *event.KeyEvent) {
-						switch {
-						case ke.MatchString("enter"):
-							ke.PreventDefault()
-							ke.StopPropagation()
+					} else if props.OnAddRule != nil {
+						props.OnAddRule(activeScope, effect, rule)
+					}
 
-							rule := strings.TrimSpace(inputText())
-							if rule == "" {
-								setLocalError("Rule must not be empty")
-								return
-							}
-
-							if !strings.Contains(rule, "(") || !strings.HasSuffix(rule, ")") {
-								setLocalError("Invalid rule format: expected tool(pattern)")
-								return
-							}
-							setLocalError("")
-
-							if isEdit() {
-								if props.OnEditRule != nil && rule != editTarget() {
-									props.OnEditRule(activeScope, effect, editTarget(), rule)
-								}
-							} else {
-								if props.OnAddRule != nil {
-									props.OnAddRule(activeScope, effect, rule)
-								}
-							}
-							setStep(stepRules)
-
-						case ke.MatchString("esc", "escape"):
-							ke.PreventDefault()
-							ke.StopPropagation()
-							setLocalError("")
-
-							if props.OnClearError != nil {
-								props.OnClearError()
-							}
-							setStep(stepRules)
-						}
-					},
-				}),
-			))
+					setStep(stepRules)
+				},
+				OnCancel: func() {
+					clearError()
+					setStep(stepRules)
+				},
+			}),
+		)
 	}
 })
 

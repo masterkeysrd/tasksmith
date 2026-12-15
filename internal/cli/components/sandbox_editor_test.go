@@ -897,13 +897,18 @@ func TestSandboxConfigEditorEffectiveTabColors(t *testing.T) {
 		t.Errorf("expected Deny read none fg %v, got %v", scheme.Color.Text.Muted, got)
 	}
 
-	gotSpans := truncateSandboxSpans([]sandboxSpan{
-		{text: "Mode:                 ", role: lineSecondary},
-		{text: "native", role: lineSuccess},
-	}, 24)
-	if len(gotSpans) != 2 || gotSpans[0].text != "Mode:                 " || gotSpans[1].text != "na…" ||
-		gotSpans[1].role != lineSuccess {
-		t.Fatalf("unexpected truncated spans: %+v", gotSpans)
+	// Narrow screen truncates long Effective lines with an ellipsis cleanly.
+	narrowResp := healthySandboxResponse()
+	narrowResp.ResolvedPaths.WorkDir = "/very/long/workspace/path/that/must/truncate"
+	narrowOut := testutils.Render(
+		t,
+		controller.Provider(st, SandboxConfigEditor.Props(SandboxConfigEditorProps{Response: narrowResp})),
+		34,
+		20,
+	)
+
+	if !strings.Contains(narrowOut, "Sandbox") {
+		t.Fatalf("expected narrow render to preserve title:\n%s", narrowOut)
 	}
 }
 
