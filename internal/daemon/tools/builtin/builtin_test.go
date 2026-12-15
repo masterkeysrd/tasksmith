@@ -3023,8 +3023,8 @@ func TestBuiltinToolsRenderEnvAndLimits(t *testing.T) {
 				t.Errorf("has <git_and_pr_guidelines> = %v, want %v", hasGit, tc.wantGitSection)
 			}
 
-			if tc.wantGitSection && !strings.Contains(bashDesc, `git commit -m "$(cat <<'EOF'`) {
-				t.Errorf("bash description corrupted shell command substitution in git snippet")
+			if tc.wantGitSection && !strings.Contains(bashDesc, `git commit -F - <<'EOF'`) {
+				t.Errorf("bash description missing git commit heredoc snippet")
 			}
 
 			hasGH := strings.Contains(bashDesc, "gh pr create")
@@ -3241,5 +3241,137 @@ func TestBashToolDescriptionRendersAttribution(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestBashReadOnlyUnknownSafetyFlag(t *testing.T) {
+	ctx := context.Background()
+	_, c, _, _, _ := setupBuiltinEnv(t, false)
+
+	cases := []struct {
+		name         string
+		cmd          string
+		wantAction   api.ActionType
+		wantSafety   api.SafetyLevel
+		wantReadOnly bool
+	}{
+		{
+			name:         "dynamic read-only grep is ReadOnly",
+			cmd:          `rg -n "func Use" "$KITE_DIR"`,
+			wantAction:   api.ActionRead,
+			wantSafety:   api.SafetyUnknown,
+			wantReadOnly: true,
+		},
+		{
+			name:         "unsafe read is not ReadOnly",
+			cmd:          `cat /etc/passwd`,
+			wantAction:   api.ActionRead,
+			wantSafety:   api.SafetyUnsafe,
+			wantReadOnly: false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			plan, err := c.Prepare(ctx, &message.ToolCall{
+				ID:   "call-ro",
+				Name: builtin.ToolBash,
+				Args: map[string]any{"command": tc.cmd},
+			})
+			if err != nil {
+				t.Fatalf("Prepare(%q): %v", tc.cmd, err)
+			}
+
+			if plan.Action != tc.wantAction || plan.Safety != tc.wantSafety || plan.ReadOnly != tc.wantReadOnly {
+				t.Fatalf(
+					"Prepare(%q) = (action=%s, safety=%s, readOnly=%t), want (%s, %s, %t)",
+					tc.cmd,
+					plan.Action,
+					plan.Safety,
+					plan.ReadOnly,
+					tc.wantAction,
+					tc.wantSafety,
+					tc.wantReadOnly,
+				)
+			}
+		})
+	}
+}
+
+func TestBashTmpDirGatedOnNativeSandboxAndSandboxedExec(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+
+	ws, err := workspace.Open(ctx, dir, workspace.WithBuiltinFS(builtin.FS()))
+	if err != nil {
+		t.Fatalf("workspace.Open: %v", err)
+	}
+
+	sb, err := sandbox.New(sandbox.Config{
+		Mode:    sandbox.ModeLocal,
+		WorkDir: dir,
+	})
+	if err != nil {
+		t.Fatalf("sandbox.New: %v", err)
+	}
+	t.Cleanup(func() { _ = sb.Close() })
+
+	stdLib, err := std.New(std.Config{
+		Sandbox: sb,
+		Tracker: std.NewMemoryTracker(),
+		Logger:  log.Default(),
+	})
+	if err != nil {
+		t.Fatalf("std.New: %v", err)
+	}
+
+	guard := shellguard.New(shellguard.Config{
+		WorkspaceDir:   dir,
+		PrivateTempDir: true,
+	})
+
+	taskStore := tasks.New(tasks.Config{OutputsDir: filepath.Join(dir, ".task-logs")})
+	t.Cleanup(func() { _ = taskStore.Close() })
+
+	builtinTools, err := builtin.New(builtin.Config{
+		Tasks:        taskStore,
+		Std:          stdLib,
+		Sandbox:      sb,
+		Guard:        guard,
+		Workspace:    ws,
+		AllowedTools: []string{builtin.ToolBash},
+	})
+	if err != nil {
+		t.Fatalf("builtin.New: %v", err)
+	}
+
+	sp, err := tools.NewSpiller(tools.SpillerConfig{BaseDir: filepath.Join(dir, ".spill")})
+	if err != nil {
+		t.Fatalf("tools.NewSpiller: %v", err)
+	}
+
+	c, err := tools.NewContainer(withExecDeps(t, tools.Config{
+		Tools:        builtinTools,
+		Sandbox:      sb,
+		Workspace:    ws,
+		Logger:       log.Default(),
+		Spiller:      sp,
+		AllowedTools: []string{builtin.ToolBash},
+	}))
+	if err != nil {
+		t.Fatalf("tools.NewContainer: %v", err)
+	}
+
+	plan, err := c.Prepare(ctx, &message.ToolCall{
+		ID:   "call-local-tmpdir",
+		Name: builtin.ToolBash,
+		Args: map[string]any{"command": `git archive -o "$TMPDIR/head.tar" HEAD`},
+	})
+	if err != nil {
+		t.Fatalf("Prepare: %v", err)
+	}
+
+	if plan.Safety != api.SafetyUnknown {
+		t.Fatalf("ModeLocal $TMPDIR Safety = %s, want unknown", plan.Safety)
 	}
 }

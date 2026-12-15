@@ -280,8 +280,13 @@ func parseCmd(cmd syntax.Command) (CommandChain, error) {
 	case *syntax.DeclClause:
 		var substCmds []ParsedCommand
 		var isCompound bool
+		var taintsTmpDir bool
 
 		for _, assign := range n.Args {
+			if assign != nil && assign.Name != nil && assign.Name.Value == "TMPDIR" {
+				taintsTmpDir = true
+			}
+
 			cmds, comp := extractSubstFromNode(assign)
 			substCmds = append(substCmds, cmds...)
 
@@ -290,16 +295,39 @@ func parseCmd(cmd syntax.Command) (CommandChain, error) {
 			}
 		}
 
-		if len(substCmds) > 0 {
+		if len(substCmds) > 0 || taintsTmpDir {
+			cmds := substCmds
+			if len(cmds) == 0 {
+				cmds = []ParsedCommand{{taintsTmpDir: true}}
+			} else if taintsTmpDir {
+				cmds[0].taintsTmpDir = true
+			}
+
 			return CommandChain{
-				Pipelines:  []Pipeline{{Commands: substCmds}},
+				Pipelines:  []Pipeline{{Commands: cmds}},
 				IsCompound: isCompound,
 			}, nil
 		}
 
 		return CommandChain{}, nil
 
-	case *syntax.TestClause, *syntax.ArithmCmd, *syntax.LetClause:
+	case *syntax.TestClause:
+		substCmds, isCompound := extractSubstFromNode(n)
+		pcmd := ParsedCommand{
+			Executable:    "[[",
+			HasCmdSubst:   len(substCmds) > 0,
+			SubstCommands: substCmds,
+		}
+		walkTestExpr(n.X, &pcmd)
+
+		return CommandChain{
+			Pipelines: []Pipeline{{
+				Commands: []ParsedCommand{pcmd},
+			}},
+			IsCompound: isCompound,
+		}, nil
+
+	case *syntax.ArithmCmd, *syntax.LetClause:
 		substCmds, isCompound := extractSubstFromNode(n)
 		if len(substCmds) > 0 {
 			return CommandChain{
@@ -383,6 +411,8 @@ func parseCallExpr(node *syntax.CallExpr) (ParsedCommand, bool, error) {
 	}
 
 	pcmd.Executable = wordString(node.Args[0])
+
+	pcmd.execIsDynamic = hasVariableOrCmdSubst(node.Args[0])
 	if hasCmdSubst(node.Args[0]) {
 		pcmd.HasCmdSubst = true
 	}
@@ -400,8 +430,9 @@ func parseCallExpr(node *syntax.CallExpr) (ParsedCommand, bool, error) {
 	for _, word := range node.Args[1:] {
 		if word != nil {
 			pcmd.Args = append(pcmd.Args, wordString(word))
-
 			pcmd.ArgsIsDynamic = append(pcmd.ArgsIsDynamic, hasVariableOrCmdSubst(word))
+
+			pcmd.argsTmpDir = append(pcmd.argsTmpDir, parseTmpDirArg(word))
 			if hasCmdSubst(word) {
 				pcmd.HasCmdSubst = true
 			}
@@ -672,13 +703,20 @@ func parseRedirect(redir *syntax.Redirect) Redirect {
 	if redir == nil {
 		return Redirect{}
 	}
+
 	op := redir.Op.String()
 	target := ""
 	var isDynamic bool
+	var isTmpDir bool
 
 	if redir.Word != nil {
 		target = wordString(redir.Word)
 		isDynamic = hasVariableOrCmdSubst(redir.Word)
+
+		if tmpPath, ok := cleanTmpDirParts(redir.Word.Parts); ok {
+			target = tmpPath
+			isTmpDir = true
+		}
 	}
 
 	fd := 1 // default stdout
@@ -686,7 +724,179 @@ func parseRedirect(redir *syntax.Redirect) Redirect {
 		fd, _ = strconv.Atoi(redir.N.Value)
 	}
 
-	return Redirect{Op: op, Fd: fd, Target: target, IsDynamic: isDynamic}
+	return Redirect{
+		Op:        op,
+		Fd:        fd,
+		Target:    target,
+		IsDynamic: isDynamic,
+		isTmpDir:  isTmpDir,
+	}
+}
+
+func isCleanTmpDirParam(pe *syntax.ParamExp) bool {
+	return pe != nil &&
+		!pe.Excl &&
+		!pe.Length &&
+		!pe.Width &&
+		!pe.IsSet &&
+		pe.Flags == nil &&
+		pe.NestedParam == nil &&
+		pe.Param != nil &&
+		pe.Param.Value == "TMPDIR" &&
+		pe.Index == nil &&
+		pe.Slice == nil &&
+		pe.Repl == nil &&
+		pe.Exp == nil &&
+		len(pe.Modifiers) == 0 &&
+		pe.Names == 0
+}
+
+func walkTestExpr(expr syntax.TestExpr, pcmd *ParsedCommand) {
+	if expr == nil {
+		return
+	}
+
+	switch e := expr.(type) {
+	case *syntax.UnaryTest:
+		pcmd.Args = append(pcmd.Args, e.Op.String())
+		pcmd.ArgsIsDynamic = append(pcmd.ArgsIsDynamic, false)
+		pcmd.argsTmpDir = append(pcmd.argsTmpDir, tmpDirArg{})
+		walkTestExpr(e.X, pcmd)
+	case *syntax.BinaryTest:
+		walkTestExpr(e.X, pcmd)
+		pcmd.Args = append(pcmd.Args, e.Op.String())
+		pcmd.ArgsIsDynamic = append(pcmd.ArgsIsDynamic, false)
+		pcmd.argsTmpDir = append(pcmd.argsTmpDir, tmpDirArg{})
+		walkTestExpr(e.Y, pcmd)
+	case *syntax.ParenTest:
+		walkTestExpr(e.X, pcmd)
+	case *syntax.Word:
+		pcmd.Args = append(pcmd.Args, wordString(e))
+		pcmd.ArgsIsDynamic = append(pcmd.ArgsIsDynamic, hasVariableOrCmdSubst(e))
+		pcmd.argsTmpDir = append(pcmd.argsTmpDir, parseTmpDirArg(e))
+	}
+}
+
+func appendCleanLiteralParts(parts []syntax.WordPart, out *strings.Builder) bool {
+	for _, part := range parts {
+		switch p := part.(type) {
+		case *syntax.Lit:
+			out.WriteString(p.Value)
+		case *syntax.SglQuoted:
+			if p.Dollar {
+				return false
+			}
+
+			out.WriteString(p.Value)
+		case *syntax.DblQuoted:
+			if !appendCleanLiteralParts(p.Parts, out) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+
+	return true
+}
+
+func cleanTmpDirParts(parts []syntax.WordPart) (string, bool) {
+	if len(parts) == 0 {
+		return "", false
+	}
+
+	var rest []syntax.WordPart
+
+	switch first := parts[0].(type) {
+	case *syntax.ParamExp:
+		if !isCleanTmpDirParam(first) {
+			return "", false
+		}
+
+		rest = parts[1:]
+	case *syntax.DblQuoted:
+		if len(first.Parts) == 0 {
+			return "", false
+		}
+
+		pe, ok := first.Parts[0].(*syntax.ParamExp)
+		if !ok || !isCleanTmpDirParam(pe) {
+			return "", false
+		}
+
+		rest = make([]syntax.WordPart, 0, len(first.Parts)-1+len(parts)-1)
+		rest = append(rest, first.Parts[1:]...)
+		rest = append(rest, parts[1:]...)
+	default:
+		return "", false
+	}
+
+	var suffixBuilder strings.Builder
+	if !appendCleanLiteralParts(rest, &suffixBuilder) {
+		return "", false
+	}
+
+	suffix := suffixBuilder.String()
+	if suffix != "" && !strings.HasPrefix(suffix, "/") {
+		return "", false
+	}
+
+	if strings.ContainsAny(suffix, "$`") {
+		return "", false
+	}
+
+	if slices.Contains(strings.Split(strings.ReplaceAll(suffix, "\\", "/"), "/"), "..") {
+		return "", false
+	}
+
+	return "$TMPDIR" + suffix, true
+}
+
+func parseTmpDirArg(word *syntax.Word) tmpDirArg {
+	if word == nil {
+		return tmpDirArg{}
+	}
+
+	var out tmpDirArg
+
+	if p, ok := cleanTmpDirParts(word.Parts); ok {
+		out.whole = p
+	}
+
+	if len(word.Parts) == 0 {
+		return out
+	}
+
+	lit, ok := word.Parts[0].(*syntax.Lit)
+	if !ok {
+		return out
+	}
+
+	if _, after, hasEq := strings.Cut(lit.Value, "="); hasEq {
+		var eqParts []syntax.WordPart
+		if after != "" {
+			eqParts = append(eqParts, &syntax.Lit{Value: after})
+		}
+
+		eqParts = append(eqParts, word.Parts[1:]...)
+		if p, ok := cleanTmpDirParts(eqParts); ok {
+			out.afterEq = p
+		}
+	}
+
+	if len(lit.Value) >= 2 && lit.Value[0] == '-' {
+		var flagParts []syntax.WordPart
+		if len(lit.Value) > 2 {
+			flagParts = append(flagParts, &syntax.Lit{Value: lit.Value[2:]})
+		}
+
+		flagParts = append(flagParts, word.Parts[1:]...)
+		if p, ok := cleanTmpDirParts(flagParts); ok {
+			out.afterFlag = p
+		}
+	}
+
+	return out
 }
 
 func hasCmdSubst(word *syntax.Word) bool {

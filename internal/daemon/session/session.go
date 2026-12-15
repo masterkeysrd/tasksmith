@@ -1990,13 +1990,15 @@ func (s *Session) buildToolsForAgent(agentName string, renderGlobals map[string]
 	if builtinDir, err := xdg.BuiltinDir(); err == nil && builtinDir != "" {
 		readDirs = append(readDirs, builtinDir)
 	}
+
 	var writeDirs []string
 	writeDirs = append(writeDirs, s.plansDir())
 
 	guardInst := shellguard.New(shellguard.Config{
-		WorkspaceDir: s.WorkDir,
-		ReadDirs:     readDirs,
-		WriteDirs:    writeDirs,
+		WorkspaceDir:   s.WorkDir,
+		ReadDirs:       readDirs,
+		WriteDirs:      writeDirs,
+		PrivateTempDir: s.Sandbox != nil && s.Sandbox.Mode() == sandbox.ModeNative,
 	})
 
 	// The MCP runtime is resolved per build so a reload that replaced the manager is

@@ -34,24 +34,26 @@ type Operation struct {
 
 // Config configures a Guard instance.
 type Config struct {
-	WorkspaceDir  string
-	HomeDir       string   // Optional; used for ~ expansion (falls back to os.UserHomeDir once at New() time)
-	ProtectedDirs []string // Defaults to DefaultProtectedDirs (.git, .bare, .agents)
-	ReadDirs      []string // Additional read-allowed directories outside WorkspaceDir (marked SafetySafe for reads)
-	WriteDirs     []string // Additional read/write/delete-allowed directories outside WorkspaceDir (marked SafetySafe)
-	MaxOperations int      // Defaults to DefaultMaxOperations (3)
-	Policy        *Policy  // Defaults to DefaultPolicy()
+	WorkspaceDir   string
+	HomeDir        string   // Optional; used for ~ expansion (falls back to os.UserHomeDir once at New() time)
+	ProtectedDirs  []string // Defaults to DefaultProtectedDirs (.git, .bare, .agents)
+	ReadDirs       []string // Additional read-allowed directories outside WorkspaceDir (marked SafetySafe for reads)
+	WriteDirs      []string // Additional read/write/delete-allowed directories outside WorkspaceDir (marked SafetySafe)
+	PrivateTempDir bool     // True only when child processes run in an isolated native-sandbox TMPDIR
+	MaxOperations  int      // Defaults to DefaultMaxOperations (3)
+	Policy         *Policy  // Defaults to DefaultPolicy()
 }
 
 // Guard performs AST-based shell command analysis and permission matching.
 type Guard struct {
-	workspaceDir  string
-	homeDir       string
-	protectedDirs []string
-	readDirs      []string
-	writeDirs     []string
-	maxOperations int
-	policy        Policy
+	workspaceDir   string
+	homeDir        string
+	protectedDirs  []string
+	readDirs       []string
+	writeDirs      []string
+	privateTempDir bool
+	maxOperations  int
+	policy         Policy
 }
 
 func cleanDirList(dirs []string, homeDir string) []string {
@@ -104,12 +106,26 @@ func New(cfg Config) *Guard {
 	}
 
 	return &Guard{
-		workspaceDir:  wsDir,
-		homeDir:       homeDir,
-		protectedDirs: protected,
-		readDirs:      cleanDirList(cfg.ReadDirs, homeDir),
-		writeDirs:     cleanDirList(cfg.WriteDirs, homeDir),
-		maxOperations: maxOps,
-		policy:        policy,
+		workspaceDir:   wsDir,
+		homeDir:        homeDir,
+		protectedDirs:  protected,
+		readDirs:       cleanDirList(cfg.ReadDirs, homeDir),
+		writeDirs:      cleanDirList(cfg.WriteDirs, homeDir),
+		privateTempDir: cfg.PrivateTempDir,
+		maxOperations:  maxOps,
+		policy:         policy,
 	}
+}
+
+// WithoutPrivateTempDir returns a shallow copy of the Guard with
+// PrivateTempDir disabled for commands executing outside the native sandbox.
+func (g *Guard) WithoutPrivateTempDir() *Guard {
+	if !g.privateTempDir {
+		return g
+	}
+
+	cp := *g
+	cp.privateTempDir = false
+
+	return &cp
 }

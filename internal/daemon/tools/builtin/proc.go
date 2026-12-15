@@ -52,39 +52,19 @@ func (t *bashTool) Prepare(_ context.Context, in api.BashInput) (*tools.Plan, er
 		analysisCmd = fmt.Sprintf("cd %q && %s", relDir, cmdStr)
 	}
 
-	ops, analyzeErr := t.guard.Analyze(analysisCmd)
-
-	var worstAction api.ActionType
-	var worstSafety api.SafetyLevel
-
-	if analyzeErr != nil {
-		// An unanalyzable command is treated as unsafe execution, but it must
-		// still flow through the read-only ceiling and bypass handling below
-		// so bypass_sandbox cannot slip past them; only excludedCommands
-		// matching (which needs the analyzed AST posture) is skipped.
-		worstAction = api.ActionExec
-		worstSafety = api.SafetyUnsafe
-		ops = nil
-	} else {
-		worstAction = api.ActionRead
-		worstSafety = api.SafetySafe
-
-		for _, op := range ops {
-			if op.Action.Severity() > worstAction.Severity() {
-				worstAction = op.Action
-			}
-
-			if op.Safety.Severity() > worstSafety.Severity() {
-				worstSafety = op.Safety
-			}
-		}
-
-		if worstAction == api.ActionUnknown {
-			worstAction = api.ActionExec
-		}
+	activeGuard := t.guard
+	if t.sandbox.Mode() != sandbox.ModeNative || in.BypassSandbox {
+		activeGuard = t.guard.WithoutPrivateTempDir()
 	}
 
-	readOnly := worstAction == api.ActionRead && worstSafety == api.SafetySafe
+	ops, analyzeErr := activeGuard.Analyze(analysisCmd)
+	worstAction, worstSafety := summarizeAnalysis(ops, analyzeErr)
+
+	if analyzeErr != nil {
+		ops = nil
+	}
+
+	readOnly := worstAction == api.ActionRead && worstSafety != api.SafetyUnsafe
 
 	plan := &tools.Plan{
 		ToolName:      ToolBash,
@@ -94,8 +74,8 @@ func (t *bashTool) Prepare(_ context.Context, in api.BashInput) (*tools.Plan, er
 		Paths:         t.collectPaths(ops),
 		Summary:       summary,
 		ReadOnly:      readOnly,
-		ProtectedPath: t.guard.TouchesProtectedPath(cmdStr),
-		ScriptPaths:   shellguard.ExtractScriptPaths(cmdStr),
+		ProtectedPath: activeGuard.TouchesProtectedPath(cmdStr),
+		ScriptPaths:   shellguard.ExtractScriptPaths(analysisCmd),
 	}
 
 	// A read-only session or read-only plan classification is a ceiling the
@@ -134,9 +114,48 @@ func (t *bashTool) Prepare(_ context.Context, in api.BashInput) (*tools.Plan, er
 	if analyzeErr == nil && effErr == nil && len(eff.ExcludedCommands) > 0 && !readOnly &&
 		shellguard.MatchExcludedCommand(cmdStr, eff.ExcludedCommands) {
 		plan.Unsandboxed = true
+
+		if nonPrivGuard := t.guard.WithoutPrivateTempDir(); nonPrivGuard != activeGuard {
+			if nonPrivOps, err := nonPrivGuard.Analyze(analysisCmd); err == nil {
+				nonPrivAction, nonPrivSafety := summarizeAnalysis(nonPrivOps, nil)
+				plan.Action = nonPrivAction
+				plan.Safety = nonPrivSafety
+				plan.ReadOnly = nonPrivAction == api.ActionRead && nonPrivSafety != api.SafetyUnsafe
+				plan.Paths = t.collectPaths(nonPrivOps)
+			}
+		}
 	}
 
 	return plan, nil
+}
+
+func summarizeAnalysis(ops []shellguard.Operation, analyzeErr error) (api.ActionType, api.SafetyLevel) {
+	if analyzeErr != nil {
+		// An unanalyzable command is treated as unsafe execution, but it must
+		// still flow through the read-only ceiling and bypass handling below
+		// so bypass_sandbox cannot slip past them; only excludedCommands
+		// matching (which needs the analyzed AST posture) is skipped.
+		return api.ActionExec, api.SafetyUnsafe
+	}
+
+	worstAction := api.ActionRead
+	worstSafety := api.SafetySafe
+
+	for _, op := range ops {
+		if op.Action.Severity() > worstAction.Severity() {
+			worstAction = op.Action
+		}
+
+		if op.Safety.Severity() > worstSafety.Severity() {
+			worstSafety = op.Safety
+		}
+	}
+
+	if worstAction == api.ActionUnknown {
+		worstAction = api.ActionExec
+	}
+
+	return worstAction, worstSafety
 }
 
 func (t *bashTool) effectiveSandbox() (sandboxcfg.Effective, error) {

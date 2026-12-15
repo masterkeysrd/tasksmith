@@ -19,10 +19,13 @@ type ParsedCommand struct {
 	precedingOperator string
 	negated           bool
 	group             *CommandChain
-	Env               []EnvVar       // Environment variable assignments, e.g. PORT=8080
-	Executable        string         // Command executable, e.g. "git", "npm", "sudo"
-	Args              []string       // Arguments, e.g. ["commit", "-m", "hello"]
-	ArgsIsDynamic     []bool         // Indicates if the corresponding argument contains variables/subshells
+	Env               []EnvVar // Environment variable assignments, e.g. PORT=8080
+	Executable        string   // Command executable, e.g. "git", "npm", "sudo"
+	Args              []string // Arguments, e.g. ["commit", "-m", "hello"]
+	ArgsIsDynamic     []bool   // Indicates if the corresponding argument contains variables/subshells
+	argsTmpDir        []tmpDirArg
+	execIsDynamic     bool
+	taintsTmpDir      bool
 	Redirects         []Redirect     // Parsed redirects, e.g. > out.log
 	SubCommand        *ParsedCommand // Recursive sub-command (if executable is a wrapper like sudo, npx, bash -c)
 	// Full parsed sub-chain for multi-command wrapper invocations (e.g., bash -c "a && b")
@@ -45,6 +48,7 @@ type Redirect struct {
 	Fd        int    // Source file descriptor (1 for stdout, 2 for stderr)
 	Target    string // Target file path or stream
 	IsDynamic bool   // True if target contains variables or command substitution
+	isTmpDir  bool
 }
 
 // TargetMode specifies how positional arguments of a command are extracted as
@@ -56,9 +60,11 @@ const (
 	TargetsNone                   // Positional args are never paths (echo, printf, sleep, etc.)
 	// First positional arg is pattern/script/mode; rest are paths (grep, rg, sed, chmod, chown, jq, yq)
 	TargetsSkipFirst
-	TargetsLast          // Only the last positional arg is the destination path (cp)
-	TargetsAfterDashDash // Only positional args after "--" are paths (git ref commands)
-	TargetsPredicateStop // Positional args before the first "-" predicate/operator are paths (find)
+	TargetsLast           // Only the last positional arg is the destination path (cp)
+	TargetsFirst          // Only the first positional arg is a path (sqlite3)
+	TargetsAfterDashDash  // Only positional args after "--" are paths (git ref commands)
+	TargetsPredicateStop  // Positional args before the first "-" predicate/operator are paths (find)
+	TargetsTestPredicates // File predicate targets for test / [
 )
 
 // Policy defines the declarative ruleset for command classification and argument
@@ -74,9 +80,10 @@ type CommandRule struct {
 	TargetMode      TargetMode
 	ValueFlags      []string // Flags that consume the next arg as a non-path value (e.g. "-m", "-e", "-n")
 	// Flags that consume the next arg as a path target (e.g. "-C", "-f", "--file")
-	PathFlags       []string
-	SubcommandModes map[string]TargetMode // Optional per-subcommand TargetMode override (e.g. for git subcommands)
-	ArgRules        []ArgRule
+	PathFlags           []string
+	SubcommandModes     map[string]TargetMode // Optional per-subcommand TargetMode override (e.g. for git subcommands)
+	SubcommandPathFlags map[string][]string   // Optional per-subcommand PathFlags override (e.g. git archive -o)
+	ArgRules            []ArgRule
 }
 
 // ArgRule defines conditional classification based on command arguments.
@@ -91,4 +98,11 @@ type ArgRule struct {
 type TargetArg struct {
 	Path      string
 	IsDynamic bool
+	isTmpDir  bool
+}
+
+type tmpDirArg struct {
+	whole     string
+	afterEq   string
+	afterFlag string
 }
