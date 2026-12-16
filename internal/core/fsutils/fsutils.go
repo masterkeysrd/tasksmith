@@ -319,9 +319,21 @@ func EnsureSymlink(target, linkPath string, dirPerm fs.FileMode) error {
 }
 
 func ReadRegularFile(path string) ([]byte, error) {
-	info, err := os.Stat(path)
+	linfo, err := os.Lstat(path)
 	if err != nil {
 		return nil, err
+	}
+
+	info := linfo
+	if linfo.Mode()&os.ModeSymlink != 0 {
+		info, err = os.Stat(path)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil, fmt.Errorf("not a regular file: %s", path)
+			}
+
+			return nil, err
+		}
 	}
 
 	if !info.Mode().IsRegular() {
