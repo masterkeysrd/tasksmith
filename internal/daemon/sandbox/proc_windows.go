@@ -54,7 +54,12 @@ func (p *sandboxProc) startAppContainerExec(
 	stdin io.Reader,
 	stdout, stderr io.Writer,
 ) (*sandboxProcess, error) {
-	launchBin, launchArgs, sid, err := p.s.native.win.prepareCommand(p.s, inv.resolvedBin, inv.args, inv.readOnly)
+	launchBin, launchArgs, sid, capSID, err := p.s.native.win.prepareCommand(
+		p.s,
+		inv.resolvedBin,
+		inv.args,
+		inv.readOnly,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -66,7 +71,7 @@ func (p *sandboxProc) startAppContainerExec(
 
 	start := time.Now()
 
-	pi, err := launchAppContainerSuspended(launchBin, launchArgs, inv.targetDir, inv.envSlice, sid, pipes)
+	pi, err := launchAppContainerSuspended(launchBin, launchArgs, inv.targetDir, inv.envSlice, sid, capSID, pipes)
 	pipes.closeChildEnds()
 
 	if err != nil {
@@ -142,7 +147,12 @@ func (p *sandboxProc) startAppContainerExec(
 }
 
 func (p *sandboxProc) startAppContainerStream(inv *preparedInvocation) (*sandboxProcess, error) {
-	launchBin, launchArgs, sid, err := p.s.native.win.prepareCommand(p.s, inv.resolvedBin, inv.args, inv.readOnly)
+	launchBin, launchArgs, sid, capSID, err := p.s.native.win.prepareCommand(
+		p.s,
+		inv.resolvedBin,
+		inv.args,
+		inv.readOnly,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -154,7 +164,7 @@ func (p *sandboxProc) startAppContainerStream(inv *preparedInvocation) (*sandbox
 
 	start := time.Now()
 
-	pi, err := launchAppContainerSuspended(launchBin, launchArgs, inv.targetDir, inv.envSlice, sid, pipes)
+	pi, err := launchAppContainerSuspended(launchBin, launchArgs, inv.targetDir, inv.envSlice, sid, capSID, pipes)
 	pipes.closeChildEnds()
 
 	if err != nil {
@@ -283,6 +293,7 @@ func launchAppContainerSuspended(
 	workDir string,
 	envSlice []string,
 	sid *windows.SID,
+	capSID *windows.SID,
 	pipes *childStdioPipes,
 ) (windows.ProcessInformation, error) {
 	var pi windows.ProcessInformation
@@ -324,6 +335,21 @@ func launchAppContainerSuspended(
 	secCaps := winSecurityCapabilities{
 		AppContainerSid: sid,
 	}
+
+	var capAttr windows.SIDAndAttributes
+
+	if capSID != nil {
+		pinner.Pin(capSID)
+
+		capAttr = windows.SIDAndAttributes{
+			Sid:        capSID,
+			Attributes: windows.SE_GROUP_ENABLED,
+		}
+		pinner.Pin(&capAttr)
+		secCaps.Capabilities = &capAttr
+		secCaps.CapabilityCount = 1
+	}
+
 	pinner.Pin(&secCaps)
 
 	if err := attrList.Update(

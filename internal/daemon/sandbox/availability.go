@@ -1,6 +1,7 @@
 package sandbox
 
 import (
+	"strings"
 	"sync"
 
 	"github.com/masterkeysrd/tasksmith/api"
@@ -18,7 +19,7 @@ var availability = sync.OnceValue(func() api.SandboxAvailability {
 		Backend:   nativeBackendName(),
 	}
 	if err != nil {
-		avail.Error = err.Error()
+		avail.Error = strings.TrimPrefix(err.Error(), ErrNativeUnavailable.Error()+": ")
 		avail.Remediation = nativeAvailabilityRemediation(err)
 	}
 

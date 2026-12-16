@@ -28,6 +28,7 @@ var (
 	ErrProxyUnavailable  = errors.New("sandbox: network allowlist proxy is not running")
 	ErrInvalidURL        = errors.New("sandbox: invalid http/https url")
 	ErrNativeUnavailable = errors.New("sandbox: native OS sandbox backend is unavailable")
+	ErrElevationRequired = errors.New("sandbox: administrator privileges are required")
 	ErrWatchUnsupported  = errors.New("sandbox: watching filesystem is unsupported")
 )
 
