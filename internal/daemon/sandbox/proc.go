@@ -112,13 +112,41 @@ func (p *sandboxProc) buildEnv(cmdEnv map[string]string, workDir string, unsandb
 	}
 
 	if isWin {
-		if _, ok := getEnv("SystemRoot"); !ok {
-			sysRoot := strings.TrimSpace(os.Getenv("SystemRoot"))
+		sysRoot, ok := getEnv("SystemRoot")
+		if !ok || strings.TrimSpace(sysRoot) == "" {
+			sysRoot = strings.TrimSpace(os.Getenv("SystemRoot"))
 			if sysRoot == "" {
 				sysRoot = `C:\Windows`
 			}
 
 			setEnv("SystemRoot", sysRoot)
+		}
+
+		if _, ok := getEnv("WINDIR"); !ok {
+			setEnv("WINDIR", sysRoot)
+		}
+
+		progFiles, ok := getEnv("ProgramFiles")
+		if !ok || strings.TrimSpace(progFiles) == "" {
+			progFiles = strings.TrimSpace(os.Getenv("ProgramFiles"))
+			if progFiles == "" {
+				progFiles = `C:\Program Files`
+			}
+
+			setEnv("ProgramFiles", progFiles)
+		}
+
+		// Pin PSModulePath with System32\WindowsPowerShell\v1.0\Modules first so
+		// Windows PowerShell 5.1 resolves built-in cmdlets (Get-Location,
+		// Remove-Item, ...) immediately without falling back to the machine
+		// registry PSModulePath (which on CI hosts can contain hundreds of
+		// third-party modules like Azure/SQL Server before System32) or
+		// prepending ProgramFiles\WindowsPowerShell\Modules ahead of System32.
+		if _, ok := getEnv("PSModulePath"); !ok {
+			setEnv("PSModulePath", strings.Join([]string{
+				filepath.Join(sysRoot, "System32", "WindowsPowerShell", "v1.0", "Modules"),
+				filepath.Join(progFiles, "WindowsPowerShell", "Modules"),
+			}, ";"))
 		}
 	}
 
