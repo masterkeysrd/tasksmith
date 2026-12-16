@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/Microsoft/go-winio"
 	"golang.org/x/sys/windows"
 )
 
@@ -41,13 +40,9 @@ func ListenIPC(ctx context.Context, endpoint string) (net.Listener, error) {
 	}
 
 	pipeName := WindowsPipeName(endpoint)
-	cfg := &winio.PipeConfig{
-		SecurityDescriptor: fmt.Sprintf("D:P(A;;GA;;;%s)", userSID),
-		InputBufferSize:    pipeBufferSize,
-		OutputBufferSize:   pipeBufferSize,
-	}
+	sddl := fmt.Sprintf("D:P(A;;GA;;;%s)", userSID)
 
-	ln, err := winio.ListenPipe(pipeName, cfg)
+	ln, err := ListenNamedPipe(pipeName, sddl, pipeBufferSize)
 	if err != nil {
 		return nil, fmt.Errorf("sys: listen pipe %q: %w", pipeName, err)
 	}
@@ -57,7 +52,7 @@ func ListenIPC(ctx context.Context, endpoint string) (net.Listener, error) {
 
 // DialIPC connects to the Windows Named Pipe resolved from endpoint.
 func DialIPC(ctx context.Context, endpoint string) (net.Conn, error) {
-	return winio.DialPipeContext(ctx, WindowsPipeName(endpoint))
+	return DialNamedPipe(ctx, WindowsPipeName(endpoint))
 }
 
 // IsIPCAlive reports whether a Named Pipe server is active at endpoint.
@@ -73,7 +68,7 @@ func IsIPCAlive(ctx context.Context, endpoint string) bool {
 	}
 
 	return errors.Is(err, windows.ERROR_PIPE_BUSY) ||
-		errors.Is(err, winio.ErrTimeout) ||
+		errors.Is(err, os.ErrDeadlineExceeded) ||
 		errors.Is(err, context.DeadlineExceeded)
 }
 
