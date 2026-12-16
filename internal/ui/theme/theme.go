@@ -8,6 +8,7 @@ import (
 	"image/color"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -384,9 +385,9 @@ func Find(name string) (*Theme, error) {
 }
 
 func getBuiltin(name string) (*Theme, error) {
-	path := filepath.Join("builtin", name+".json")
+	embeddedPath := path.Join("builtin", name+".json")
 
-	data, err := builtinFS.ReadFile(path)
+	data, err := builtinFS.ReadFile(embeddedPath)
 	if err != nil {
 		return nil, fmt.Errorf("builtin theme %q not found: %w", name, err)
 	}
