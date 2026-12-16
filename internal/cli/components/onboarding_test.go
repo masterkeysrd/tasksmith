@@ -16,6 +16,19 @@ func TestOnboardingHeaderAnimatesMascotAndShowsWorkspace(t *testing.T) {
 	fastMascotAnimation(t)
 	st := testStore(t)
 
+	initial := testutils.Render(
+		t,
+		controller.Provider(st, WizardHeader.Props(WizardHeaderProps{
+			Workspace: "/workspace/example",
+			Step:      StepTrust,
+		})),
+		80,
+		24,
+	)
+	if !strings.Contains(initial, "◥██████████◣") {
+		t.Fatalf("setup header did not start with the T:\n%s", initial)
+	}
+
 	app := testutils.NewApp(
 		t,
 		controller.Provider(st, WizardHeader.Props(WizardHeaderProps{
@@ -25,9 +38,6 @@ func TestOnboardingHeaderAnimatesMascotAndShowsWorkspace(t *testing.T) {
 		80,
 		24,
 	)
-	if out := testutils.SurfaceText(app.Backend); !strings.Contains(out, "◥██████████◣") {
-		t.Fatalf("setup header did not start with the T:\n%s", out)
-	}
 	out := app.WaitFor(func(text string) bool { return strings.Contains(text, "█▜▛█") })
 
 	lines := testutils.TrimmedLines(out)

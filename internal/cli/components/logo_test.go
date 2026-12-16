@@ -65,6 +65,14 @@ func TestAnimatedMascotRespondsToPromptInput(t *testing.T) {
 	fastMascotAnimation(t)
 	st := testStore(t)
 
+	initial := testutils.Render(t, controller.Provider(st, term.Box.Style(style.S().FlexDirection(style.FlexColumn),
+		AnimatedMascot.Props(AnimatedMascotProps{IdleWait: 10 * time.Millisecond}),
+		term.Input(term.InputProps{ID: "prompt"}),
+	)), 80, 24)
+	if !strings.Contains(initial, "◥██████████◣") {
+		t.Fatalf("missing startup T:\n%s", initial)
+	}
+
 	app := testutils.NewApp(t, controller.Provider(st, term.Box.Style(style.S().FlexDirection(style.FlexColumn),
 		AnimatedMascot.Props(AnimatedMascotProps{IdleWait: 10 * time.Millisecond}),
 		term.Input(term.InputProps{ID: "prompt"}),
@@ -79,9 +87,6 @@ func TestAnimatedMascotRespondsToPromptInput(t *testing.T) {
 		})
 	}
 
-	if text := testutils.SurfaceText(app.Backend); !strings.Contains(text, "◥██████████◣") {
-		t.Fatalf("missing startup T:\n%s", text)
-	}
 	waitFor("█▜▛█")
 	waitFor("████")
 	waitFor("▛█▜█")
