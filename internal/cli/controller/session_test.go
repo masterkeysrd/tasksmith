@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -137,8 +138,9 @@ func TestRestrictedSessionTrustTransitions(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got, _ := lastParentTrustPath.Load().(string); got != "/canonical/parent" {
-		t.Fatalf("parent trust path = %q, want /canonical/parent", got)
+	wantParent := filepath.FromSlash("/canonical/parent")
+	if got, _ := lastParentTrustPath.Load().(string); got != wantParent {
+		t.Fatalf("parent trust path = %q, want %q", got, wantParent)
 	}
 	check(false, false)
 }

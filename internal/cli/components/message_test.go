@@ -2,7 +2,6 @@ package components
 
 import (
 	"encoding/json"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -883,7 +882,7 @@ func TestEditToolWidget(t *testing.T) {
 
 	got = render(MessageTool(MessageToolProps{Tool: toolSucceeded}))
 
-	wantShort := filepath.Join("~", "Projects", "tasksmith", "internal", "cli", "components")
+	wantShort := "~/Projects/tasksmith/internal/cli/components"
 	if strings.Contains(got, home) || !strings.Contains(got, wantShort) {
 		t.Fatalf("expected shortened home path in edit receipt, got %q", got)
 	}

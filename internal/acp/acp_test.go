@@ -934,6 +934,11 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 		}
 	}
 
+	encodedFilePath, err := json.Marshal(filepath.Join(ws, "file"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	for _, text := range []string{
 		`"sessionUpdate":"agent_thought_chunk"`,
 		`"sessionUpdate":"agent_message_chunk"`,
@@ -949,7 +954,7 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 		`"oldText":"old"`,
 		`"newText":"new"`,
 		`"newText":"written"`,
-		filepath.Join(ws, "file"),
+		string(encodedFilePath),
 	} {
 		if !strings.Contains(frames.String(), text) {
 			t.Errorf("missing %s in ACP stream", text)

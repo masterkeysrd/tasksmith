@@ -211,7 +211,7 @@ func (s *AppState) SetDaemonStatus(status DaemonStatus) {
 
 // SetHeaderMeta updates the version and workspace metadata in AppState.
 func SetHeaderMeta(store *kites.Store[AppState], version, workspace string) {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
 	var branch string

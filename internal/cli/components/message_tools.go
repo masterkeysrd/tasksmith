@@ -3,6 +3,7 @@ package components
 import (
 	"fmt"
 	"image/color"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -1121,7 +1122,7 @@ func toolPathNodes(sheet *MessageToolStyles, rawPath string, isDir bool) []kx.No
 		return nil
 	}
 	clean := filepath.Clean(trimmed)
-	displayPath := format.ShortenHomePath(clean)
+	displayPath := filepath.ToSlash(format.ShortenHomePath(clean))
 
 	iconBox := term.Span.Style(
 		sheet.Fixed,
@@ -1130,11 +1131,11 @@ func toolPathNodes(sheet *MessageToolStyles, rawPath string, isDir bool) []kx.No
 
 	nodes := []kx.Node{iconBox}
 
-	dir := filepath.Dir(displayPath)
+	dir := path.Dir(displayPath)
 	if dir != "." && dir != "/" {
 		dirSpan := term.Span.Style(sheet.TargetDetail, kx.Text(dir))
 
-		baseSpan := term.Span.Style(sheet.Primary, kx.Text("/"+filepath.Base(displayPath)))
+		baseSpan := term.Span.Style(sheet.Primary, kx.Text("/"+path.Base(displayPath)))
 
 		nodes = append(nodes, dirSpan, baseSpan)
 	} else {

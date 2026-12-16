@@ -1537,7 +1537,7 @@ func TestMCPBrowserRendersListAndInspector(t *testing.T) {
 		"Manage MCP servers",
 		"2 servers",
 		// Scope headings name the directory each tier's manifests live in.
-		"Workspace MCPs (.agents/mcps)",
+		"Workspace MCPs (" + filepath.FromSlash(".agents/mcps") + ")",
 		"notes",
 		"sentry",
 		// Status is an icon plus a plain-language label rather than a bracketed badge.
@@ -1644,8 +1644,8 @@ func TestMCPBrowserGroupsServersByScope(t *testing.T) {
 		40,
 	)
 	order := []string{
-		"Project MCPs (packages/api/.agents/mcps)", "api-local",
-		"Workspace MCPs (.agents/mcps)", "notes",
+		"Project MCPs (" + filepath.FromSlash("packages/api/.agents/mcps") + ")", "api-local",
+		"Workspace MCPs (" + filepath.FromSlash(".agents/mcps") + ")", "notes",
 		"User MCPs", "zeta",
 		"Builtin MCPs", "baked",
 	}
@@ -1714,7 +1714,7 @@ func TestMCPInspectorShowsProhibitedItems(t *testing.T) {
 	for _, want := range []string{
 		"notes MCP Server",
 		"Status:           ✔ connected",
-		".agents/mcps/notes.mcp.yaml [Workspace]",
+		filepath.FromSlash(".agents/mcps/notes.mcp.yaml") + " [Workspace]",
 		"Transport:        stdio",
 		"Command:          npx -y @acme/notes-mcp",
 		"Capabilities:     tools · prompts · resources",
@@ -3198,13 +3198,16 @@ func TestMCPScopeGrouping(t *testing.T) {
 	}{
 		{
 			server: api.MCPServer{Scope: "Workspace", Path: ".agents/mcps/alpha.mcp.yaml"},
-			want:   "Workspace MCPs (.agents/mcps)",
+			want:   "Workspace MCPs (" + filepath.FromSlash(".agents/mcps") + ")",
 		},
 		{
 			server: api.MCPServer{Scope: "Project", Path: "packages/api/.agents/mcps/mid.mcp.yaml"},
-			want:   "Project MCPs (packages/api/.agents/mcps)",
+			want:   "Project MCPs (" + filepath.FromSlash("packages/api/.agents/mcps") + ")",
 		},
-		{server: api.MCPServer{Scope: "User", Path: userManifest}, want: "User MCPs (~/.config/tasksmith/agents/mcps)"},
+		{
+			server: api.MCPServer{Scope: "User", Path: userManifest},
+			want:   "User MCPs (" + filepath.FromSlash("~/.config/tasksmith/agents/mcps") + ")",
+		},
 		// Without a manifest path there is nothing to name, so no empty parentheses.
 		{server: api.MCPServer{Scope: "Builtin"}, want: "Builtin MCPs"},
 		// A manifest sitting at the root has no directory to name.
@@ -3212,7 +3215,7 @@ func TestMCPScopeGrouping(t *testing.T) {
 		// An unknown scope falls back to the namespace, then to Workspace.
 		{
 			server: api.MCPServer{Namespace: "plugin", Path: ".agents/mcps/p.mcp.yaml"},
-			want:   "plugin MCPs (.agents/mcps)",
+			want:   "plugin MCPs (" + filepath.FromSlash(".agents/mcps") + ")",
 		},
 		{server: api.MCPServer{}, want: "Workspace MCPs"},
 	}

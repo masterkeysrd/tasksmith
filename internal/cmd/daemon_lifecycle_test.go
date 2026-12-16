@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -135,7 +136,7 @@ func TestWaitForDaemonReadyIsBounded(t *testing.T) {
 		t.Fatalf("WaitForSocketHealthy error = %v, want bounded deadline error", err)
 	}
 
-	if !strings.Contains(err.Error(), sock) {
+	if !strings.Contains(err.Error(), sock) && !strings.Contains(err.Error(), strconv.Quote(sock)) {
 		t.Errorf("WaitForSocketHealthy error = %q, want it to name the socket", err)
 	}
 
