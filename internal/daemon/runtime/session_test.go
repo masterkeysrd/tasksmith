@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -205,6 +206,7 @@ func (m *evictionMetrics) Evict(id string) {
 }
 
 func TestSweepIdleEvictsMetricsOnlyForExpiredSessions(t *testing.T) {
+	workDir := t.TempDir()
 	metrics := &evictionMetrics{}
 	m := newManager(t, gateway.NewPool(), func(cfg *runtime.ManagerConfig) {
 		metrics.SessionMetrics = cfg.Metrics
@@ -212,7 +214,7 @@ func TestSweepIdleEvictsMetricsOnlyForExpiredSessions(t *testing.T) {
 		cfg.IdleSessionTTL = testTTL
 	})
 
-	rt, err := m.Open(t.Context(), t.TempDir())
+	rt, err := m.Open(t.Context(), workDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,8 +245,9 @@ func TestSweepIdleEvictsMetricsOnlyForExpiredSessions(t *testing.T) {
 
 func TestConcurrentCreateSessionSameID(t *testing.T) {
 	ctx := t.Context()
+	workDir := t.TempDir()
 
-	rt, err := newManager(t, gateway.NewPool()).Open(ctx, t.TempDir())
+	rt, err := newManager(t, gateway.NewPool()).Open(ctx, workDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -312,6 +315,9 @@ func assertIndexed(t *testing.T, rt *runtime.Workspace, id, name string) {
 }
 
 func TestColdSessionProjectionAndIdleEviction(t *testing.T) {
+	workDir := t.TempDir()
+	childWorkDir := t.TempDir()
+
 	var store session.Store
 	d := newManager(t, gateway.NewPool(), func(cfg *runtime.ManagerConfig) {
 		cfg.IdleSessionTTL = testTTL
@@ -324,7 +330,7 @@ func TestColdSessionProjectionAndIdleEviction(t *testing.T) {
 	})
 	ctx := t.Context()
 
-	rt, err := d.Open(ctx, t.TempDir())
+	rt, err := d.Open(ctx, workDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -381,7 +387,7 @@ func TestColdSessionProjectionAndIdleEviction(t *testing.T) {
 		ID:       uuid.NewString(),
 		ParentID: cold.ID,
 		Title:    "tree",
-		WorkDir:  t.TempDir(),
+		WorkDir:  childWorkDir,
 	}
 	if err := store.Save(ctx, child); err != nil {
 		t.Fatal(err)
@@ -481,7 +487,15 @@ func TestColdSessionProjectionAndIdleEviction(t *testing.T) {
 	var tempDir string
 
 	if tree.Sandbox.Mode() == sandbox.ModeNative {
-		res, err := tree.Sandbox.Proc().Exec(ctx, sandbox.Command{Name: "/usr/bin/printenv", Args: []string{"TMPDIR"}})
+		cmd := sandbox.Command{Name: "/usr/bin/printenv", Args: []string{"TMPDIR"}}
+		if goruntime.GOOS == "windows" {
+			cmd = sandbox.Command{
+				Name: "cmd.exe",
+				Args: []string{"/C", "echo", "%TMPDIR%"},
+			}
+		}
+
+		res, err := tree.Sandbox.Proc().Exec(ctx, cmd)
 		if err != nil {
 			t.Fatal(err)
 		}

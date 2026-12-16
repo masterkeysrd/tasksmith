@@ -153,6 +153,10 @@ func TestLinkMacOSKeychains(t *testing.T) {
 	}
 
 	if err := linkMacOSKeychains(hostHome, isolatedHome); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("symlinks unsupported: %v", err)
+		}
+
 		t.Fatalf("linkMacOSKeychains: %v", err)
 	}
 

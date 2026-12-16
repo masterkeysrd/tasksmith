@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
 )
@@ -82,6 +83,24 @@ func runCustomToolProbe(args []string) int {
 			}
 
 			_, _ = fmt.Fprintf(os.Stdout, "%s%s", prefix, string(stdinData))
+
+			return 0
+		case "cat":
+			if _, err := io.Copy(os.Stdout, os.Stdin); err != nil {
+				_, _ = fmt.Fprintln(os.Stderr, err)
+				return 1
+			}
+
+			return 0
+		case "sleep":
+			_, _ = fmt.Fprintln(os.Stdout, "starting")
+			time.Sleep(30 * time.Second)
+
+			return 0
+		case "spill":
+			for i := 1; i <= 600; i++ {
+				_, _ = fmt.Fprintf(os.Stdout, "custom line %d\n", i)
+			}
 
 			return 0
 		}

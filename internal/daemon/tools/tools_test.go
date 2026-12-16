@@ -319,7 +319,10 @@ func TestContainerExecuteLockingAndCustomWorkspaceTools(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	echoManifest := `---
+	probeBin := testutils.LinkTestExecutable(t, t.TempDir(), "probe")
+	probeYAML := strings.ReplaceAll(probeBin, `\`, `\\`)
+
+	echoManifest := fmt.Sprintf(`---
 apiVersion: warp/v1alpha1
 kind: Tool
 metadata:
@@ -327,7 +330,7 @@ metadata:
   displayName: Custom Echo
   description: Echoes stdin JSON.
 spec:
-  command: ["sh", "-c", "cat"]
+  command: ["%s", "--mode=cat"]
   env:
     ECHO_MODE: "1"
   inputSchema:
@@ -339,19 +342,19 @@ spec:
   annotations:
     isReadOnly: true
     isIdempotent: true
-    userHint: "Echo payload: %s"
+    userHint: "Echo payload: %%s"
 ---
 
 Use custom_echo to echo JSON input.
-`
-	failManifest := `---
+`, probeYAML)
+	failManifest := fmt.Sprintf(`---
 apiVersion: warp/v1alpha1
 kind: Tool
 metadata:
   name: custom_fail
   description: Exits non-zero.
 spec:
-  command: ["sh", "-c", "echo 'boom' >&2; exit 3"]
+  command: ["%s", "--mode=exit", "3", "boom"]
   outputSchema:
     type: object
     properties:
@@ -362,7 +365,7 @@ spec:
     isOpenWorld: true
     userHint: "Run failing custom tool"
 ---
-`
+`, probeYAML)
 
 	if err := os.WriteFile(filepath.Join(toolsDir, "custom_echo.tool.md"), []byte(echoManifest), 0o644); err != nil {
 		t.Fatal(err)
@@ -568,18 +571,21 @@ func testCustomToolStreamingSpill(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	spillManifest := `---
+	probeBin := testutils.LinkTestExecutable(t, t.TempDir(), "probe")
+	probeYAML := strings.ReplaceAll(probeBin, `\`, `\\`)
+
+	spillManifest := fmt.Sprintf(`---
 apiVersion: warp/v1alpha1
 kind: Tool
 metadata:
   name: custom_spill
   description: Generates high volume output.
 spec:
-  command: ["sh", "-c", "for i in $(seq 1 600); do echo \"custom line $i\"; done"]
+  command: ["%s", "--mode=spill"]
   annotations:
     isReadOnly: true
 ---
-`
+`, probeYAML)
 	if err := os.WriteFile(filepath.Join(toolsDir, "custom_spill.tool.md"), []byte(spillManifest), 0o644); err != nil {
 		t.Fatal(err)
 	}

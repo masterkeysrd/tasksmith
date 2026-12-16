@@ -473,9 +473,11 @@ func TestSlashCommandAndSkillReceiveRuntimeEnvAndLimits(t *testing.T) {
 		t.Fatalf("delivered %d turns, want 2", len(delivered))
 	}
 
+	wantCWD := "skill-cwd=" + filepath.Clean(cfg.WorkDir)
+
 	cmdText := delivered[0]
 	for _, want := range []string{
-		"skill-cwd=" + cfg.WorkDir,
+		wantCWD,
 		"skill-rg=true",
 		"skill-ctx=128000",
 		"rule-gh=false",
@@ -491,7 +493,7 @@ func TestSlashCommandAndSkillReceiveRuntimeEnvAndLimits(t *testing.T) {
 
 	skillText := delivered[1]
 	for _, want := range []string{
-		"skill-cwd=" + cfg.WorkDir,
+		wantCWD,
 		"skill-rg=true",
 		"skill-ctx=128000",
 	} {

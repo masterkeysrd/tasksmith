@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -1041,6 +1042,8 @@ func TestWorkspaceRouterEndpoints(t *testing.T) {
 }
 
 func TestSandboxRoutes(t *testing.T) {
+	ws := t.TempDir()
+	wsAgents := filepath.Join(ws, ".agents")
 	enabled := true
 	mock := &mockBackend{
 		sandboxResp: &api.SandboxResponse{
@@ -1052,8 +1055,8 @@ func TestSandboxRoutes(t *testing.T) {
 				Backend:   "seatbelt",
 			},
 			ResolvedPaths: api.SandboxResolvedPaths{
-				WorkDir:   "/ws",
-				DenyWrite: []string{"/ws/.agents"},
+				WorkDir:   ws,
+				DenyWrite: []string{wsAgents},
 			},
 		},
 	}
@@ -1061,7 +1064,7 @@ func TestSandboxRoutes(t *testing.T) {
 
 	// GET returns the full posture.
 	req := httptest.NewRequest(http.MethodGet, "/v1/sandbox", nil)
-	req.Header.Set(api.HeaderCWD, "/ws")
+	req.Header.Set(api.HeaderCWD, ws)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
@@ -1083,7 +1086,7 @@ func TestSandboxRoutes(t *testing.T) {
 		t.Errorf("availability = %+v, want available seatbelt", getResp.Availability)
 	}
 
-	if len(getResp.ResolvedPaths.DenyWrite) != 1 || getResp.ResolvedPaths.DenyWrite[0] != "/ws/.agents" {
+	if len(getResp.ResolvedPaths.DenyWrite) != 1 || getResp.ResolvedPaths.DenyWrite[0] != wsAgents {
 		t.Errorf("resolved denyWrite = %v", getResp.ResolvedPaths.DenyWrite)
 	}
 
@@ -1091,7 +1094,7 @@ func TestSandboxRoutes(t *testing.T) {
 	mock.updateSandboxErr = nil
 	req = httptest.NewRequest(http.MethodPut, "/v1/sandbox",
 		strings.NewReader(`{"scope":"project","settings":{"mode":"local","excludedCommands":["git commit *"]}}`))
-	req.Header.Set(api.HeaderCWD, "/ws")
+	req.Header.Set(api.HeaderCWD, ws)
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
@@ -1099,8 +1102,8 @@ func TestSandboxRoutes(t *testing.T) {
 		t.Fatalf("put sandbox status = %d body=%s", rec.Code, rec.Body.String())
 	}
 
-	if mock.updateSandboxWS != "/ws" {
-		t.Errorf("update workspace = %q, want /ws", mock.updateSandboxWS)
+	if mock.updateSandboxWS != ws {
+		t.Errorf("update workspace = %q, want %q", mock.updateSandboxWS, ws)
 	}
 
 	if mock.updateSandboxReq.Scope != api.ScopeProject || mock.updateSandboxReq.Settings.Mode != api.SandboxLocal {
@@ -1114,7 +1117,7 @@ func TestSandboxRoutes(t *testing.T) {
 
 	// PUT with an invalid JSON body maps to 400.
 	req = httptest.NewRequest(http.MethodPut, "/v1/sandbox", strings.NewReader(`{invalid`))
-	req.Header.Set(api.HeaderCWD, "/ws")
+	req.Header.Set(api.HeaderCWD, ws)
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
@@ -1125,7 +1128,7 @@ func TestSandboxRoutes(t *testing.T) {
 	// Backend validation failures (invalid scope/path/pattern) map to 400.
 	mock.updateSandboxErr = fmt.Errorf("%w: %q", sandboxcfg.ErrInvalidScope, "session")
 	req = httptest.NewRequest(http.MethodPut, "/v1/sandbox", strings.NewReader(`{"scope":"session","settings":{}}`))
-	req.Header.Set(api.HeaderCWD, "/ws")
+	req.Header.Set(api.HeaderCWD, ws)
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
@@ -1148,7 +1151,7 @@ func TestSandboxRoutes(t *testing.T) {
 		"/v1/sandbox",
 		strings.NewReader(`{"scope":"project","settings":{"mode":"docker"}}`),
 	)
-	req.Header.Set(api.HeaderCWD, "/ws")
+	req.Header.Set(api.HeaderCWD, ws)
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
@@ -1163,7 +1166,7 @@ func TestSandboxRoutes(t *testing.T) {
 		Message: "sandbox manager unavailable",
 	}
 	req = httptest.NewRequest(http.MethodGet, "/v1/sandbox", nil)
-	req.Header.Set(api.HeaderCWD, "/ws")
+	req.Header.Set(api.HeaderCWD, ws)
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
@@ -1204,11 +1207,12 @@ func TestWorkspaceRouterSettingsEndpoints(t *testing.T) {
 			},
 		},
 	}
+	ws := t.TempDir()
 	handler := setupTestServer(mock)
 
 	// GET /v1/settings
 	req := httptest.NewRequest(http.MethodGet, "/v1/settings", nil)
-	req.Header.Set(api.HeaderCWD, "/ws")
+	req.Header.Set(api.HeaderCWD, ws)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
@@ -1229,7 +1233,7 @@ func TestWorkspaceRouterSettingsEndpoints(t *testing.T) {
 	patchBody := `{"scope":"project","attribution":{"commit":null,"pr":"Custom PR"},` +
 		`"prompts":{"features":{"mermaid":false},"append":["Keep concise."]},"shell":{"program":"pwsh"}}`
 	req = httptest.NewRequest(http.MethodPatch, "/v1/settings", strings.NewReader(patchBody))
-	req.Header.Set(api.HeaderCWD, "/ws")
+	req.Header.Set(api.HeaderCWD, ws)
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
@@ -1237,7 +1241,7 @@ func TestWorkspaceRouterSettingsEndpoints(t *testing.T) {
 		t.Fatalf("patch settings status = %d body=%s", rec.Code, rec.Body.String())
 	}
 
-	if mock.updateSettingsWS != "/ws" || mock.updateSettingsReq.Scope != api.ScopeProject {
+	if mock.updateSettingsWS != ws || mock.updateSettingsReq.Scope != api.ScopeProject {
 		t.Fatalf("unexpected updateSettings target: ws=%q req=%+v", mock.updateSettingsWS, mock.updateSettingsReq)
 	}
 
@@ -1260,7 +1264,7 @@ func TestWorkspaceRouterSettingsEndpoints(t *testing.T) {
 
 	// PATCH with invalid JSON maps to 400.
 	req = httptest.NewRequest(http.MethodPatch, "/v1/settings", strings.NewReader(`{bad`))
-	req.Header.Set(api.HeaderCWD, "/ws")
+	req.Header.Set(api.HeaderCWD, ws)
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
@@ -1275,7 +1279,7 @@ func TestWorkspaceRouterSettingsEndpoints(t *testing.T) {
 		Message: "invalid settings scope",
 	}
 	req = httptest.NewRequest(http.MethodPatch, "/v1/settings", strings.NewReader(`{"scope":"session"}`))
-	req.Header.Set(api.HeaderCWD, "/ws")
+	req.Header.Set(api.HeaderCWD, ws)
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
@@ -1845,7 +1849,7 @@ func TestWorkspaceFilesEndpoint(t *testing.T) {
 		"/v1/workspace/files?q=app&session_id=sess-123&limit=10&hidden=false",
 		nil,
 	)
-	req.Header.Set("X-TaskSmith-CWD", "/test/workspace")
+	req.Header.Set("X-TaskSmith-CWD", t.TempDir())
 	handler.ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
@@ -1899,9 +1903,14 @@ func TestBodyWorkspaceMustBeAbsolute(t *testing.T) {
 
 func TestWorkspaceBoundary(t *testing.T) {
 	handler := setupTestServer(&mockBackend{})
+	root := t.TempDir()
+	unclean := root + string(filepath.Separator) + "a" + string(filepath.Separator) + ".." +
+		string(filepath.Separator) + "b"
+	wantCleaned := filepath.Join(root, "b")
+	nulPath := filepath.Join(root, "a\x00b")
 
 	for _, header := range []bool{false, true} {
-		for cwd, status := range map[string]int{"/a/../b": 200, "rel/path": 400, "/a\x00b": 400} {
+		for cwd, status := range map[string]int{unclean: 200, "rel/path": 400, nulPath: 400} {
 			r := httptest.NewRequest(http.MethodGet, "/v1/workspace", nil)
 			if header {
 				r.Header.Set(api.HeaderCWD, cwd)
@@ -1911,8 +1920,8 @@ func TestWorkspaceBoundary(t *testing.T) {
 			w := httptest.NewRecorder()
 			handler.ServeHTTP(w, r)
 
-			if w.Code == http.StatusOK && server.RequestWorkspace(r) != "/b" {
-				t.Errorf("workspace not cleaned: %q", server.RequestWorkspace(r))
+			if w.Code == http.StatusOK && server.RequestWorkspace(r) != wantCleaned {
+				t.Errorf("workspace not cleaned: %q, want %q", server.RequestWorkspace(r), wantCleaned)
 			}
 
 			if w.Code != status {

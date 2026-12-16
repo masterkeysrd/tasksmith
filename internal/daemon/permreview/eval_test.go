@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -1444,14 +1445,20 @@ func TestProtectedPathSymlinkAndShellForms(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	linkPath := filepath.Join(t.TempDir(), "ref.txt")
-	if err := os.Symlink(secretFile, linkPath); err != nil {
-		t.Fatal(err)
-	}
+	t.Run("symlink to ssh key", func(t *testing.T) {
+		linkPath := filepath.Join(t.TempDir(), "ref.txt")
+		if err := os.Symlink(secretFile, linkPath); err != nil {
+			if runtime.GOOS == "windows" {
+				t.Skipf("symlinks unsupported: %v", err)
+			}
 
-	if !guard.IsProtectedTarget(linkPath, wsDir, fakeHome) {
-		t.Fatal("symlink pointing to ~/.ssh/id_rsa must be flagged protected")
-	}
+			t.Fatal(err)
+		}
+
+		if !guard.IsProtectedTarget(linkPath, wsDir, fakeHome) {
+			t.Fatal("symlink pointing to ~/.ssh/id_rsa must be flagged protected")
+		}
+	})
 
 	testutils.SetupXDG(t, "tasksmith-protected-test")
 

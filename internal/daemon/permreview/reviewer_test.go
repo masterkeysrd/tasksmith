@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -766,25 +767,25 @@ func TestReviewPayloadSandboxPostureAndScriptPreview(t *testing.T) {
 		t.Fatal("bypassed command reported as sandboxed")
 	}
 
-	if err := os.Symlink("scripts/format.sh", wsDir+"/linked"); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := os.Symlink(t.TempDir(), wsDir+"/outside"); err != nil {
-		t.Fatal(err)
-	}
-
 	if err := writeFile(wsDir+"/large", strings.Repeat("x", maxCardEvidenceBytes+1)); err != nil {
 		t.Fatal(err)
 	}
 
-	for _, name := range []string{
-		"linked",
-		"outside/script",
-		"outside/../scripts/format.sh",
-		"../script",
-		"large",
-	} {
+	deferCases := []string{"../script", "large"}
+
+	if err := os.Symlink("scripts/format.sh", wsDir+"/linked"); err != nil {
+		if runtime.GOOS != "windows" {
+			t.Fatal(err)
+		}
+	} else {
+		if err := os.Symlink(t.TempDir(), wsDir+"/outside"); err != nil {
+			t.Fatal(err)
+		}
+
+		deferCases = append(deferCases, "linked", "outside/script", "outside/../scripts/format.sh")
+	}
+
+	for _, name := range deferCases {
 		res := svc.Review(t.Context(), permreview.ReviewRequest{Request: card, ScriptPaths: []string{name}})
 		if res.Verdict != permreview.VerdictDefer || gw.native.count() != 2 {
 			t.Errorf("unexpected evidence for %q: %s/%s", name, res.Verdict, res.ReasonCode)

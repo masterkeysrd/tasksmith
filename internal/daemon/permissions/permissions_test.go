@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -2444,26 +2445,32 @@ func TestFileAccessChecker(t *testing.T) {
 	}
 
 	// Symlink to .env inside workspace and symlink escaping workspace must both be rejected.
-	if err := os.Symlink(filepath.Join(dir, ".env"), filepath.Join(dir, "env_link.txt")); err != nil {
-		t.Fatal(err)
-	}
+	t.Run("symlinks", func(t *testing.T) {
+		if err := os.Symlink(filepath.Join(dir, ".env"), filepath.Join(dir, "env_link.txt")); err != nil {
+			if runtime.GOOS == "windows" {
+				t.Skipf("symlinks unsupported: %v", err)
+			}
 
-	if err := checker.Check("env_link.txt", "env_link.txt", false); err == nil {
-		t.Errorf("expected symlink to .env prohibited, got nil")
-	}
+			t.Fatal(err)
+		}
 
-	outsideFile := filepath.Join(t.TempDir(), "outside.txt")
-	if err := os.WriteFile(outsideFile, []byte("out\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+		if err := checker.Check("env_link.txt", "env_link.txt", false); err == nil {
+			t.Errorf("expected symlink to .env prohibited, got nil")
+		}
 
-	if err := os.Symlink(outsideFile, filepath.Join(dir, "escape_link.txt")); err != nil {
-		t.Fatal(err)
-	}
+		outsideFile := filepath.Join(t.TempDir(), "outside.txt")
+		if err := os.WriteFile(outsideFile, []byte("out\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
 
-	if err := checker.Check("escape_link.txt", "escape_link.txt", false); err == nil {
-		t.Errorf("expected symlink outside workspace prohibited, got nil")
-	}
+		if err := os.Symlink(outsideFile, filepath.Join(dir, "escape_link.txt")); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := checker.Check("escape_link.txt", "escape_link.txt", false); err == nil {
+			t.Errorf("expected symlink outside workspace prohibited, got nil")
+		}
+	})
 
 	// Policy ceiling excluding view must reject files.
 	sess.SetAgentPolicies(&warp.Policies{
@@ -2696,6 +2703,10 @@ func TestSessionManagerAutoModeReversibleDelete(t *testing.T) {
 func TestMissingMentionThroughOutsideDirectory(t *testing.T) {
 	root := t.TempDir()
 	if err := os.Symlink(t.TempDir(), filepath.Join(root, "link")); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("symlinks unsupported: %v", err)
+		}
+
 		t.Fatal(err)
 	}
 
