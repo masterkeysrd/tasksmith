@@ -183,7 +183,9 @@ func TestSettingsBrowserSyncsTipsAndHandlesErrorsAndClose(t *testing.T) {
 	t.Cleanup(app.Stop)
 
 	app.WaitFor(func(txt string) bool {
-		return strings.Contains(txt, "Settings") && strings.Contains(txt, "Commit attribution")
+		return strings.Contains(txt, "Settings") &&
+			strings.Contains(txt, "Commit attribution") &&
+			strings.Contains(txt, "s Scope")
 	})
 
 	// Switch to Global scope, navigate to Interactive CLI tips, and toggle off.
