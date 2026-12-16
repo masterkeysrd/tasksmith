@@ -16,5 +16,13 @@ func hasPathSep(p string) bool {
 }
 
 func normalizeScriptExec(execName string) (string, string) {
+	slash := strings.ReplaceAll(execName, `\`, "/")
+	if len(slash) >= 3 && isDriveLetter(slash[0]) && slash[1] == ':' && slash[2] == '/' {
+		base := strings.ToLower(path.Base(slash))
+		base = strings.TrimSuffix(base, ".exe")
+
+		return execName, base
+	}
+
 	return execName, path.Base(execName)
 }
