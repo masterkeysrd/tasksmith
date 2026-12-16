@@ -228,7 +228,7 @@ var nativeGitEnv = map[string]string{
 	"GIT_CONFIG_NOSYSTEM": "1",
 	"GIT_CONFIG_GLOBAL":   os.DevNull,
 	"GIT_TERMINAL_PROMPT": "0",
-	"GIT_CONFIG_COUNT":    "4",
+	"GIT_CONFIG_COUNT":    "5",
 	"GIT_CONFIG_KEY_0":    "user.name",
 	"GIT_CONFIG_VALUE_0":  "TaskSmith Test",
 	"GIT_CONFIG_KEY_1":    "user.email",
@@ -237,6 +237,8 @@ var nativeGitEnv = map[string]string{
 	"GIT_CONFIG_VALUE_2":  "false",
 	"GIT_CONFIG_KEY_3":    "tag.gpgsign",
 	"GIT_CONFIG_VALUE_3":  "false",
+	"GIT_CONFIG_KEY_4":    "safe.directory",
+	"GIT_CONFIG_VALUE_4":  "*",
 }
 
 // nativeGitEnvSlice renders nativeGitEnv for direct exec.Command usage.
