@@ -78,26 +78,25 @@ func (d *Daemon) GetWorkspace(ctx context.Context, rawWS string) (*api.Workspace
 				sandboxMode = resolved
 			}
 
-			if availErr := sandbox.NativeAvailable(); availErr != nil {
+			if avail := sandbox.Availability(); !avail.Available {
 				// Without an explicit mode the user has not opted into local
 				// isolation, so tell them kernel sandboxing is off by default
 				// here; an explicit native request on such a host always
 				// deserves the warning too.
 				if eff.Mode == "" || eff.Mode == api.SandboxNative {
-					sandboxWarnings = append(
-						sandboxWarnings,
-						"Kernel sandboxing is unavailable on this host ("+availErr.Error()+
-							"); sessions fall back to in-process (local) isolation,"+
-							" or fail when failIfUnavailable is enabled.",
-					)
+					detail := "Using local isolation."
+					if rem := strings.TrimSpace(avail.Remediation); rem != "" {
+						detail = "Using local isolation. " + rem
+					}
+
+					sandboxWarnings = append(sandboxWarnings, "Kernel sandboxing unavailable\n"+detail)
 				}
 			}
 		} else {
 			sandboxWarnings = append(
 				sandboxWarnings,
-				"sandbox.json could not be read ("+err.Error()+
-					"); falling back to the default sandbox posture — check the global and project "+
-					"sandbox.json files for syntax errors.",
+				"Could not read sandbox.json\n"+
+					"Using default sandbox posture. Check global and project sandbox.json for syntax errors.",
 			)
 		}
 	}

@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -802,10 +803,15 @@ func TestSubprojectPreservesCWDAndLocalConfigs(t *testing.T) {
 
 					switch curStep {
 					case 1:
+						pwdCmd := "pwd"
+						if runtime.GOOS == "windows" {
+							pwdCmd = "(Get-Location).Path"
+						}
+
 						content = message.Content{&message.ToolCall{
 							ID:   "bash-pwd",
 							Name: "bash",
-							Args: map[string]any{"command": "pwd"},
+							Args: map[string]any{"command": pwdCmd},
 						}}
 					case 2:
 						content = message.Content{&message.ToolCall{
@@ -1510,7 +1516,7 @@ func TestGetWorkspaceSurfacesWarnings(t *testing.T) {
 		}
 	}
 	if sandbox.NativeAvailable() != nil {
-		checkWarnings(initial, "Kernel sandboxing is unavailable on this host (")
+		checkWarnings(initial, "Kernel sandboxing unavailable\nUsing local isolation.")
 	} else {
 		checkWarnings(initial, "")
 	}
@@ -1528,7 +1534,7 @@ func TestGetWorkspaceSurfacesWarnings(t *testing.T) {
 	if want := sandbox.DefaultMode(); invalid.SandboxMode != want {
 		t.Errorf("malformed config fallback mode = %q, want %q", invalid.SandboxMode, want)
 	}
-	checkWarnings(invalid, "sandbox.json could not be read (")
+	checkWarnings(invalid, "Could not read sandbox.json\nUsing default sandbox posture.")
 }
 
 func TestWorkspaceToolsEndpoint(t *testing.T) {
