@@ -2049,7 +2049,7 @@ func resolveChainScriptPath(cand, cwd string, cwdKnown bool) string {
 }
 
 func isSystemBinaryPath(execName string) bool {
-	if !filepath.IsAbs(execName) {
+	if !filepath.IsAbs(execName) && !strings.HasPrefix(execName, "/") {
 		return false
 	}
 

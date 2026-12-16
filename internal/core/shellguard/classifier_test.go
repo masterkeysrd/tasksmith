@@ -1,6 +1,8 @@
 package shellguard_test
 
 import (
+	"fmt"
+	"path/filepath"
 	"testing"
 
 	"github.com/masterkeysrd/tasksmith/api"
@@ -9,6 +11,8 @@ import (
 
 func TestCdEffects(t *testing.T) {
 	root := t.TempDir()
+	outside := sgTestOutsideTmp()
+	outsideResolved := sgTestOutsideTmpResolved()
 
 	g := shellguard.New(shellguard.Config{WorkspaceDir: root})
 	for _, tc := range []struct {
@@ -18,9 +22,9 @@ func TestCdEffects(t *testing.T) {
 		nextSafety api.SafetyLevel
 	}{
 		{"cd subdir", "", "", api.SafetySafe},
-		{"cd /tmp > out.txt", api.ActionWrite, root + "/out.txt", api.SafetyUnsafe},
-		{"cd subdir < input.txt", api.ActionRead, root + "/input.txt", api.SafetySafe},
-		{"cd $(rm -rf /outside)", api.ActionDelete, "/outside", api.SafetyUnknown},
+		{fmt.Sprintf("cd %s > out.txt", outside), api.ActionWrite, filepath.Join(root, "out.txt"), api.SafetyUnsafe},
+		{"cd subdir < input.txt", api.ActionRead, filepath.Join(root, "input.txt"), api.SafetySafe},
+		{fmt.Sprintf("cd $(rm -rf %s)", outside), api.ActionDelete, outsideResolved, api.SafetyUnknown},
 		{"cd $TARGET", api.ActionUnknown, "", api.SafetyUnknown},
 	} {
 		t.Run(tc.cd, func(t *testing.T) {
@@ -46,7 +50,7 @@ func TestCdEffects(t *testing.T) {
 
 func TestVirtualCWDTracker(t *testing.T) {
 	guard := shellguard.New(shellguard.Config{
-		WorkspaceDir: "/tmp/workspace",
+		WorkspaceDir: sgTestWorkspace(),
 		HomeDir:      t.TempDir(),
 	})
 
@@ -58,7 +62,7 @@ func TestVirtualCWDTracker(t *testing.T) {
 	}{
 		{
 			name:           "Literal Absolute Escapes",
-			command:        "cd /etc && touch hosts",
+			command:        fmt.Sprintf("cd %s && touch hosts", sgTestSensitiveDir()),
 			expectedAction: api.ActionWrite,
 			expectedSafety: api.SafetyUnsafe,
 		},
