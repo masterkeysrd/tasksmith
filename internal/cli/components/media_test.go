@@ -237,10 +237,19 @@ func TestComposerClipboardFileCopyAndDrop(t *testing.T) {
 		return surf
 	}
 
+	fileURI := func(p string) string {
+		slash := filepath.ToSlash(p)
+		if !strings.HasPrefix(slash, "/") {
+			slash = "/" + slash
+		}
+
+		return (&url.URL{Scheme: "file", Path: slash}).String()
+	}
+
 	// 1. Finder copy of a non-image file: text/uri-list + Finder icon image/png + text/plain.
 	// Must NOT attach Finder's icon PNG; must paste "notes.txt" as text.
 	cb.items = map[string][]byte{
-		"text/uri-list": []byte((&url.URL{Scheme: "file", Path: notesPath}).String()),
+		"text/uri-list": []byte(fileURI(notesPath)),
 		"image/png":     finderIconBytes,
 		"text/plain":    []byte("notes.txt"),
 	}
@@ -253,7 +262,7 @@ func TestComposerClipboardFileCopyAndDrop(t *testing.T) {
 
 	// 2. Finder copy of an image file: must stage the real file bytes (not Finder's icon).
 	cb.items = map[string][]byte{
-		"text/uri-list": []byte((&url.URL{Scheme: "file", Path: photoPath}).String()),
+		"text/uri-list": []byte(fileURI(photoPath)),
 		"image/png":     finderIconBytes,
 		"text/plain":    []byte("photo.png"),
 	}

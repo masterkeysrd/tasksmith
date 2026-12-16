@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	coremime "github.com/masterkeysrd/tasksmith/internal/core/mime"
@@ -92,9 +93,18 @@ func resolveFileURI(raw string) (string, bool) {
 		return "", false
 	}
 
-	p, err := url.PathUnescape(u.Path)
+	rawPath := u.Path
+	if rawPath == "" && u.Opaque != "" {
+		rawPath = u.Opaque
+	}
+
+	p, err := url.PathUnescape(rawPath)
 	if err != nil || p == "" {
 		return "", false
+	}
+
+	if runtime.GOOS == "windows" && len(p) >= 3 && p[0] == '/' && p[2] == ':' {
+		p = p[1:]
 	}
 
 	return filepath.Clean(p), true
@@ -198,6 +208,11 @@ func unescapePOSIXPath(s string) string {
 	if !strings.ContainsRune(s, '\\') {
 		return s
 	}
+
+	if runtime.GOOS == "windows" {
+		return strings.ReplaceAll(s, `\ `, " ")
+	}
+
 	var b strings.Builder
 	b.Grow(len(s))
 	for i := 0; i < len(s); i++ {
