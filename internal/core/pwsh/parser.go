@@ -19,6 +19,7 @@ type Script struct {
 	HasScriptBlockExec bool      `json:"has_script_block_exec,omitempty"`
 	HasAssignment      bool      `json:"has_assignment,omitempty"`
 	HasEnvWrite        bool      `json:"has_env_write,omitempty"`
+	EnvWrites          []string  `json:"env_writes,omitempty"`
 	HasSubExpression   bool      `json:"has_sub_expression,omitempty"`
 	HasControlFlow     bool      `json:"has_control_flow,omitempty"`
 	Error              string    `json:"error,omitempty"`
@@ -47,6 +48,7 @@ type Element struct {
 	IsVariable  bool   `json:"is_variable,omitempty"`
 	IsSplat     bool   `json:"is_splat,omitempty"`
 	IsDynamic   bool   `json:"is_dynamic,omitempty"`
+	IsArrayCont bool   `json:"is_array_cont,omitempty"`
 }
 
 // Redirection represents a file or stream-merging redirection attached to a

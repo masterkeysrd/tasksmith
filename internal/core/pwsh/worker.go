@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	_ "embed"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -289,13 +290,15 @@ func (w *Worker) ensureStartedLocked(ctx context.Context) (*workerProc, error) {
 	}
 
 	args := w.args
-	if len(args) == 0 {
+	useBootstrap := len(args) == 0
+
+	if useBootstrap {
 		args = []string{
 			"-NoLogo",
 			"-NoProfile",
 			"-NonInteractive",
 			"-EncodedCommand",
-			encodeUTF16LE(workerScript),
+			encodeUTF16LE(workerBootstrap),
 		}
 	}
 
@@ -350,6 +353,19 @@ func (w *Worker) ensureStartedLocked(ctx context.Context) (*workerProc, error) {
 	startCtx, cancel := withBoundedTimeout(ctx, w.startTimeout)
 	defer cancel()
 
+	if useBootstrap {
+		if err := writeWithTimeout(startCtx, proc, encodeBootstrapPayload(workerScript)); err != nil {
+			w.stopProcLocked()
+			stderrMsg := strings.TrimSpace(proc.stderr.String())
+
+			if stderrMsg != "" {
+				return nil, fmt.Errorf("pwsh: worker bootstrap failed: %w (%s)", err, stderrMsg)
+			}
+
+			return nil, fmt.Errorf("pwsh: worker bootstrap failed: %w", err)
+		}
+	}
+
 	line, err := w.readLineWithTimeout(startCtx, proc)
 	if err != nil {
 		w.stopProcLocked()
@@ -379,24 +395,12 @@ func (w *Worker) roundTripLocked(
 	reqCtx, cancel := withBoundedTimeout(ctx, w.parseTimeout)
 	defer cancel()
 
-	type writeResult struct {
-		err error
-	}
-
-	writeCh := make(chan writeResult, 1)
-
-	go func() {
-		_, err := proc.stdin.Write(payload)
-		writeCh <- writeResult{err: err}
-	}()
-
-	select {
-	case res := <-writeCh:
-		if res.err != nil {
-			return nil, true, fmt.Errorf("pwsh: write worker request: %w", res.err)
+	if err := writeWithTimeout(reqCtx, proc, payload); err != nil {
+		if reqCtx.Err() != nil {
+			return nil, false, fmt.Errorf("pwsh: worker write timed out: %w", err)
 		}
-	case <-reqCtx.Done():
-		return nil, false, fmt.Errorf("pwsh: worker write timed out: %w", reqCtx.Err())
+
+		return nil, true, fmt.Errorf("pwsh: write worker request: %w", err)
 	}
 
 	line, err := w.readLineWithTimeout(reqCtx, proc)
@@ -411,6 +415,22 @@ func (w *Worker) roundTripLocked(
 	}
 
 	return &parsed, false, nil
+}
+
+func writeWithTimeout(ctx context.Context, proc *workerProc, payload []byte) error {
+	writeCh := make(chan error, 1)
+
+	go func() {
+		_, err := proc.stdin.Write(payload)
+		writeCh <- err
+	}()
+
+	select {
+	case err := <-writeCh:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func (w *Worker) readLineWithTimeout(ctx context.Context, proc *workerProc) ([]byte, error) {
@@ -545,330 +565,25 @@ func encodeUTF16LE(script string) string {
 	return base64.StdEncoding.EncodeToString(raw)
 }
 
-const workerScript = `
-$ErrorActionPreference = 'Stop'
-$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-[Console]::InputEncoding = $utf8NoBom
-[Console]::OutputEncoding = $utf8NoBom
+func encodeBootstrapPayload(script string) []byte {
+	trimmed := strings.TrimPrefix(script, "\xef\xbb\xbf")
+	encoded := base64.StdEncoding.EncodeToString([]byte(trimmed))
 
-$tPipeChain = 'System.Management.Automation.Language.PipelineChainAst' -as [type]
-$tCmd = [System.Management.Automation.Language.CommandAst]
-$tCmdExpr = [System.Management.Automation.Language.CommandExpressionAst]
-$tPipe = [System.Management.Automation.Language.PipelineAst]
-$tParam = [System.Management.Automation.Language.CommandParameterAst]
-$tArrLit = [System.Management.Automation.Language.ArrayLiteralAst]
-$tStrConst = [System.Management.Automation.Language.StringConstantExpressionAst]
-$tExpStr = [System.Management.Automation.Language.ExpandableStringExpressionAst]
-$tConst = [System.Management.Automation.Language.ConstantExpressionAst]
-$tVar = [System.Management.Automation.Language.VariableExpressionAst]
-$tScriptBlk = [System.Management.Automation.Language.ScriptBlockExpressionAst]
-$tFileRedir = [System.Management.Automation.Language.FileRedirectionAst]
-$tMergeRedir = [System.Management.Automation.Language.MergingRedirectionAst]
-$tInvokeMem = [System.Management.Automation.Language.InvokeMemberExpressionAst]
-$tMember = [System.Management.Automation.Language.MemberExpressionAst]
-$tAssign = [System.Management.Automation.Language.AssignmentStatementAst]
-$tSubExpr = [System.Management.Automation.Language.SubExpressionAst]
-$tIf = [System.Management.Automation.Language.IfStatementAst]
-$tFor = [System.Management.Automation.Language.ForStatementAst]
-$tForEach = [System.Management.Automation.Language.ForEachStatementAst]
-$tWhile = [System.Management.Automation.Language.WhileStatementAst]
-$tDoWhile = [System.Management.Automation.Language.DoWhileStatementAst]
-$tDoUntil = [System.Management.Automation.Language.DoUntilStatementAst]
-$tSwitch = [System.Management.Automation.Language.SwitchStatementAst]
-$tTry = [System.Management.Automation.Language.TryStatementAst]
-$tTrap = [System.Management.Automation.Language.TrapStatementAst]
-$tFunc = [System.Management.Automation.Language.FunctionDefinitionAst]
-$tData = [System.Management.Automation.Language.DataStatementAst]
-$tkAmp = [System.Management.Automation.Language.TokenKind]::Ampersand
-$tkDot = [System.Management.Automation.Language.TokenKind]::Dot
+	out := make([]byte, len(encoded)+1)
+	copy(out, encoded)
+	out[len(encoded)] = '\n'
 
-function Convert-Redir($r) {
-	if ($r -is $tFileRedir) {
-		$loc = $r.Location
-		$isDyn = $true
-		$lit = ''
-		if ($loc -is $tStrConst) {
-			$isDyn = $false
-			$lit = $loc.Value
-		} elseif (($loc -is $tExpStr) -and ($loc.NestedExpressions.Count -eq 0)) {
-			$isDyn = $false
-			$lit = $loc.Value
-		} elseif (($loc -is $tVar) -and ($loc.VariablePath.UserPath -ieq 'null')) {
-			$isDyn = $false
-			$lit = '$null'
-		}
-		return @{
-			stream = [string]$r.FromStream
-			target = $loc.Extent.Text
-			target_literal = $lit
-			append = [bool]$r.Append
-			is_dynamic = $isDyn
-		}
-	}
-	if ($r -is $tMergeRedir) {
-		return @{
-			stream = [string]$r.FromStream
-			to_stream = [string]$r.ToStream
-		}
-	}
-	return $null
+	return out
 }
 
-function Add-Elem($list, $el) {
-	if ($el -is $tParam) {
-		$pText = $el.Extent.Text
-		if ($null -ne $el.Argument) {
-			$pText = '-' + $el.ParameterName
-		}
-		[void]$list.Add(@{
-			text = $pText
-			value = ('-' + $el.ParameterName)
-			is_literal = $true
-			is_parameter = $true
-		})
-		if ($null -ne $el.Argument) {
-			Add-Elem $list $el.Argument
-		}
-		return
-	}
-	if ($el -is $tArrLit) {
-		foreach ($item in $el.Elements) {
-			Add-Elem $list $item
-		}
-		return
-	}
-	if ($el -is $tStrConst) {
-		[void]$list.Add(@{
-			text = $el.Extent.Text
-			value = $el.Value
-			is_literal = $true
-		})
-		return
-	}
-	if ($el -is $tExpStr) {
-		if ($el.NestedExpressions.Count -eq 0) {
-			[void]$list.Add(@{
-				text = $el.Extent.Text
-				value = $el.Value
-				is_literal = $true
-			})
-			return
-		}
-		[void]$list.Add(@{
-			text = $el.Extent.Text
-			is_dynamic = $true
-		})
-		return
-	}
-	if ($el -is $tConst) {
-		[void]$list.Add(@{
-			text = $el.Extent.Text
-			value = [string]$el.Value
-			is_literal = $true
-		})
-		return
-	}
-	if ($el -is $tVar) {
-		[void]$list.Add(@{
-			text = $el.Extent.Text
-			is_variable = $true
-			is_splat = [bool]$el.Splatted
-			is_dynamic = $true
-		})
-		return
-	}
-	[void]$list.Add(@{
-		text = $el.Extent.Text
-		is_dynamic = $true
-	})
-}
+//go:embed worker.ps1
+var workerScript string
 
-function Get-NextOp($node) {
-	$pipe = $node.Parent
-	if (-not ($pipe -is $tPipe)) {
-		return ''
-	}
-	$elems = $pipe.PipelineElements
-	for ($i = 0; $i -lt ($elems.Count - 1); $i++) {
-		if ([object]::ReferenceEquals($elems[$i], $node)) {
-			return '|'
-		}
-	}
-	if ($null -ne $tPipeChain) {
-		$curr = $pipe
-		while ($curr.Parent -is $tPipeChain) {
-			$chain = $curr.Parent
-			if ([object]::ReferenceEquals($chain.LhsPipelineChain, $curr)) {
-				if ([string]$chain.Operator -eq 'AndAnd') {
-					return '&&'
-				}
-				return '||'
-			}
-			$curr = $chain
-		}
-	}
-	return ''
-}
-
-[Console]::Out.WriteLine('{"ready":true}')
-[Console]::Out.Flush()
-
-while ($null -ne ($line = [Console]::In.ReadLine())) {
-	if ($line.Length -eq 0) {
-		continue
-	}
-	try {
-		$req = ConvertFrom-Json -InputObject $line
-		$src = [string]$req.script
-		$tokens = $null
-		$errors = $null
-		$ast = [System.Management.Automation.Language.Parser]::ParseInput($src, [ref]$tokens, [ref]$errors)
-
-		$errCount = 0
-		if ($null -ne $errors) {
-			$errCount = $errors.Count
-		}
-
-		$hasDotNet = $false
-		$hasDynCall = $false
-		$hasSBExec = $false
-		$hasAssign = $false
-		$hasEnvWrite = $false
-		$hasSubExpr = $false
-		$hasCtrlFlow = $false
-
-		if ($null -ne $ast) {
-			$allAst = $ast.FindAll({ param($n) $true }, $true)
-			foreach ($n in $allAst) {
-				if ($n -is $tInvokeMem) {
-					$hasDotNet = $true
-				} elseif (($n -is $tMember) -and $n.Static) {
-					$hasDotNet = $true
-				} elseif ($n -is $tAssign) {
-					$hasAssign = $true
-					$lhsVars = $n.Left.FindAll({ param($v) $v -is $tVar }, $true)
-					foreach ($v in $lhsVars) {
-						if ($v.VariablePath.DriveName -ieq 'Env') {
-							$hasEnvWrite = $true
-						}
-					}
-				} elseif ($n -is $tSubExpr) {
-					$hasSubExpr = $true
-				} elseif (($n -is $tIf) -or ($n -is $tFor) -or ($n -is $tForEach) -or
-					($n -is $tWhile) -or ($n -is $tDoWhile) -or ($n -is $tDoUntil) -or
-					($n -is $tSwitch) -or ($n -is $tTry) -or ($n -is $tTrap) -or
-					($n -is $tFunc) -or ($n -is $tData)) {
-					$hasCtrlFlow = $true
-				}
-			}
-
-			$cmds = New-Object System.Collections.Generic.List[object]
-			$cmdNodes = $ast.FindAll({
-				param($n)
-				($n -is $tCmd) -or (($n -is $tCmdExpr) -and ($n.Redirections.Count -gt 0))
-			}, $true)
-
-			foreach ($cn in $cmdNodes) {
-				$redirs = New-Object System.Collections.Generic.List[object]
-				foreach ($r in $cn.Redirections) {
-					$cr = Convert-Redir $r
-					if ($null -ne $cr) {
-						[void]$redirs.Add($cr)
-					}
-				}
-				$nextOp = Get-NextOp $cn
-
-				if ($cn -is $tCmdExpr) {
-					$cObj = @{
-						raw = $cn.Extent.Text
-						next_operator = $nextOp
-						redirections = $redirs
-					}
-					[void]$cmds.Add($cObj)
-					continue
-				}
-
-				$op = ''
-				if ($cn.InvocationOperator -eq $tkAmp) {
-					$op = '&'
-				} elseif ($cn.InvocationOperator -eq $tkDot) {
-					$op = '.'
-				}
-
-				$elems = New-Object System.Collections.Generic.List[object]
-				foreach ($el in $cn.CommandElements) {
-					Add-Elem $elems $el
-				}
-
-				$cmdName = ''
-				$hasDynName = $false
-				if ($cn.CommandElements.Count -gt 0) {
-					$el0 = $cn.CommandElements[0]
-					if ($el0 -is $tStrConst) {
-						$cmdName = $el0.Value
-					} elseif (($el0 -is $tExpStr) -and ($el0.NestedExpressions.Count -eq 0)) {
-						$cmdName = $el0.Value
-					} elseif ($el0 -is $tScriptBlk) {
-						$hasDynName = $true
-						if (($op -eq '&') -or ($op -eq '.')) {
-							$hasSBExec = $true
-						} else {
-							$hasDynCall = $true
-						}
-					} else {
-						$hasDynName = $true
-						$hasDynCall = $true
-					}
-				}
-
-				$hasSplat = $false
-				foreach ($e in $elems) {
-					if ($e.is_splat) {
-						$hasSplat = $true
-						break
-					}
-				}
-
-				$cObj = @{
-					raw = $cn.Extent.Text
-					name = $cmdName
-					operator = $op
-					next_operator = $nextOp
-					elements = $elems
-					redirections = $redirs
-					has_dynamic_name = $hasDynName
-					has_splatting = $hasSplat
-				}
-				[void]$cmds.Add($cObj)
-			}
-
-			$res = @{
-				parse_errors = $errCount
-				commands = $cmds
-				has_dotnet_call = $hasDotNet
-				has_dynamic_call = $hasDynCall
-				has_script_block_exec = $hasSBExec
-				has_assignment = $hasAssign
-				has_env_write = $hasEnvWrite
-				has_sub_expression = $hasSubExpr
-				has_control_flow = $hasCtrlFlow
-			}
-		} else {
-			$res = @{
-				parse_errors = [Math]::Max(1, $errCount)
-			}
-		}
-
-		$outJson = ConvertTo-Json -InputObject $res -Compress -Depth 8
-		[Console]::Out.WriteLine($outJson)
-		[Console]::Out.Flush()
-	} catch {
-		$errObj = @{
-			parse_errors = 1
-			error = $_.Exception.Message
-		}
-		[Console]::Out.WriteLine((ConvertTo-Json -InputObject $errObj -Compress))
-		[Console]::Out.Flush()
-	}
-}
-`
+// workerBootstrap is passed via -EncodedCommand so the command line stays tiny
+// (well under Windows' 32,767-character CreateProcess limit) regardless of how
+// large worker.ps1 grows. It reads the UTF-8 Base64 worker.ps1 payload from
+// stdin line 1 and invokes it before the worker's NDJSON request loop starts.
+const workerBootstrap = `$ErrorActionPreference='Stop';` +
+	`[Console]::InputEncoding=New-Object Text.UTF8Encoding($false);` +
+	`$b=[Console]::In.ReadLine();` +
+	`if($b){&([scriptblock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b))))}`

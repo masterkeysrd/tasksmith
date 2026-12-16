@@ -269,8 +269,13 @@ func TestWorkerRealIntegration(t *testing.T) {
 	}
 
 	envWrite, err := worker.Parse(t.Context(), `$env:PATH = 'C:\evil'`)
-	if err != nil || !envWrite.HasEnvWrite {
-		t.Fatalf("expected HasEnvWrite=true, got %+v, err=%v", envWrite, err)
+	if err != nil || !envWrite.HasEnvWrite || len(envWrite.EnvWrites) != 1 || envWrite.EnvWrites[0] != "PATH" {
+		t.Fatalf("expected HasEnvWrite=true and EnvWrites=[PATH], got %+v, err=%v", envWrite, err)
+	}
+
+	safeEnvWrite, err := worker.Parse(t.Context(), `$env:GOOS = 'linux'; $env:CGO_ENABLED = '0'; go vet ./...`)
+	if err != nil || !safeEnvWrite.HasEnvWrite || len(safeEnvWrite.EnvWrites) != 2 {
+		t.Fatalf("expected 2 EnvWrites for GOOS/CGO_ENABLED, got %+v, err=%v", safeEnvWrite, err)
 	}
 
 	splat, err := worker.Parse(t.Context(), `$p = @{ Path = 'README.md' }; Get-Content @p`)
@@ -281,5 +286,38 @@ func TestWorkerRealIntegration(t *testing.T) {
 	synErr, err := worker.Parse(t.Context(), `Get-Content 'unterminated`)
 	if err != nil || synErr.ParseErrors == 0 {
 		t.Fatalf("expected ParseErrors > 0, got %+v, err=%v", synErr, err)
+	}
+
+	arrRes, err := worker.Parse(t.Context(), `Select-String -Pattern "foo" -Context 0,2`)
+	if err != nil || len(arrRes.Commands) != 1 || len(arrRes.Commands[0].Elements) != 6 {
+		t.Fatalf("unexpected array AST: %+v, err=%v", arrRes, err)
+	}
+
+	if arrRes.Commands[0].Elements[4].IsArrayCont || !arrRes.Commands[0].Elements[5].IsArrayCont {
+		t.Fatalf("expected IsArrayCont on second array element only, got %+v", arrRes.Commands[0].Elements)
+	}
+
+	safeStrCmd := `git log -n 5 | ForEach-Object { $_.TrimEnd().Replace("a", "b").Contains("x") }`
+
+	safeStr, err := worker.Parse(t.Context(), safeStrCmd)
+	if err != nil || safeStr.HasDotNetCall {
+		t.Fatalf("expected HasDotNetCall=false for safe string methods, got %+v, err=%v", safeStr, err)
+	}
+
+	safePropCmd := `[Environment]::CurrentDirectory; [System.IO.Path]::DirectorySeparatorChar`
+
+	safeProp, err := worker.Parse(t.Context(), safePropCmd)
+	if err != nil || safeProp.HasDotNetCall {
+		t.Fatalf("expected HasDotNetCall=false for safe read-only static props, got %+v, err=%v", safeProp, err)
+	}
+
+	unsafePropWrite, err := worker.Parse(t.Context(), `[Environment]::CurrentDirectory = 'C:\Windows'`)
+	if err != nil || !unsafePropWrite.HasDotNetCall {
+		t.Fatalf("expected HasDotNetCall=true when assigning static prop, got %+v, err=%v", unsafePropWrite, err)
+	}
+
+	unsafeInst, err := worker.Parse(t.Context(), `$f.Delete()`)
+	if err != nil || !unsafeInst.HasDotNetCall {
+		t.Fatalf("expected HasDotNetCall=true for arbitrary instance method, got %+v, err=%v", unsafeInst, err)
 	}
 }
