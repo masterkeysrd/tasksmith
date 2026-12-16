@@ -3,7 +3,6 @@ package xdg
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -35,34 +34,6 @@ var envVars = map[VarType]string{
 	VarTypeState:   "XDG_STATE_HOME",
 	VarTypeCache:   "XDG_CACHE_HOME",
 	VarTypeRuntime: "XDG_RUNTIME_DIR",
-}
-
-func defaultDirFor(varType VarType) string {
-	if runtime.GOOS == "windows" {
-		switch varType {
-		case VarTypeConfig, VarTypeData, VarTypeState:
-			return "$LOCALAPPDATA"
-		case VarTypeCache:
-			return "$TEMP"
-		case VarTypeRuntime:
-			return "$LOCALAPPDATA"
-		}
-	}
-
-	switch varType {
-	case VarTypeConfig:
-		return "$HOME/.config"
-	case VarTypeData:
-		return "$HOME/.local/share"
-	case VarTypeState:
-		return "$HOME/.local/state"
-	case VarTypeCache:
-		return "$HOME/.cache"
-	case VarTypeRuntime:
-		return "$HOME/.local/state"
-	default:
-		return ""
-	}
 }
 
 var (
