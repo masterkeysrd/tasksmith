@@ -1242,7 +1242,10 @@ func TestCreateSessionIDErrors(t *testing.T) {
 func TestDeleteSessionCancelsTitleGenerationWithoutDeadlock(t *testing.T) {
 	titleStarted := make(chan struct{})
 	titleCanceled := make(chan struct{})
-	var titleOnce sync.Once
+	var (
+		titleOnce  sync.Once
+		cancelOnce sync.Once
+	)
 
 	provider := &driver.FakeLLM{
 		Handler: func(ctx context.Context, req *llm.Request) (llm.StreamResponse, error) {
@@ -1255,7 +1258,7 @@ func TestDeleteSessionCancelsTitleGenerationWithoutDeadlock(t *testing.T) {
 					if tb, ok := b.(*message.TextBlock); ok && strings.Contains(strings.ToLower(tb.Text), "title") {
 						titleOnce.Do(func() { close(titleStarted) })
 						<-ctx.Done()
-						close(titleCanceled)
+						cancelOnce.Do(func() { close(titleCanceled) })
 
 						return nil, ctx.Err()
 					}
