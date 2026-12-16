@@ -1361,3 +1361,250 @@ func TestQuestionStateCopy(t *testing.T) {
 		t.Fatal("question state copy aliases original")
 	}
 }
+
+func TestAbnormalDoneReasonHandling(t *testing.T) {
+	t.Run("recitation recovers on retry with system reminder", func(t *testing.T) {
+		_, reg, perms := newTestToolsRegistry(t)
+
+		var seenReminder bool
+
+		provider := &fakeProvider{
+			stepHandler: func(_ context.Context, req *llm.Request, turn int) ([]message.AssistantChunk, error) {
+				if turn == 1 {
+					return []message.AssistantChunk{{
+						Content:    message.Content{&message.TextBlock{Text: "Updating LICENSE..."}},
+						Done:       true,
+						DoneReason: "RECITATION",
+					}}, nil
+				}
+
+				for _, m := range req.Messages {
+					if u, ok := m.(*message.User); ok &&
+						strings.Contains(u.Content.Text(), `<generation_interrupted reason="RECITATION">`) {
+						seenReminder = true
+					}
+				}
+
+				return []message.AssistantChunk{{
+					Content:    message.Content{&message.TextBlock{Text: "Done without verbatim license."}},
+					Done:       true,
+					DoneReason: "STOP",
+				}}, nil
+			},
+		}
+
+		h := newStreamHarness(t, openTestSQLite(t), reg, perms, provider)
+		if err := h.Configure(harness.NodeOptions{
+			Model:     newTestModel(t, provider),
+			ModelInfo: models.Model{ID: "test/gemini"},
+			Limits:    models.Limits{Context: 128000, Output: 2048},
+			Tools:     reg,
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		_, completed, err := drainStream(t.Context(), h, message.NewUserText("Update LICENSE to BSD-3"))
+		if err != nil {
+			t.Fatalf("expected recovery after RECITATION, got err=%v", err)
+		}
+
+		if !seenReminder {
+			t.Fatal(`expected <generation_interrupted reason="RECITATION"> reminder on retry turn`)
+		}
+
+		if completed == nil || !strings.Contains(completed.Content.Text(), "Done without verbatim license.") {
+			t.Fatalf("unexpected completed message: %+v", completed)
+		}
+	})
+
+	t.Run("recitation fails cleanly after retry cap", func(t *testing.T) {
+		_, reg, perms := newTestToolsRegistry(t)
+		calls := 0
+
+		provider := &fakeProvider{
+			stepHandler: func(_ context.Context, _ *llm.Request, _ int) ([]message.AssistantChunk, error) {
+				calls++
+
+				return []message.AssistantChunk{{
+					Content:    message.Content{&message.TextBlock{Text: "Applying license..."}},
+					Done:       true,
+					DoneReason: "RECITATION",
+				}}, nil
+			},
+		}
+
+		h := newStreamHarness(t, openTestSQLite(t), reg, perms, provider)
+		if err := h.Configure(harness.NodeOptions{
+			Model:     newTestModel(t, provider),
+			ModelInfo: models.Model{ID: "test/gemini"},
+			Limits:    models.Limits{Context: 128000, Output: 2048},
+			Tools:     reg,
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		_, _, err := drainStream(t.Context(), h, message.NewUserText("Update LICENSE"))
+		if !errors.Is(err, harness.ErrAbnormalFinish) {
+			t.Fatalf("expected ErrAbnormalFinish, got %v", err)
+		}
+
+		if !strings.Contains(err.Error(), "RECITATION") {
+			t.Fatalf("expected error to mention RECITATION, got %v", err)
+		}
+
+		if calls != 2 {
+			t.Fatalf("expected 2 LLM calls (initial + 1 retry), got %d", calls)
+		}
+	})
+
+	for _, reason := range []string{"MALFORMED_FUNCTION_CALL", "MAX_TOKENS", "length"} {
+		t.Run(reason+" recovers on retry", func(t *testing.T) {
+			_, reg, perms := newTestToolsRegistry(t)
+			calls := 0
+
+			provider := &fakeProvider{
+				stepHandler: func(_ context.Context, _ *llm.Request, turn int) ([]message.AssistantChunk, error) {
+					calls++
+
+					if turn == 1 {
+						return []message.AssistantChunk{{
+							Content:    message.Content{&message.TextBlock{Text: "partial"}},
+							Done:       true,
+							DoneReason: reason,
+						}}, nil
+					}
+
+					return []message.AssistantChunk{{
+						Content:    message.Content{&message.TextBlock{Text: "recovered"}},
+						Done:       true,
+						DoneReason: "stop",
+					}}, nil
+				},
+			}
+
+			h := newStreamHarness(t, openTestSQLite(t), reg, perms, provider)
+			if err := h.Configure(harness.NodeOptions{
+				Model:     newTestModel(t, provider),
+				ModelInfo: models.Model{ID: "test/model"},
+				Limits:    models.Limits{Context: 128000, Output: 2048},
+				Tools:     reg,
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			_, completed, err := drainStream(t.Context(), h, message.NewUserText("do work"))
+			if err != nil {
+				t.Fatalf("expected recovery after %s, got err=%v", reason, err)
+			}
+
+			if calls != 2 || completed == nil || completed.Content.Text() != "recovered" {
+				t.Fatalf("unexpected recovery result: calls=%d completed=%+v", calls, completed)
+			}
+		})
+	}
+
+	t.Run("safety fails immediately without retry", func(t *testing.T) {
+		_, reg, perms := newTestToolsRegistry(t)
+		calls := 0
+
+		provider := &fakeProvider{
+			stepHandler: func(_ context.Context, _ *llm.Request, _ int) ([]message.AssistantChunk, error) {
+				calls++
+
+				return []message.AssistantChunk{{
+					Content:    message.Content{&message.TextBlock{Text: "blocked"}},
+					Done:       true,
+					DoneReason: "SAFETY",
+				}}, nil
+			},
+		}
+
+		h := newStreamHarness(t, openTestSQLite(t), reg, perms, provider)
+		if err := h.Configure(harness.NodeOptions{
+			Model:     newTestModel(t, provider),
+			ModelInfo: models.Model{ID: "test/gemini"},
+			Limits:    models.Limits{Context: 128000, Output: 2048},
+			Tools:     reg,
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		_, _, err := drainStream(t.Context(), h, message.NewUserText("blocked prompt"))
+		if !errors.Is(err, harness.ErrAbnormalFinish) {
+			t.Fatalf("expected ErrAbnormalFinish, got %v", err)
+		}
+
+		if calls != 1 {
+			t.Fatalf("expected 1 LLM call (no retry on SAFETY), got %d", calls)
+		}
+	})
+
+	t.Run("abnormal stop with partial tool call fails without executing tool", func(t *testing.T) {
+		_, reg, perms := newTestToolsRegistry(t)
+
+		provider := &fakeProvider{
+			stepHandler: func(_ context.Context, _ *llm.Request, _ int) ([]message.AssistantChunk, error) {
+				return []message.AssistantChunk{{
+					Content: message.Content{
+						&message.ToolCall{ID: "tc-1", Name: "view", Args: map[string]any{"path": "README.md"}},
+					},
+					Done:       true,
+					DoneReason: "RECITATION",
+				}}, nil
+			},
+		}
+
+		h := newStreamHarness(t, openTestSQLite(t), reg, perms, provider)
+		if err := h.Configure(harness.NodeOptions{
+			Model:     newTestModel(t, provider),
+			ModelInfo: models.Model{ID: "test/gemini"},
+			Limits:    models.Limits{Context: 128000, Output: 2048},
+			Tools:     reg,
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		_, _, err := drainStream(t.Context(), h, message.NewUserText("edit file"))
+		if !errors.Is(err, harness.ErrAbnormalFinish) {
+			t.Fatalf("expected ErrAbnormalFinish, got %v", err)
+		}
+	})
+
+	for _, reason := range []string{"", "STOP", "stop", "end_turn", "completed", "stop_sequence", "pause_turn"} {
+		t.Run("normal finish reason "+reason, func(t *testing.T) {
+			_, reg, perms := newTestToolsRegistry(t)
+			calls := 0
+
+			provider := &fakeProvider{
+				stepHandler: func(_ context.Context, _ *llm.Request, _ int) ([]message.AssistantChunk, error) {
+					calls++
+
+					return []message.AssistantChunk{{
+						Content:    message.Content{&message.TextBlock{Text: "ok"}},
+						Done:       true,
+						DoneReason: reason,
+					}}, nil
+				},
+			}
+
+			h := newStreamHarness(t, openTestSQLite(t), reg, perms, provider)
+			if err := h.Configure(harness.NodeOptions{
+				Model:     newTestModel(t, provider),
+				ModelInfo: models.Model{ID: "test/model"},
+				Limits:    models.Limits{Context: 128000, Output: 2048},
+				Tools:     reg,
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			_, completed, err := drainStream(t.Context(), h, message.NewUserText("hello"))
+			if err != nil {
+				t.Fatalf("unexpected error for normal reason %q: %v", reason, err)
+			}
+
+			if calls != 1 || completed == nil || completed.Content.Text() != "ok" {
+				t.Fatalf("unexpected result for %q: calls=%d completed=%+v", reason, calls, completed)
+			}
+		})
+	}
+}

@@ -492,6 +492,7 @@ func (h *harness) prepareMessage(
 
 	return graph.Update[State](func(s State) State {
 		s.OverflowRetries = 0
+		s.AbnormalDoneRetries = 0
 		s.clearStaleCeiling(opts.ModelInfo.ID.String())
 		s = s.RecordLoadedTools(nextState.LoadedTools...)
 		s = s.AppendMessage(

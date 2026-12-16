@@ -344,3 +344,23 @@ func (m ModeTransitionReminder) FormatReminder() string {
 
 	return strings.TrimSpace(buf.String())
 }
+
+// AbnormalFinishReminder notifies the model that its previous turn was cut off
+// by the provider with a non-normal finish reason (such as RECITATION,
+// MALFORMED_FUNCTION_CALL, or MAX_TOKENS) so it can recover on retry.
+type AbnormalFinishReminder struct {
+	Reason   string
+	Guidance string
+}
+
+// FormatReminder renders a <generation_interrupted> reminder block.
+func (r AbnormalFinishReminder) FormatReminder() string {
+	reason := strings.TrimSpace(r.Reason)
+	if reason == "" {
+		return ""
+	}
+
+	return formatBlockTag("generation_interrupted", []tagAttr{
+		{Name: "reason", Value: reason},
+	}, strings.TrimSpace(r.Guidance))
+}

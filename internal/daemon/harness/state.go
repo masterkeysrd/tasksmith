@@ -208,6 +208,7 @@ func SystemKindOf(msg message.Message) string {
 type State struct {
 	OverflowCompaction  bool   `json:"overflow_compaction,omitempty"`
 	OverflowRetries     int    `json:"-"`
+	AbnormalDoneRetries int    `json:"-"`
 	EffectiveMaxTokens  int    `json:"effective_max_tokens,omitempty"`
 	EffectiveMaxModel   string `json:"effective_max_model,omitempty"`
 	estimates           []messageEstimate
@@ -307,6 +308,7 @@ func (s State) Copy() State {
 	return State{
 		OverflowCompaction:  s.OverflowCompaction,
 		OverflowRetries:     s.OverflowRetries,
+		AbnormalDoneRetries: s.AbnormalDoneRetries,
 		EffectiveMaxTokens:  s.EffectiveMaxTokens,
 		EffectiveMaxModel:   s.EffectiveMaxModel,
 		Messages:            msgs,

@@ -381,8 +381,97 @@ type AgentNode struct {
 
 const (
 	maxOverflowCompactionRetries = 1
+	maxAbnormalDoneRetries       = 1
 	minEffectiveContextTokens    = 32000
 )
+
+// ErrAbnormalFinish is returned when the model provider terminates generation
+// with a non-normal finish reason (such as RECITATION, SAFETY,
+// MALFORMED_FUNCTION_CALL, or repeated MAX_TOKENS) instead of completing normally.
+var ErrAbnormalFinish = errors.New("model stopped abnormally")
+
+// AbnormalFinishError describes a provider-side abnormal generation stop.
+type AbnormalFinishError struct {
+	Reason  string
+	Message string
+}
+
+func (e *AbnormalFinishError) Error() string {
+	return e.Message
+}
+
+func (e *AbnormalFinishError) Is(target error) bool {
+	return target == ErrAbnormalFinish
+}
+
+type abnormalDoneInfo struct {
+	reason        string
+	userMessage   string
+	retryGuidance string
+	retryable     bool
+}
+
+func classifyAbnormalDoneReason(raw string) (abnormalDoneInfo, bool) {
+	reason := strings.TrimSpace(raw)
+	switch strings.ToLower(reason) {
+	case "", "stop", "end_turn", "tool_calls", "tool_use",
+		"function_call", "stop_sequence", "completed", "pause_turn":
+		return abnormalDoneInfo{}, false
+	case "recitation":
+		return abnormalDoneInfo{
+			reason: reason,
+			userMessage: fmt.Sprintf(
+				"model stopped generating (%s): provider recitation/copyright filter blocked verbatim output "+
+					"(often triggered by standard license or boilerplate text); avoid verbatim recitation, "+
+					"download or generate it instead, or switch models",
+				reason,
+			),
+			retryGuidance: "Your previous response was terminated early by the model provider with finish reason " +
+				reason + " (copyright/recitation filter), which dropped any incomplete text or tool calls. " +
+				"Do not emit the blocked passage verbatim (for example, avoid reproducing standard license or " +
+				"boilerplate text verbatim—fetch or generate it programmatically, or inform the user of the " +
+				"restriction and proceed with the remaining tasks).",
+			retryable: true,
+		}, true
+	case "malformed_function_call", "unexpected_tool_call", "too_many_tool_calls":
+		return abnormalDoneInfo{
+			reason:      reason,
+			userMessage: fmt.Sprintf("model stopped generating (%s): provider rejected an invalid tool call", reason),
+			retryGuidance: "Your previous response was terminated by the model provider with finish reason " +
+				reason + ". Re-emit the tool call with valid schema-compliant arguments, or split complex edits " +
+				"into smaller steps.",
+			retryable: true,
+		}, true
+	case "max_tokens", "length":
+		return abnormalDoneInfo{
+			reason: reason,
+			userMessage: fmt.Sprintf(
+				"model output was truncated (%s): response reached the maximum output token limit",
+				reason,
+			),
+			retryGuidance: "Your previous response was truncated by the model provider at the maximum output " +
+				"token limit (" + reason + "), which may have cut off text or a pending tool call. " +
+				"Continue concisely from where you left off, or split large writes/edits into smaller steps.",
+			retryable: true,
+		}, true
+	case "safety", "prohibited_content", "blocklist", "spii",
+		"image_safety", "image_prohibited_content", "content_filter", "refusal":
+		return abnormalDoneInfo{
+			reason: reason,
+			userMessage: fmt.Sprintf(
+				"model stopped generating (%s): provider safety or content policy filter blocked the response",
+				reason,
+			),
+			retryable: false,
+		}, true
+	default:
+		return abnormalDoneInfo{
+			reason:      reason,
+			userMessage: fmt.Sprintf("model stopped generating unexpectedly (%s)", reason),
+			retryable:   false,
+		}, true
+	}
+}
 
 var _ Node = (*AgentNode)(nil)
 
@@ -487,6 +576,77 @@ func (n *AgentNode) Execute(ctx context.Context, state State) (graph.Command[Sta
 	}
 
 	resp.ID = msgID
+
+	if abnormal, isAbnormal := classifyAbnormalDoneReason(resp.DoneReason); isAbnormal {
+		n.logger.Warn(
+			"llm response ended with abnormal finish reason",
+			log.String("done_reason", abnormal.reason),
+			log.Int("retries", state.AbnormalDoneRetries),
+			log.Int("tool_calls", len(resp.ToolCalls())),
+		)
+
+		if !abnormal.retryable ||
+			len(resp.ToolCalls()) > 0 ||
+			state.AbnormalDoneRetries >= maxAbnormalDoneRetries {
+			return nil, &AbnormalFinishError{
+				Reason:  abnormal.reason,
+				Message: abnormal.userMessage,
+			}
+		}
+
+		if len(resp.Content) > 0 {
+			emit(ctx, resp)
+		}
+
+		if resp.Metrics != nil {
+			prevCached := state.Context.CachedTokens
+
+			currCached := resp.Metrics.Tokens.CacheRead
+			if isCacheBroken(prevCached, currCached) {
+				emit(ctx, api.CacheBrokenRecord{
+					PrevCached:  prevCached,
+					CurrCached:  currCached,
+					InputTokens: resp.Metrics.Tokens.Input,
+				})
+			}
+		}
+
+		retryReminder := NewSystemReminder(AbnormalFinishReminder{
+			Reason:   abnormal.reason,
+			Guidance: abnormal.retryGuidance,
+		})
+
+		return graph.Update[State](func(s State) State {
+			s.OverflowCompaction = false
+			s.OverflowRetries = 0
+			s.AbnormalDoneRetries++
+			s.clearStaleCeiling(n.modelInfo.ID.String())
+
+			if modeReminder != nil {
+				s = s.AppendMessage(
+					modeReminder,
+					MessageUpdateOptions{Static: n.static, Limits: n.limits, SkipContextRecalculation: true},
+				)
+			}
+
+			s.Mode = targetMode
+			if len(resp.Content) > 0 {
+				s = s.AppendMessage(resp, MessageUpdateOptions{Static: n.static, Limits: n.limits})
+			}
+
+			if retryReminder != nil {
+				s = s.AppendMessage(
+					retryReminder,
+					MessageUpdateOptions{Static: n.static, Limits: n.limits, SkipContextRecalculation: true},
+				)
+			}
+
+			emit(ctx, api.ContextUpdatedEvent{Context: s.Context})
+
+			return s
+		}), nil
+	}
+
 	emit(ctx, resp)
 
 	if resp.Metrics != nil {
@@ -505,6 +665,7 @@ func (n *AgentNode) Execute(ctx context.Context, state State) (graph.Command[Sta
 	return graph.Update[State](func(s State) State {
 		s.OverflowCompaction = false
 		s.OverflowRetries = 0
+		s.AbnormalDoneRetries = 0
 		s.clearStaleCeiling(n.modelInfo.ID.String())
 
 		if modeReminder != nil {
@@ -608,6 +769,7 @@ func (n *InboxNode) Execute(ctx context.Context, state State) (graph.Command[Sta
 	return graph.Update[State](func(s State) State {
 		s.clearStaleCeiling(n.modelID)
 		s.OverflowRetries = 0
+		s.AbnormalDoneRetries = 0
 		s = s.RecordLoadedTools(tempState.LoadedTools...)
 		s = s.RecordLoadedRules(tempState.LoadedRules...)
 		s = s.RecordLoadedSkills(tempState.LoadedSkills...)
