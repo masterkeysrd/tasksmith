@@ -8,5 +8,6 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	maybeRunSbxTestHelper()
 	os.Exit(testutils.RunWithXDG(m, "tasksmith"))
 }

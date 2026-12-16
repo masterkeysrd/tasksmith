@@ -362,6 +362,7 @@ func (p *providerConfigPool) Acquire(ctx context.Context, cfg gateway.Config) (g
 func TestWorkspaceProviderAuth(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

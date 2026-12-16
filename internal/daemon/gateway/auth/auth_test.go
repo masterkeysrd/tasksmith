@@ -126,6 +126,7 @@ func TestResolveCredentialNoneSkipsSources(t *testing.T) {
 func TestResolveCredentialExpandsHomePath(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 
 	if err := os.MkdirAll(filepath.Join(home, ".config", "tasksmith"), 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)

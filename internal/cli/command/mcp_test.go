@@ -821,9 +821,10 @@ func TestMCPCardFieldOrderingForFailures(t *testing.T) {
 	scheme := theme.Get()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	failed := api.MCPServer{
 		Name:     "broken",
-		Path:     home + "/.config/tasksmith/agents/mcps/broken.mcp.yaml",
+		Path:     filepath.Join(home, ".config", "tasksmith", "agents", "mcps", "broken.mcp.yaml"),
 		Scope:    "User",
 		Status:   api.MCPStatusError,
 		Error:    `connect MCP server "broken": sending "initialize": rejected by transport: connection refused`,
@@ -852,7 +853,7 @@ func TestMCPCardFieldOrderingForFailures(t *testing.T) {
 	}
 	// The home directory is shortened so the row stays readable on a narrow
 	// terminal, and the scope badge tells the user which file to edit.
-	wantLocation := "~/.config/tasksmith/agents/mcps/broken.mcp.yaml [User]"
+	wantLocation := filepath.Join("~", ".config", "tasksmith", "agents", "mcps", "broken.mcp.yaml") + " [User]"
 	if got["Config location"] != wantLocation {
 		t.Errorf("Config location = %q, want %q", got["Config location"], wantLocation)
 	}

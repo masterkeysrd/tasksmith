@@ -196,6 +196,7 @@ func TestScanGlobalMCPsIncludesHomeAgents(t *testing.T) {
 	xdgCfg := filepath.Join(home, "xdg-config")
 	t.Cleanup(xdg.ClearCache)
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("XDG_CONFIG_HOME", xdgCfg)
 	t.Setenv("TASKSMITH_APPNAME", "tasksmith")
 	xdg.ClearCache()

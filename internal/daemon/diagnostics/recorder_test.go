@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -66,7 +67,7 @@ func TestDescribeSavesArtifactUnmodifiedWithOwnerOnlyMode(t *testing.T) {
 	}
 
 	info, err := os.Stat(files[0])
-	if err != nil || info.Mode().Perm() != 0o600 {
+	if err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o600) {
 		t.Fatalf("expected a 0600 file, got %v (err=%v)", info, err)
 	}
 

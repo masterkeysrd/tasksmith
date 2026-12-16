@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -243,7 +244,7 @@ func TestSetInFile(t *testing.T) {
 			t.Fatalf("Stat() failed: %v", err)
 		}
 
-		if gotPerm := info.Mode().Perm(); gotPerm != 0o600 {
+		if gotPerm := info.Mode().Perm(); runtime.GOOS != "windows" && gotPerm != 0o600 {
 			t.Errorf("file permissions = %o, want 0600", gotPerm)
 		}
 
@@ -287,7 +288,7 @@ func TestSetInFile(t *testing.T) {
 			t.Fatalf("Stat() failed: %v", err)
 		}
 
-		if gotPerm := info.Mode().Perm(); gotPerm != 0o640 {
+		if gotPerm := info.Mode().Perm(); runtime.GOOS != "windows" && gotPerm != 0o640 {
 			t.Errorf("file permissions = %o, want preserved 0640", gotPerm)
 		}
 

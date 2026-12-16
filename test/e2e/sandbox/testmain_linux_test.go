@@ -23,6 +23,8 @@ func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == sandbox.SandboxRelayArg {
 		os.Exit(runTestSandboxRelay(os.Args[2:]))
 	}
+
+	maybeRunE2ESbxHelper()
 	os.Exit(testutils.RunWithXDG(m, "tasksmith"))
 }
 

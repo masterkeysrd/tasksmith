@@ -234,7 +234,12 @@ func TestLockHolderPIDInvalid(t *testing.T) {
 }
 
 func TestLockRecoveryHint(t *testing.T) {
-	child := exec.CommandContext(t.Context(), "sh", "-c", "exit 0")
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatalf("os.Executable: %v", err)
+	}
+
+	child := exec.CommandContext(t.Context(), exe, "-test.run=^$")
 	if err := child.Run(); err != nil {
 		t.Fatalf("run child: %v", err)
 	}
@@ -404,6 +409,15 @@ func TestWaitForLockReleaseDoesNotClobberHolderPID(t *testing.T) {
 	}
 }
 
+func TestExecDoesNotRetainLockHelper(t *testing.T) {
+	if os.Getenv("TASKSMITH_SYS_TEST_WAIT_STDIN") != "1" {
+		return
+	}
+
+	buf := make([]byte, 16)
+	_, _ = os.Stdin.Read(buf)
+}
+
 func TestExecDoesNotRetainLock(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "brain.lock")
 
@@ -414,7 +428,13 @@ func TestExecDoesNotRetainLock(t *testing.T) {
 
 	defer func() { _ = lock.Close() }()
 
-	child := exec.CommandContext(t.Context(), "cat")
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatalf("os.Executable: %v", err)
+	}
+
+	child := exec.CommandContext(t.Context(), exe, "-test.run=^TestExecDoesNotRetainLockHelper$")
+	child.Env = append(os.Environ(), "TASKSMITH_SYS_TEST_WAIT_STDIN=1")
 
 	stdin, err := child.StdinPipe()
 	if err != nil {

@@ -11,6 +11,7 @@ import (
 func xdgEnv(baseDir, appName string) map[string]string {
 	return map[string]string{
 		"HOME":              baseDir,
+		"USERPROFILE":       baseDir,
 		"XDG_CONFIG_HOME":   filepath.Join(baseDir, "config"),
 		"XDG_DATA_HOME":     filepath.Join(baseDir, "data"),
 		"XDG_STATE_HOME":    filepath.Join(baseDir, "state"),

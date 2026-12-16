@@ -15,6 +15,7 @@ import (
 
 	"github.com/masterkeysrd/loom/llm"
 	"github.com/masterkeysrd/loom/message"
+	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/providers"
@@ -102,30 +103,7 @@ func TestManagerPoolIsolation(t *testing.T) {
 	const kind = providers.ClaudeCodeName
 	bin := t.TempDir()
 
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	script := `#!/bin/sh
-case "$1 $2" in
- 'auth login') exit 0;;
- 'auth status')
- printf '%s\n' '{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","email":"fixture@example.test"}'
- exit 0;;
- 'auth logout')
- root=$(dirname "$CLAUDE_CONFIG_DIR")
- if test -f "$root/block"; then
-   touch "$root/entered"
-   while test -f "$root/block"; do sleep 0.02; done
- fi
- exit 0;;
-esac
-exec '` + strings.ReplaceAll(exe, "'", "'\"'\"'") + `' -test.run '^TestClaudeRuntimeFixture$' -- --fixture-claude "$@"
-`
-	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
+	testutils.LinkTestExecutable(t, bin, "claude")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	ref := auth.ProviderRef{Name: kind, Type: kind}
 	cfg := gateway.Config{

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"testing"
 
 	"github.com/masterkeysrd/tasksmith/api"
@@ -12,6 +13,62 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 )
+
+func sgTestWorkspace() string {
+	if runtime.GOOS == "windows" {
+		return `C:\tmp\workspace`
+	}
+
+	return "/tmp/workspace"
+}
+
+func sgTestSensitiveFile() string {
+	if runtime.GOOS == "windows" {
+		return "/c/Windows/System32/drivers/etc/hosts"
+	}
+
+	return "/etc/passwd"
+}
+
+func sgTestSensitiveHostFile() string {
+	if runtime.GOOS == "windows" {
+		return "/c/Windows/System32/drivers/etc/hosts"
+	}
+
+	return "/etc/hosts"
+}
+
+func sgTestSensitiveFileResolved() string {
+	if runtime.GOOS == "windows" {
+		return `C:\Windows\System32\drivers\etc\hosts`
+	}
+
+	return "/etc/passwd"
+}
+
+func sgTestSensitiveDir() string {
+	if runtime.GOOS == "windows" {
+		return "/c/Windows"
+	}
+
+	return "/etc"
+}
+
+func sgTestOutsideTmp() string {
+	if runtime.GOOS == "windows" {
+		return "/c/tmp"
+	}
+
+	return "/tmp"
+}
+
+func sgTestOutsideTmpResolved() string {
+	if runtime.GOOS == "windows" {
+		return `C:\tmp`
+	}
+
+	return "/tmp"
+}
 
 func TestBasicCommand(t *testing.T) {
 	chain, err := shellguard.Parse("go test -v")
@@ -676,7 +733,10 @@ func TestDynamicStatePreEvaluation(t *testing.T) {
 }
 
 func TestCommandAwareArgumentTargetExtraction(t *testing.T) {
-	guard := shellguard.New(shellguard.Config{WorkspaceDir: "/tmp/workspace"})
+	guard := shellguard.New(shellguard.Config{WorkspaceDir: sgTestWorkspace()})
+	sensFile := sgTestSensitiveFile()
+	sensHost := sgTestSensitiveHostFile()
+	sensDir := sgTestSensitiveDir()
 
 	tests := []struct {
 		name           string
@@ -728,7 +788,7 @@ func TestCommandAwareArgumentTargetExtraction(t *testing.T) {
 		},
 		{
 			name:           "git -C outside workspace is unsafe",
-			command:        `git -C /etc status`,
+			command:        "git -C " + sensDir + " status",
 			expectedAction: api.ActionRead,
 			expectedSafety: api.SafetyUnsafe,
 		},
@@ -746,7 +806,7 @@ func TestCommandAwareArgumentTargetExtraction(t *testing.T) {
 		},
 		{
 			name:           "grep pattern on outside file is unsafe",
-			command:        `grep "root" /etc/passwd`,
+			command:        `grep "root" ` + sensFile,
 			expectedAction: api.ActionRead,
 			expectedSafety: api.SafetyUnsafe,
 		},
@@ -764,7 +824,7 @@ func TestCommandAwareArgumentTargetExtraction(t *testing.T) {
 		},
 		{
 			name:           "sed -i on outside file is unsafe",
-			command:        `sed -i 's/foo/bar/' /etc/hosts`,
+			command:        `sed -i 's/foo/bar/' ` + sensHost,
 			expectedAction: api.ActionWrite,
 			expectedSafety: api.SafetyUnsafe,
 		},
@@ -776,7 +836,7 @@ func TestCommandAwareArgumentTargetExtraction(t *testing.T) {
 		},
 		{
 			name:           "cat sensitive /etc/hosts is api.SafetyUnsafe",
-			command:        `cat /etc/hosts`,
+			command:        `cat ` + sensHost,
 			expectedAction: api.ActionRead,
 			expectedSafety: api.SafetyUnsafe,
 		},
@@ -817,7 +877,8 @@ func TestCommandAwareArgumentTargetExtraction(t *testing.T) {
 }
 
 func TestSubshellsBlocksAndCmdSubst(t *testing.T) {
-	guard := shellguard.New(shellguard.Config{WorkspaceDir: "/tmp/workspace"})
+	guard := shellguard.New(shellguard.Config{WorkspaceDir: sgTestWorkspace()})
+	sensFile := sgTestSensitiveFile()
 
 	tests := []struct {
 		name           string
@@ -845,7 +906,7 @@ func TestSubshellsBlocksAndCmdSubst(t *testing.T) {
 		},
 		{
 			name:           "double-quoted command substitution reading outside workspace",
-			command:        `echo "$(cat /etc/passwd)"`,
+			command:        fmt.Sprintf(`echo "$(cat %s)"`, sensFile),
 			expectedAction: api.ActionRead,
 			expectedSafety: api.SafetyUnsafe,
 		},
@@ -886,10 +947,12 @@ func TestSubshellsBlocksAndCmdSubst(t *testing.T) {
 }
 
 func TestSubshellCWDIsolation(t *testing.T) {
-	workspaceDir := "/tmp/workspace"
+	workspaceDir := sgTestWorkspace()
+	outsideTmp := sgTestOutsideTmp()
+	outsideTmpResolved := sgTestOutsideTmpResolved()
 	guard := shellguard.New(shellguard.Config{WorkspaceDir: workspaceDir})
 
-	ops, err := guard.Analyze("(cd /tmp && pwd); ls")
+	ops, err := guard.Analyze(fmt.Sprintf("(cd %s && pwd); ls", outsideTmp))
 	if err != nil {
 		t.Fatalf("Analyze failed: %v", err)
 	}
@@ -899,12 +962,12 @@ func TestSubshellCWDIsolation(t *testing.T) {
 	}
 
 	// First operation: pwd inside subshell after cd /tmp (read-only outside workspace -> api.SafetyOutside)
-	if ops[0].CWD != "/tmp" {
-		t.Errorf("expected first op CWD '/tmp', got %q", ops[0].CWD)
+	if ops[0].CWD != outsideTmpResolved {
+		t.Errorf("expected first op CWD %q, got %q", outsideTmpResolved, ops[0].CWD)
 	}
 
 	if ops[0].Safety != api.SafetyOutside {
-		t.Errorf("expected first op api.SafetyOutside (in /tmp), got %q", ops[0].Safety)
+		t.Errorf("expected first op api.SafetyOutside (in %s), got %q", outsideTmpResolved, ops[0].Safety)
 	}
 
 	// Second operation: ls outside subshell should still resolve in workspaceDir
@@ -922,10 +985,12 @@ func TestSubshellCWDIsolation(t *testing.T) {
 }
 
 func TestCompoundCollapsing(t *testing.T) {
-	guard := shellguard.New(shellguard.Config{WorkspaceDir: "/tmp/workspace"})
+	guard := shellguard.New(shellguard.Config{WorkspaceDir: sgTestWorkspace()})
+	sensFile := sgTestSensitiveFile()
+	sensResolved := sgTestSensitiveFileResolved()
 
 	t.Run("more than 3 operations collapses into single compound operation", func(t *testing.T) {
-		cmd := "ls && pwd && cat a.txt && rm /etc/passwd"
+		cmd := "ls && pwd && cat a.txt && rm " + sensFile
 
 		ops, err := guard.Analyze(cmd)
 		if err != nil {
@@ -949,8 +1014,8 @@ func TestCompoundCollapsing(t *testing.T) {
 			t.Errorf("expected worst api.SafetyUnsafe, got %q", op.Safety)
 		}
 
-		if op.Path != "/etc/passwd" {
-			t.Errorf("expected critical path '/etc/passwd', got %q", op.Path)
+		if op.Path != sensResolved {
+			t.Errorf("expected critical path %q, got %q", sensResolved, op.Path)
 		}
 
 		if op.Command == nil || op.Command.Raw != cmd {
@@ -1115,10 +1180,13 @@ func TestProtectedDirectories(t *testing.T) {
 }
 
 func TestGuardDependencyInjection(t *testing.T) {
+	ws := sgTestWorkspace()
+	home := filepath.Join(ws, "home")
+
 	t.Run("custom HomeDir inside workspace makes cd ~ safe", func(t *testing.T) {
 		guard := shellguard.New(shellguard.Config{
-			WorkspaceDir: "/tmp/workspace",
-			HomeDir:      "/tmp/workspace/home",
+			WorkspaceDir: ws,
+			HomeDir:      home,
 		})
 
 		ops, err := guard.Analyze("cd ~/project && touch file.txt")
@@ -1130,9 +1198,11 @@ func TestGuardDependencyInjection(t *testing.T) {
 			t.Fatalf("expected 1 operation, got %d", len(ops))
 		}
 
-		if ops[0].Safety != api.SafetySafe || ops[0].Path != "/tmp/workspace/home/project/file.txt" {
+		wantPath := filepath.Join(home, "project", "file.txt")
+		if ops[0].Safety != api.SafetySafe || ops[0].Path != wantPath {
 			t.Errorf(
-				"expected api.SafetySafe at /tmp/workspace/home/project/file.txt, got safety=%s path=%q",
+				"expected api.SafetySafe at %s, got safety=%s path=%q",
+				wantPath,
 				ops[0].Safety,
 				ops[0].Path,
 			)
@@ -1141,7 +1211,7 @@ func TestGuardDependencyInjection(t *testing.T) {
 
 	t.Run("custom ProtectedDirs", func(t *testing.T) {
 		guard := shellguard.New(shellguard.Config{
-			WorkspaceDir:  "/tmp/workspace",
+			WorkspaceDir:  ws,
 			ProtectedDirs: []string{".vault"},
 		})
 
@@ -1157,7 +1227,7 @@ func TestGuardDependencyInjection(t *testing.T) {
 
 	t.Run("custom MaxOperations threshold", func(t *testing.T) {
 		guard := shellguard.New(shellguard.Config{
-			WorkspaceDir:  "/tmp/workspace",
+			WorkspaceDir:  ws,
 			MaxOperations: 1,
 		})
 
@@ -1179,7 +1249,7 @@ func TestGuardDependencyInjection(t *testing.T) {
 			ValueFlags:      []string{"--tag"},
 		}
 		guard := shellguard.New(shellguard.Config{
-			WorkspaceDir: "/tmp/workspace",
+			WorkspaceDir: ws,
 			Policy:       &policy,
 		})
 
@@ -1193,7 +1263,7 @@ func TestGuardDependencyInjection(t *testing.T) {
 		}
 
 		if ops[0].Action != api.ActionWrite || ops[0].Safety != api.SafetySafe ||
-			ops[0].Path != "/tmp/workspace/output.txt" {
+			ops[0].Path != filepath.Join(ws, "output.txt") {
 			t.Errorf("unexpected operation for custom rule: %+v", ops[0])
 		}
 	})
@@ -1234,8 +1304,10 @@ func TestStringMethods(t *testing.T) {
 }
 
 func TestCompoundASTConstructsAndEdgeCases(t *testing.T) {
+	sensFile := sgTestSensitiveFile()
+	outsideTmp := sgTestOutsideTmp()
 	cfg := shellguard.Config{
-		WorkspaceDir: "/tmp/workspace",
+		WorkspaceDir: sgTestWorkspace(),
 		HomeDir:      t.TempDir(),
 	}
 	guard := shellguard.New(cfg)
@@ -1252,7 +1324,7 @@ func TestCompoundASTConstructsAndEdgeCases(t *testing.T) {
 	}{
 		{
 			name:       "while clause with destructive body",
-			command:    "while true; do rm /etc/passwd; done",
+			command:    "while true; do rm " + sensFile + "; done",
 			wantAction: api.ActionDelete,
 			wantSafety: api.SafetyUnsafe,
 			wantComp:   true,
@@ -1266,7 +1338,7 @@ func TestCompoundASTConstructsAndEdgeCases(t *testing.T) {
 		},
 		{
 			name:       "case clause with subst in word and pattern",
-			command:    "case $(pwd) in $(echo foo)) rm /etc/passwd ;; esac",
+			command:    "case $(pwd) in $(echo foo)) rm " + sensFile + " ;; esac",
 			wantAction: api.ActionDelete,
 			wantSafety: api.SafetyUnsafe,
 			wantComp:   true,
@@ -1287,28 +1359,28 @@ func TestCompoundASTConstructsAndEdgeCases(t *testing.T) {
 		},
 		{
 			name:       "export declaration with command substitution",
-			command:    "export SECRET=$(cat /etc/passwd)",
+			command:    "export SECRET=$(cat " + sensFile + ")",
 			wantAction: api.ActionRead,
 			wantSafety: api.SafetyUnsafe,
 			wantComp:   false,
 		},
 		{
 			name:       "test clause with command substitution",
-			command:    `[[ $(rm /tmp/outside) == "x" ]]`,
+			command:    fmt.Sprintf(`[[ $(rm %s/outside) == "x" ]]`, outsideTmp),
 			wantAction: api.ActionDelete,
 			wantSafety: api.SafetyUnsafe,
 			wantComp:   false,
 		},
 		{
 			name:       "process substitution <(...)",
-			command:    "diff <(cat a.txt) <(cat /etc/passwd)",
+			command:    "diff <(cat a.txt) <(cat " + sensFile + ")",
 			wantAction: api.ActionRead,
 			wantSafety: api.SafetyUnsafe,
 			wantComp:   false,
 		},
 		{
 			name:       "heredoc with command substitution",
-			command:    "cat <<EOF\n$(rm /etc/passwd)\nEOF",
+			command:    "cat <<EOF\n$(rm " + sensFile + ")\nEOF",
 			wantAction: api.ActionDelete,
 			wantSafety: api.SafetyUnsafe,
 			wantComp:   false,
@@ -1322,7 +1394,7 @@ func TestCompoundASTConstructsAndEdgeCases(t *testing.T) {
 		},
 		{
 			name:       "multi-command bash -c wrapper",
-			command:    `bash -c "cd /tmp && touch escaped.txt"`,
+			command:    fmt.Sprintf(`bash -c "cd %s && touch escaped.txt"`, outsideTmp),
 			wantAction: api.ActionWrite,
 			wantSafety: api.SafetyUnsafe,
 			wantComp:   true,
@@ -1350,7 +1422,7 @@ func TestCompoundASTConstructsAndEdgeCases(t *testing.T) {
 		},
 		{
 			name:       "grep with --file= outside workspace",
-			command:    `grep --file=/etc/passwd src/main.go`,
+			command:    `grep --file=` + sensFile + ` src/main.go`,
 			wantAction: api.ActionRead,
 			wantSafety: api.SafetyUnsafe,
 			wantComp:   false,
@@ -1439,7 +1511,8 @@ func TestCompoundASTConstructsAndEdgeCases(t *testing.T) {
 }
 
 func TestIsProtectedPath(t *testing.T) {
-	guard := shellguard.New(shellguard.Config{WorkspaceDir: "/tmp/workspace"})
+	ws := sgTestWorkspace()
+	guard := shellguard.New(shellguard.Config{WorkspaceDir: ws})
 
 	tests := []struct {
 		path string
@@ -1452,13 +1525,13 @@ func TestIsProtectedPath(t *testing.T) {
 		{".bare/refs/heads/main", true},
 		{".agents", true},
 		{".agents/skills/test/SKILL.md", true},
-		{"/tmp/workspace/.git/config", true},
-		{"/tmp/workspace/.agents/rules.md", true},
-		{"/tmp/workspace/.bare/HEAD", true},
+		{filepath.Join(ws, ".git", "config"), true},
+		{filepath.Join(ws, ".agents", "rules.md"), true},
+		{filepath.Join(ws, ".bare", "HEAD"), true},
 		{".github/workflows/ci.yml", false},
 		{".gitignore", false},
 		{"src/main.go", false},
-		{"/tmp/workspace/src/main.go", false},
+		{filepath.Join(ws, "src", "main.go"), false},
 	}
 
 	for _, tt := range tests {
@@ -1468,15 +1541,15 @@ func TestIsProtectedPath(t *testing.T) {
 	}
 
 	customGuard := shellguard.New(shellguard.Config{
-		WorkspaceDir:  "/tmp/workspace",
+		WorkspaceDir:  ws,
 		ProtectedDirs: []string{".secrets", ".private"},
 	})
 	if !customGuard.IsProtectedPath(".secrets/api.key") {
 		t.Error("expected .secrets/api.key to be protected with custom ProtectedDirs")
 	}
 
-	if !customGuard.IsProtectedPath("/tmp/workspace/.private/cert.pem") {
-		t.Error("expected /tmp/workspace/.private/cert.pem to be protected with custom ProtectedDirs")
+	if !customGuard.IsProtectedPath(filepath.Join(ws, ".private", "cert.pem")) {
+		t.Error("expected .private/cert.pem to be protected with custom ProtectedDirs")
 	}
 
 	if customGuard.IsProtectedPath(".git/config") {
@@ -1485,7 +1558,8 @@ func TestIsProtectedPath(t *testing.T) {
 }
 
 func TestNetworkCommands(t *testing.T) {
-	guard := shellguard.New(shellguard.Config{WorkspaceDir: "/tmp/workspace"})
+	guard := shellguard.New(shellguard.Config{WorkspaceDir: sgTestWorkspace()})
+	sensFile := sgTestSensitiveFile()
 
 	tests := []struct {
 		command        string
@@ -1507,7 +1581,7 @@ func TestNetworkCommands(t *testing.T) {
 		{"git clone https://github.com/org/repo subrepo", api.ActionNet, api.SafetyUnknown},
 		{"curl -o out.txt https://example.com", api.ActionNet, api.SafetyUnknown},
 		{"curl -o ../outside.txt https://example.com", api.ActionNet, api.SafetyUnsafe},
-		{"wget -O /etc/passwd https://example.com", api.ActionNet, api.SafetyUnsafe},
+		{"wget -O " + sensFile + " https://example.com", api.ActionNet, api.SafetyUnsafe},
 		{"curl https://example.com > ../outside.txt", api.ActionNet, api.SafetyUnsafe},
 		{"git clone https://github.com/org/repo ../outside", api.ActionNet, api.SafetyUnsafe},
 		{"git push --force origin main", api.ActionDelete, api.SafetyUnsafe},
@@ -1602,6 +1676,14 @@ func TestGuardReadDirsAndWriteDirs(t *testing.T) {
 	wsDir := "/tmp/test-ws"
 	readDir := "/tmp/test-readonly-outputs"
 	writeDir := "/tmp/test-scratch-writable"
+	outsideTarget := "/var/log/other.log"
+
+	if runtime.GOOS == "windows" {
+		wsDir = `C:\tmp\test-ws`
+		readDir = `C:\tmp\test-readonly-outputs`
+		writeDir = `C:\tmp\test-scratch-writable`
+		outsideTarget = `C:\var\log\other.log`
+	}
 
 	g := shellguard.New(shellguard.Config{
 		WorkspaceDir: wsDir,
@@ -1657,7 +1739,6 @@ func TestGuardReadDirsAndWriteDirs(t *testing.T) {
 	}
 
 	// Outside path (not in workspace, readDirs, or writeDirs)
-	outsideTarget := "/var/log/other.log"
 	if p, s := g.EvaluatePath(outsideTarget, api.ActionRead); s != api.SafetyOutside {
 		t.Errorf("expected api.SafetyOutside for reading outside path, got %s (path=%s)", s, p)
 	}
@@ -1697,7 +1778,11 @@ func TestGuardReadDirsAndWriteDirs(t *testing.T) {
 
 func TestStaticHeredocDevNullHomeAndUnknownTargets(t *testing.T) {
 	home := filepath.Join(string(filepath.Separator), "mock", "home", "tester")
-	ws := "/tmp/workspace"
+	if runtime.GOOS == "windows" {
+		home = `C:\mock\home\tester`
+	}
+
+	ws := sgTestWorkspace()
 	g := shellguard.New(shellguard.Config{
 		WorkspaceDir: ws,
 		HomeDir:      home,
@@ -1925,8 +2010,15 @@ func TestManagedWorktreeAndXDGWriteDirs(t *testing.T) {
 
 func TestAutoModeFastPathClassifications(t *testing.T) {
 	home := filepath.Join(string(filepath.Separator), "mock", "home", "tester")
+	if runtime.GOOS == "windows" {
+		home = `C:\mock\home\tester`
+	}
+
+	sensFile := sgTestSensitiveFile()
+	sensDir := sgTestSensitiveDir()
+
 	g := shellguard.New(shellguard.Config{
-		WorkspaceDir: "/tmp/workspace",
+		WorkspaceDir: sgTestWorkspace(),
 		HomeDir:      home,
 	})
 
@@ -1957,7 +2049,7 @@ func TestAutoModeFastPathClassifications(t *testing.T) {
 		},
 		{
 			name:       "test -f on sensitive path checks path",
-			command:    `test -f /etc/passwd`,
+			command:    `test -f ` + sensFile,
 			wantAction: api.ActionRead,
 			wantSafety: api.SafetyUnsafe,
 		},
@@ -2081,7 +2173,7 @@ func TestAutoModeFastPathClassifications(t *testing.T) {
 		},
 		{
 			name:       "[[ -f /etc/passwd ]] matches test -f as read unsafe",
-			command:    `[[ -f /etc/passwd ]]`,
+			command:    `[[ -f ` + sensFile + ` ]]`,
 			wantAction: api.ActionRead,
 			wantSafety: api.SafetyUnsafe,
 		},
@@ -2275,13 +2367,13 @@ func TestAutoModeFastPathClassifications(t *testing.T) {
 		},
 		{
 			name:       "git archive to outside /etc path is write unsafe",
-			command:    `git archive -o /etc/out.tar HEAD`,
+			command:    `git archive -o ` + sensDir + `/out.tar HEAD`,
 			wantAction: api.ActionWrite,
 			wantSafety: api.SafetyUnsafe,
 		},
 		{
 			name:       "git format-patch to outside /etc path is write unsafe",
-			command:    `git format-patch -o /etc/patches HEAD~1`,
+			command:    `git format-patch -o ` + sensDir + `/patches HEAD~1`,
 			wantAction: api.ActionWrite,
 			wantSafety: api.SafetyUnsafe,
 		},
@@ -2348,7 +2440,7 @@ func TestAutoModeFastPathClassifications(t *testing.T) {
 
 	t.Run("private native TMPDIR fast path and taint tracking", func(t *testing.T) {
 		privGuard := shellguard.New(shellguard.Config{
-			WorkspaceDir:   "/tmp/workspace",
+			WorkspaceDir:   sgTestWorkspace(),
 			HomeDir:        home,
 			PrivateTempDir: true,
 		})
@@ -2590,12 +2682,12 @@ func TestExtractScriptPaths(t *testing.T) {
 		{
 			name: "cd into subdir resolves relative script",
 			cmd:  `cd scripts && ./format.sh`,
-			want: []string{"scripts/format.sh"},
+			want: []string{filepath.Join("scripts", "format.sh")},
 		},
 		{
 			name: "cd outside resolves outside path for fail-closed check",
-			cmd:  `cd /tmp && ./evil.sh`,
-			want: []string{"/tmp/evil.sh"},
+			cmd:  fmt.Sprintf(`cd %s && ./evil.sh`, sgTestOutsideTmp()),
+			want: []string{filepath.Join(sgTestOutsideTmpResolved(), "evil.sh")},
 		},
 		{
 			name: "dot source extracts sourced file",

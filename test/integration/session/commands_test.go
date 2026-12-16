@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -202,7 +203,12 @@ func TestSessionEnqueueCommandWhileRunning(t *testing.T) {
 	}
 
 	// 1. Send first command that sleeps briefly
-	if err := sess.Send(ctx, api.SendRequest{Command: "sleep 0.1 && echo first"}); err != nil {
+	firstCmd := "sleep 0.1 && echo first"
+	if runtime.GOOS == "windows" {
+		firstCmd = "Start-Sleep -Milliseconds 150; echo first"
+	}
+
+	if err := sess.Send(ctx, api.SendRequest{Command: firstCmd}); err != nil {
 		t.Fatalf("sess.Send first command: %v", err)
 	}
 
@@ -265,7 +271,7 @@ func TestSessionEnqueueCommandWhileRunning(t *testing.T) {
 		t.Fatalf("expected 3 timeline entries, got %d", len(entries))
 	}
 
-	for i, expectedCmd := range []string{"sleep 0.1 && echo first", "echo second", "echo third"} {
+	for i, expectedCmd := range []string{firstCmd, "echo second", "echo third"} {
 		if entries[i].Kind != api.TimelineKindCommand {
 			t.Fatalf("entry %d: expected KindCommand, got %q", i, entries[i].Kind)
 		}

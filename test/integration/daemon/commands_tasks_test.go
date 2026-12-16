@@ -33,7 +33,7 @@ func TestDaemonTasksEndpoints(t *testing.T) {
 					ID:   "bash-call",
 					Name: "bash",
 					Args: map[string]any{
-						"command":           "echo 'hello from task' && sleep 5",
+						"command":           "echo 'hello from task'; sleep 5",
 						"run_in_background": true,
 					},
 				}}

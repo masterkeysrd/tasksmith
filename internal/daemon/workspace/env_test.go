@@ -18,8 +18,16 @@ func TestProbeRuntimeEnvBinaryAvailabilityAndMetadata(t *testing.T) {
 
 	// Create executable fake git and rg binaries, plus a non-executable gh file.
 	for _, name := range []string{"git", "rg"} {
-		p := filepath.Join(binDir, name)
-		if err := os.WriteFile(p, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		fileName := name
+		content := "#!/bin/sh\nexit 0\n"
+
+		if runtime.GOOS == "windows" {
+			fileName += ".cmd"
+			content = "@exit /b 0\r\n"
+		}
+
+		p := filepath.Join(binDir, fileName)
+		if err := os.WriteFile(p, []byte(content), 0o755); err != nil {
 			t.Fatalf("write %s: %v", name, err)
 		}
 	}
@@ -100,8 +108,15 @@ func TestProbeRuntimeEnvRestrictedSkipsGitExecution(t *testing.T) {
 	binDir := t.TempDir()
 	marker := filepath.Join(t.TempDir(), "git-invoked")
 
+	fileName := "git"
 	script := "#!/bin/sh\necho invoked > " + marker + "\nexit 0\n"
-	if err := os.WriteFile(filepath.Join(binDir, "git"), []byte(script), 0o755); err != nil {
+
+	if runtime.GOOS == "windows" {
+		fileName = "git.cmd"
+		script = "@echo off\r\necho invoked > \"" + marker + "\"\r\nexit /b 0\r\n"
+	}
+
+	if err := os.WriteFile(filepath.Join(binDir, fileName), []byte(script), 0o755); err != nil {
 		t.Fatalf("write fake git: %v", err)
 	}
 

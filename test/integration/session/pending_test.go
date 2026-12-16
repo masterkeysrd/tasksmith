@@ -109,7 +109,7 @@ func TestPendingInteractionDefersQueuedWork(t *testing.T) {
 				t.Fatalf("compact: %v", err)
 			}
 
-			if err := sess.Send(ctx, api.SendRequest{Command: "printf queued"}); err != nil {
+			if err := sess.Send(ctx, api.SendRequest{Command: "echo queued"}); err != nil {
 				t.Fatal(err)
 			}
 			sess.Enqueue(

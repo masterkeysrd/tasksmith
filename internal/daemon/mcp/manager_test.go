@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -881,7 +882,7 @@ func TestCredentialStorePersistsWithPrivatePermissions(t *testing.T) {
 		t.Fatalf("stat credential file: %v", err)
 	}
 
-	if info.Mode().Perm() != 0o600 {
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Errorf("credential file mode = %o, want 600", info.Mode().Perm())
 	}
 

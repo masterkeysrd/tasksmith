@@ -15,7 +15,7 @@ import (
 
 var testGitEnv = []string{
 	"GIT_CONFIG_NOSYSTEM=1",
-	"GIT_CONFIG_GLOBAL=/dev/null",
+	"GIT_CONFIG_GLOBAL=" + os.DevNull,
 	"GIT_TERMINAL_PROMPT=0",
 	"GIT_CONFIG_COUNT=4",
 	"GIT_CONFIG_KEY_0=user.name",

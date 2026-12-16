@@ -3,6 +3,7 @@ package guard
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -103,6 +104,10 @@ func TestActionTypeAndSafetyLevel(t *testing.T) {
 
 func TestIsProtectedPath(t *testing.T) {
 	ws := "/tmp/workspace"
+	if runtime.GOOS == "windows" {
+		ws = `C:\tmp\workspace`
+	}
+
 	cases := []struct {
 		path string
 		want bool
@@ -114,12 +119,12 @@ func TestIsProtectedPath(t *testing.T) {
 		{".bare/HEAD", true},
 		{".agents", true},
 		{".agents/rules.md", true},
-		{"/tmp/workspace/.git/config", true},
-		{"/tmp/workspace/.agents/skills/a.md", true},
+		{filepath.Join(ws, ".git", "config"), true},
+		{filepath.Join(ws, ".agents", "skills", "a.md"), true},
 		{".github/workflows/ci.yml", false},
 		{".gitignore", false},
 		{"internal/main.go", false},
-		{"/tmp/workspace/internal/main.go", false},
+		{filepath.Join(ws, "internal", "main.go"), false},
 	}
 
 	for _, tc := range cases {
@@ -152,16 +157,24 @@ func TestIsSensitivePathAndEvaluatePath(t *testing.T) {
 
 	ws := "/tmp/workspace"
 	home := filepath.Join(string(filepath.Separator), "mock", "home", "tester")
+	sensFile := "/etc/hosts"
+	sensPasswd := "/etc/passwd"
+	outsideFile := "/tmp/somefile.txt"
+
+	if runtime.GOOS == "windows" {
+		ws = `C:\tmp\workspace`
+		home = `C:\mock\home\tester`
+		sensFile = `C:\Windows\System32\drivers\etc\hosts`
+		sensPasswd = `C:\Windows\win.ini`
+		outsideFile = `C:\tmp\somefile.txt`
+	}
 
 	sensitiveCases := []struct {
 		path string
 		want bool
 	}{
-		{"/etc/hosts", true},
-		{"/etc/passwd", true},
-		{"/private/etc/hosts", true},
-		{"/proc/self/environ", true},
-		{"/dev/sda", true},
+		{sensFile, true},
+		{sensPasswd, true},
 		{"/dev/null", false},
 		{"~/.ssh/id_rsa", true},
 		{filepath.Join(home, ".ssh", "id_rsa"), true},
@@ -173,8 +186,24 @@ func TestIsSensitivePathAndEvaluatePath(t *testing.T) {
 		{filepath.Join(dataDir, "credentials", "openai.json"), true},
 		{filepath.Join(dataDir, "mcp", "tokens.json"), true},
 		{filepath.Join(configDir, "settings.yaml"), false},
-		{"/tmp/somefile.txt", false},
-		{"/tmp/workspace/file.txt", false},
+		{outsideFile, false},
+		{filepath.Join(ws, "file.txt"), false},
+	}
+	if runtime.GOOS != "windows" {
+		sensitiveCases = append(sensitiveCases,
+			struct {
+				path string
+				want bool
+			}{"/private/etc/hosts", true},
+			struct {
+				path string
+				want bool
+			}{"/proc/self/environ", true},
+			struct {
+				path string
+				want bool
+			}{"/dev/sda", true},
+		)
 	}
 
 	for _, tc := range sensitiveCases {
@@ -189,13 +218,13 @@ func TestIsSensitivePathAndEvaluatePath(t *testing.T) {
 		wantPath   string
 		wantSafety api.SafetyLevel
 	}{
-		{"file.txt", api.ActionRead, "/tmp/workspace/file.txt", api.SafetySafe},
-		{"file.txt", api.ActionWrite, "/tmp/workspace/file.txt", api.SafetySafe},
-		{".git/config", api.ActionRead, "/tmp/workspace/.git/config", api.SafetySafe},
-		{".git/config", api.ActionWrite, "/tmp/workspace/.git/config", api.SafetyUnsafe},
-		{"../somefile.txt", api.ActionRead, "/tmp/somefile.txt", api.SafetyOutside},
-		{"../somefile.txt", api.ActionWrite, "/tmp/somefile.txt", api.SafetyUnsafe},
-		{"/etc/hosts", api.ActionRead, "/etc/hosts", api.SafetyUnsafe},
+		{"file.txt", api.ActionRead, filepath.Join(ws, "file.txt"), api.SafetySafe},
+		{"file.txt", api.ActionWrite, filepath.Join(ws, "file.txt"), api.SafetySafe},
+		{".git/config", api.ActionRead, filepath.Join(ws, ".git", "config"), api.SafetySafe},
+		{".git/config", api.ActionWrite, filepath.Join(ws, ".git", "config"), api.SafetyUnsafe},
+		{"../somefile.txt", api.ActionRead, outsideFile, api.SafetyOutside},
+		{"../somefile.txt", api.ActionWrite, outsideFile, api.SafetyUnsafe},
+		{sensFile, api.ActionRead, sensFile, api.SafetyUnsafe},
 		{"~/.ssh/id_rsa", api.ActionRead, filepath.Join(home, ".ssh", "id_rsa"), api.SafetyUnsafe},
 		{filepath.Join(configDir, ".env"), api.ActionRead, filepath.Join(configDir, ".env"), api.SafetyUnsafe},
 		{
@@ -223,6 +252,7 @@ func TestHostCredentialPaths(t *testing.T) {
 	testutils.SetupXDG(t, "tasksmith-guard-creds-test")
 	fakeHome := t.TempDir()
 	t.Setenv("HOME", fakeHome)
+	t.Setenv("USERPROFILE", fakeHome)
 
 	configDir, err := xdg.Home(xdg.VarTypeConfig)
 	if err != nil {
@@ -276,6 +306,7 @@ func TestHostCredentialPathsSkipsWorkspaceOverlaps(t *testing.T) {
 	testutils.SetupXDG(t, "tasksmith-guard-creds-overlap")
 	fakeHome := t.TempDir()
 	t.Setenv("HOME", fakeHome)
+	t.Setenv("USERPROFILE", fakeHome)
 
 	sshDir := filepath.Join(fakeHome, ".ssh")
 	if err := os.MkdirAll(sshDir, 0o700); err != nil {
@@ -295,6 +326,7 @@ func TestHostCredentialPathsSkipsSymlinkedCredentialIntoWorkspace(t *testing.T) 
 	testutils.SetupXDG(t, "tasksmith-guard-creds-symlink")
 	fakeHome := t.TempDir()
 	t.Setenv("HOME", fakeHome)
+	t.Setenv("USERPROFILE", fakeHome)
 
 	workDir := t.TempDir()
 

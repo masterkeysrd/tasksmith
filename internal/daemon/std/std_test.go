@@ -814,8 +814,20 @@ func TestBashAndSyncExternalChanges(t *testing.T) {
 	}
 
 	// Run a Bash command that modifies tracked_mod.txt and deletes tracked_del.txt
+	resolvedShell, err := s.resolveShell()
+	if err != nil {
+		t.Fatalf("resolveShell: %v", err)
+	}
+
+	modCmd := "printf 'after\\nsecond line\\n' > tracked_mod.txt && rm tracked_del.txt && printf 'done\\n'"
+	if resolvedShell.Flavor == shell.ShellFlavorPowerShell {
+		modCmd = `[System.IO.File]::WriteAllText((Join-Path $PWD 'tracked_mod.txt'), ` +
+			`"after` + "`n" + `second line` + "`n" + `"); ` +
+			`Remove-Item tracked_del.txt; [Console]::Out.Write("done` + "`n" + `")`
+	}
+
 	bashRes, err := s.Bash(ctx, BashRequest{
-		Command: "printf 'after\\nsecond line\\n' > tracked_mod.txt && rm tracked_del.txt && printf 'done\\n'",
+		Command: modCmd,
 	})
 	if err != nil {
 		t.Fatalf("Bash failed: %v", err)
@@ -879,8 +891,13 @@ func TestBashAndSyncExternalChanges(t *testing.T) {
 	// Test streaming Output writer capturing combined stdout and stderr
 	var streamBuf bytes.Buffer
 
+	streamCmd := "printf 'stdout text\\n' && printf 'stderr text\\n' >&2"
+	if resolvedShell.Flavor == shell.ShellFlavorPowerShell {
+		streamCmd = `[Console]::Out.Write("stdout text` + "`n" + `"); [Console]::Error.Write("stderr text` + "`n" + `")`
+	}
+
 	streamRes, err := s.Bash(ctx, BashRequest{
-		Command: "printf 'stdout text\\n' && printf 'stderr text\\n' >&2",
+		Command: streamCmd,
 		Output:  &streamBuf,
 	})
 	if err != nil {
@@ -1323,8 +1340,18 @@ func TestEdgeCasesAndValidationBranches(t *testing.T) {
 	}
 
 	// Bash with stdin, env, and timeout
+	resolvedShell, err := s.resolveShell()
+	if err != nil {
+		t.Fatalf("resolveShell: %v", err)
+	}
+
+	stdinCmd := "cat && printf ':%s' \"$CUSTOM_VAR\""
+	if resolvedShell.Flavor == shell.ShellFlavorPowerShell {
+		stdinCmd = `[Console]::Out.Write([Console]::In.ReadToEnd() + ":" + $env:CUSTOM_VAR)`
+	}
+
 	bashStdinRes, err := s.Bash(ctx, BashRequest{
-		Command: "cat && printf ':%s' \"$CUSTOM_VAR\"",
+		Command: stdinCmd,
 		Stdin:   "from-stdin",
 		Env:     map[string]string{"CUSTOM_VAR": "val"},
 		Timeout: 5 * time.Second,
@@ -1673,26 +1700,30 @@ func TestStdBashUsesCustomShellAndPropagatesResolverError(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = sb.Close() })
 
+	hostShell, err := shell.Resolve(shell.ResolverConfig{})
+	if err != nil {
+		t.Fatalf("shell.Resolve: %v", err)
+	}
+
 	// 1. Custom resolver injects shell and arguments.
 	stdOK, err := New(Config{
 		Sandbox: sb,
 		Tracker: NewMemoryTracker(),
 		Logger:  log.Default(),
 		Shell: func() (shell.ResolvedShell, error) {
-			return shell.ResolvedShell{
-				Preference: "sh",
-				Name:       "sh",
-				Path:       "/bin/sh",
-				Args:       []string{"-c"},
-				Flavor:     shell.ShellFlavorPOSIX,
-			}, nil
+			return hostShell, nil
 		},
 	})
 	if err != nil {
 		t.Fatalf("std.New: %v", err)
 	}
 
-	res, err := stdOK.Bash(ctx, BashRequest{Command: "printf 'shell-ok'"})
+	okCmd := "printf 'shell-ok'"
+	if hostShell.Flavor == shell.ShellFlavorPowerShell {
+		okCmd = `[Console]::Out.Write('shell-ok')`
+	}
+
+	res, err := stdOK.Bash(ctx, BashRequest{Command: okCmd})
 	if err != nil || res.Stdout != "shell-ok" {
 		t.Fatalf("stdOK.Bash = (%+v, %v), want shell-ok", res, err)
 	}

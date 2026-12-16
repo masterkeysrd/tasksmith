@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -188,12 +189,20 @@ func TestNeedsInput(t *testing.T) {
 func TestBangShell(t *testing.T) {
 	d := setup(t)
 
-	r, err := d.Exec().Run(t, "!printf 'shell-ok'")
+	okCmd := "!printf 'shell-ok'"
+	jsonCmd := "!printf 'shell-json'"
+
+	if runtime.GOOS == "windows" {
+		okCmd = `![Console]::Out.Write('shell-ok')`
+		jsonCmd = `![Console]::Out.Write('shell-json')`
+	}
+
+	r, err := d.Exec().Run(t, okCmd)
 	if err != nil || strings.TrimSpace(r.Stdout) != "shell-ok" {
 		t.Fatalf("text: %+v %v", r, err)
 	}
 
-	r, err = d.Exec().Run(t, "--output-format", "json", "!printf 'shell-json'")
+	r, err = d.Exec().Run(t, "--output-format", "json", jsonCmd)
 	if err != nil {
 		t.Fatal(err)
 	}

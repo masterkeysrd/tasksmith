@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -43,7 +44,7 @@ func TestSettingsAttributionDefaultAndDualScopeMerge(t *testing.T) {
 		t.Fatalf("stat global settings.json: %v", err)
 	}
 
-	if perm := info.Mode().Perm(); perm != 0o600 {
+	if perm := info.Mode().Perm(); runtime.GOOS != "windows" && perm != 0o600 {
 		t.Errorf("global settings.json mode = %o, want 0600", perm)
 	}
 

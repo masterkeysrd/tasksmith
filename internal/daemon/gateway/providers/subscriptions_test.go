@@ -9,24 +9,20 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
 )
 
-func fakeSubscriptionBinary(t *testing.T, binary, script string) {
+func fakeSubscriptionBinary(t *testing.T, binary string) {
 	t.Helper()
 
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, binary), []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	testutils.LinkTestExecutable(t, bin, binary)
 	t.Setenv("PATH", bin)
 }
 
 func TestClaudeRuntimeIsolatesEnvironment(t *testing.T) {
-	fakeSubscriptionBinary(
-		t,
-		"claude",
-		`printf '%s\n' "$PWD" "$5" "$ANTHROPIC_API_KEY" "$GH_TOKEN" "$TASKSMITH_PRIVATE" "$CLAUDE_CONFIG_DIR" "$LANG"`,
-	)
+	fakeSubscriptionBinary(t, "claude")
 	t.Setenv("ANTHROPIC_API_KEY", "api-key-not-for-cli")
 	t.Setenv("GH_TOKEN", "github-token-not-for-cli")
 	t.Setenv("TASKSMITH_PRIVATE", "daemon-only")
@@ -78,7 +74,7 @@ func TestClaudeRuntimeIsolatesEnvironment(t *testing.T) {
 }
 
 func TestCopilotLaunchDisablesHostKeyring(t *testing.T) {
-	fakeSubscriptionBinary(t, "copilot", `[ "$COPILOT_DISABLE_KEYTAR" = 1 ] && [ -z "$GH_TOKEN" ]`)
+	fakeSubscriptionBinary(t, "copilot")
 	t.Setenv("COPILOT_DISABLE_KEYTAR", "0")
 	t.Setenv("GH_TOKEN", "fixture-host-token")
 
@@ -101,7 +97,7 @@ func TestCopilotLaunchDisablesHostKeyring(t *testing.T) {
 }
 
 func TestCopilotProfileEnablesFileTokenStore(t *testing.T) {
-	fakeSubscriptionBinary(t, "copilot", "exit 0")
+	fakeSubscriptionBinary(t, "copilot")
 
 	profileDir := t.TempDir()
 	settingsPath := filepath.Join(profileDir, "settings.json")
@@ -175,6 +171,9 @@ func TestLinkMacOSKeychains(t *testing.T) {
 	}
 
 	if err := os.Symlink(staleTarget, dst); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("symlinks unsupported: %v", err)
+		}
 		t.Fatal(err)
 	}
 
@@ -193,7 +192,7 @@ func TestNewClaudeCLILinksMacOSKeychains(t *testing.T) {
 		t.Skip("macOS keychain symlink is darwin-only")
 	}
 
-	fakeSubscriptionBinary(t, "claude", "exit 0")
+	fakeSubscriptionBinary(t, "claude")
 
 	hostHome := t.TempDir()
 	hostKeychains := filepath.Join(hostHome, "Library", "Keychains")

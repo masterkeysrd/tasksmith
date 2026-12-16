@@ -3,6 +3,7 @@ package workspace
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -77,7 +78,7 @@ func TestBuiltinSync(t *testing.T) {
 	}
 
 	info, err = os.Stat(file)
-	if err != nil || info.Mode().Perm() != 0644 {
+	if err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0644) {
 		t.Fatalf("mode not repaired: %v %v", info, err)
 	}
 }
