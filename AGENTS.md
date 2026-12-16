@@ -8,18 +8,22 @@ module (`github.com/masterkeysrd/tasksmith`, Go 1.27+) built as one binary (`cmd
 serves two roles:
 
 - **Client**: interactive TUI/REPL plus one-shot commands (`internal/cli`, `internal/cmd`).
-- **Daemon**: headless service on a Unix domain socket (`$XDG_RUNTIME_DIR/tasksmith/brain.sock`),
-  running the agent harness, tool execution, provider gateway, and SQLite turn journal
+- **Daemon**: headless service on a local IPC endpoint (`$XDG_RUNTIME_DIR/tasksmith/brain.sock` on
+  Unix; owner-scoped Named Pipes `\\.\pipe\tasksmith-...` under `%LOCALAPPDATA%\tasksmith\` on
+  Windows), running the agent harness, tool execution, provider gateway, and SQLite turn journal
   (`internal/daemon`). Client and daemon talk over an HTTP API with a multiplexed SSE event bus.
 
 Terminal UI is built on the `trail`/`kitex` stack (`masterkeysrd/kite`), agent graphs on
-`masterkeysrd/loom`, and workspace manifests on the WARP schema (`masterkeysrd/warp`). Windows is
-unsupported: the daemon relies on POSIX process groups and `flock`.
+`masterkeysrd/loom`, and workspace manifests on the WARP schema (`masterkeysrd/warp`). TaskSmith
+supports Linux, macOS, and Windows: OS seams isolate IPC (Unix sockets / Named Pipes), file locks
+(`flock` / `LockFileEx`), process supervision (process groups / Job Objects), kernel sandboxing
+(Seatbelt, Bubblewrap, AppContainer), and shell AST guarding (POSIX `sh` + PowerShell AST worker).
 
 ## Build, Test & Lint Commands
 
 Run from the repository root after the last edit. `.github/workflows/ci.yml` enforces gofmt, vet,
-and tests on Linux and macOS, so anything below that fails locally fails CI.
+lint (including `GOOS=windows`), and tests on Linux, macOS, and Windows, so anything below that
+fails locally fails CI.
 
 | Purpose | Command |
 | :--- | :--- |
@@ -105,7 +109,7 @@ short and high-signal: it should state non-obvious repository-wide facts, not du
 
 ## Critical Invariants
 
-- **Zero Machine-Local Paths**: Never commit machine-local absolute home/system paths or file-scheme URIs in documentation, comments, examples, or tests. Always use relative Markdown links and portable paths (`~`, `$XDG_CONFIG_HOME/tasksmith/`, `$XDG_DATA_HOME/tasksmith/`, `$XDG_RUNTIME_DIR/tasksmith/`, `<workspace-root>/`).
+- **Zero Machine-Local Paths**: Never commit machine-local absolute home/system paths or file-scheme URIs in documentation, comments, examples, or tests. Always use relative Markdown links and portable paths (`~`, `$XDG_CONFIG_HOME/tasksmith/`, `$XDG_DATA_HOME/tasksmith/`, `$XDG_RUNTIME_DIR/tasksmith/`, `%LOCALAPPDATA%\tasksmith\`, `<workspace-root>/`).
 - **Strict Source Truth**: Never invent CLI flags, tool parameters, or manifest fields; verify against actual Go structs, Cobra commands, and `.tool.md` / WARP definitions.
 - **Progressive Disclosure & Sync**: Keep always-on instructions concise and non-obvious. When altering user-facing behavior, CLI flags, built-in tools, WARP schemas, or subsystem architecture, update `docs/` and embedded skills in the same change per [.agents/rules/docs-maintenance.rule.md](./.agents/rules/docs-maintenance.rule.md) and [.agents/rules/builtin-skill-sync.rule.md](./.agents/rules/builtin-skill-sync.rule.md) (do not churn `docs/` for internal refactors, bug fixes, or test-only changes).
 - **No Secrets In Repo**: API keys live in the gitignored `env.sh` or the host environment; never paste credentials into tracked code, manifests, tests, fixtures, or commit messages, and never stage a secrets file.

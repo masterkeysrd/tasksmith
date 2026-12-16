@@ -8,7 +8,8 @@ Choose a sandbox backend, constrain where commands can write, and approve networ
 | --- | --- | --- |
 | `native` on macOS | Root-confined file tools and policy-aware network tools | Seatbelt kernel profile |
 | `native` on Linux | Same | Bubblewrap (`bwrap`) with usable kernel namespaces |
-| `local` | Same in-process checks | Host process groups and a working directory; **no kernel filesystem or network confinement for arbitrary commands** |
+| `native` on Windows | Same | Windows AppContainer + Job Objects (requires a local NTFS volume with `WRITE_DAC`) |
+| `local` | Same in-process checks | Host process groups / Job Objects and a working directory; **no kernel filesystem or network confinement for arbitrary commands** |
 
 Start a new session from your shell:
 
@@ -55,8 +56,8 @@ Don't assume that all other developer tokens are removed from your environment.
 
 | Scope | File |
 | --- | --- |
-| Global | `$XDG_CONFIG_HOME/tasksmith/sandbox.json` (normally `~/.config/tasksmith/sandbox.json`) |
-| Project | `$XDG_DATA_HOME/tasksmith/workspaces/<hash>/sandbox.json` (data home normally `~/.local/share`) |
+| Global | `$XDG_CONFIG_HOME/tasksmith/sandbox.json` (`~/.config/tasksmith/sandbox.json` on Unix; `%LOCALAPPDATA%\tasksmith\sandbox.json` on Windows) |
+| Project | `$XDG_DATA_HOME/tasksmith/workspaces/<hash>/sandbox.json` (`~/.local/share/tasksmith/...` on Unix; `%LOCALAPPDATA%\tasksmith\...` on Windows) |
 
 For example, this **project** policy lets builds write to a personal cache,
 keeps vendored files read-only, and opens one public subtree inside a read mask:
@@ -114,7 +115,9 @@ keeps `~/archive/repo` read-only), sibling TaskSmith stores, user `allowWrite`
 entries covered by a deny, and narrower protected paths inside the worktree
 stay write-denied.
 Credential locations outside the checkout, including `~/.ssh`, `~/.gnupg`,
-`~/.aws`, `~/.kube`, `~/.docker`, and `~/.netrc`, are masked by default.
+`~/.aws`, `~/.kube`, `~/.docker`, and `~/.netrc` (plus Windows `%APPDATA%\Microsoft\Protect`,
+`%LOCALAPPDATA%\Microsoft\Credentials`, `%APPDATA%\Microsoft\Credentials`, and
+`%LOCALAPPDATA%\Microsoft\Vault`, matched case-insensitively on Windows), are masked by default.
 You cannot reopen TaskSmith's personal `.env`, `credentials/`, or `mcp/` secret
 stores using `allowRead`. Do not give an agent write access to its own policies.
 
@@ -184,7 +187,7 @@ Git. Avoid standing exceptions for arbitrary shell interpreters or Docker client
 
 | Symptom | Check before changing policy |
 | --- | --- |
-| Header shows `local` despite requesting `native` | Open `/sandbox` and `/warnings`. On Linux check the Bubblewrap installation and whether the host permits namespaces; on macOS check Seatbelt availability. |
+| Header shows `local` despite requesting `native` | Open `/sandbox` and `/warnings`. On Linux check Bubblewrap and kernel user namespaces; on macOS check Seatbelt; on Windows ensure the workspace and temp directory sit on a local NTFS volume with `WRITE_DAC` permissions (FAT32, exFAT, and SMB shares fail closed rather than dropping isolation). |
 | New default isn't active | Start a new session. Backend changes do not modify existing children or upgrade an existing session. |
 | A build can't write | Check the resolved path, read-only classification, protected paths, and `denyWrite` before adding a narrow cache directory. |
 | A network tool works but a subprocess does not | Check whether the child supports an HTTP/CONNECT proxy. A protocol needing direct sockets won't acquire a route from a domain grant. |

@@ -4,7 +4,7 @@ User settings follow the XDG base directories. Workspace policies and session re
 
 ## State, Log, and Socket Locations
 
-TaskSmith adheres to the XDG Base Directory Specification for state persistence, logs, and configuration:
+TaskSmith adheres to the XDG Base Directory Specification for state persistence, logs, and configuration on Linux and macOS. On Windows, when `XDG_*` environment variables are unset, config, data, state, and runtime directories resolve under `%LOCALAPPDATA%\tasksmith\` (`%TEMP%\tasksmith\` for cache), and daemon IPC uses owner-scoped Named Pipes (`\\.\pipe\tasksmith-...`); explicit `XDG_*` overrides remain honored on all platforms.
 
 | Category | Path | Purpose | Persistence |
 | :--- | :--- | :--- | :--- |
