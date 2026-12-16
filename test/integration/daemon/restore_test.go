@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -164,11 +165,17 @@ spec:
 					mu.Unlock()
 
 					var content message.Content
+
 					if cur == 1 {
+						bashCmd := "pwd && printf '%s' \"$SUBPROJECT_RESTORE_ENV\""
+						if runtime.GOOS == "windows" {
+							bashCmd = "(Get-Location).Path; $env:SUBPROJECT_RESTORE_ENV"
+						}
+
 						content = message.Content{&message.ToolCall{
 							ID:   "bash-env",
 							Name: "bash",
-							Args: map[string]any{"command": "pwd && printf '%s' \"$SUBPROJECT_RESTORE_ENV\""},
+							Args: map[string]any{"command": bashCmd},
 						}}
 					} else {
 						content = message.Content{&message.TextBlock{Text: "Restored."}}

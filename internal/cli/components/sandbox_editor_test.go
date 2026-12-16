@@ -917,6 +917,7 @@ func TestSandboxConfigEditorEffectiveTabShortensHome(t *testing.T) {
 
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 
 	repoPath := filepath.Join(home, "projects", "repo")
 	wantShort := filepath.Join("~", "projects", "repo")

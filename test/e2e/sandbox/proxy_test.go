@@ -141,10 +141,7 @@ func TestModeNativeAllowlistInjectsProxyEnv(t *testing.T) {
 	}
 	defer func() { _ = sbx.Close() }()
 
-	res, err := sbx.Proc().Exec(ctx, sandbox.Command{
-		Name: "sh",
-		Args: []string{"-c", `printf 'HTTP_PROXY=%s\nNO_PROXY=%s\n' "$HTTP_PROXY" "$NO_PROXY"`},
-	})
+	res, err := sbx.Proc().Exec(ctx, e2eSbxHelperCmd(t, "print-proxy-env"))
 	if err != nil || res.ExitCode != 0 {
 		t.Fatalf("env probe failed: err=%v exit=%d stderr=%s", err, res.ExitCode, string(res.Stderr))
 	}

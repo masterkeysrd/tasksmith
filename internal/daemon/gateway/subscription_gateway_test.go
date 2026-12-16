@@ -1,12 +1,8 @@
 package gateway
 
 import (
-	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -37,14 +33,13 @@ func TestSubscriptionGatewayProviders(t *testing.T) {
 	t.Setenv("GH_TOKEN", "host-fixture-token")
 
 	for _, tc := range []struct {
-		name, binary, model, fixture, bucket string
-		rawType                              reflect.Type
+		name, binary, model, bucket string
+		rawType                     reflect.Type
 	}{
 		{
 			providers.ClaudeCodeName,
 			"claude",
 			"claude-sonnet-5-5",
-			"TestClaudeRuntimeFixture",
 			"five_hour",
 			reflect.TypeFor[*loomclaudecode.Provider](),
 		},
@@ -52,7 +47,6 @@ func TestSubscriptionGatewayProviders(t *testing.T) {
 			providers.GitHubCopilotName,
 			"copilot",
 			"gpt-6.2-sol",
-			"TestCopilotRuntimeFixture",
 			"chat",
 			reflect.TypeFor[*loomcopilot.Provider](),
 		},
@@ -84,19 +78,7 @@ func TestSubscriptionGatewayProviders(t *testing.T) {
 				t.Fatalf("credential override: inst=%+v, err=%v", inst, err)
 			}
 
-			testBin, err := os.Executable()
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			binary := "#!/bin/sh\nexec '" + strings.ReplaceAll(
-				testBin,
-				"'",
-				"'\"'\"'",
-			) + "' -test.run '^" + tc.fixture + "$' -- --fixture-" + tc.binary + " \"$@\"\n"
-			if err := os.WriteFile(filepath.Join(binDir, tc.binary), []byte(binary), 0o700); err != nil {
-				t.Fatal(err)
-			}
+			testutils.LinkTestExecutable(t, binDir, tc.binary)
 
 			root, err := xdg.SubDataDir("credentials", tc.name)
 			if err != nil {
@@ -458,133 +440,5 @@ func TestGatewayQuotaAccountSources(t *testing.T) {
 				t.Fatalf("QuotaSnapshots() = %+v, %v; want account %q", snap, err, tc.want)
 			}
 		})
-	}
-}
-
-func TestClaudeRuntimeFixture(t *testing.T) {
-	if !slices.Contains(os.Args, "--fixture-claude") {
-		return
-	}
-
-	for _, key := range []string{"ANTHROPIC_API_KEY", "GH_TOKEN"} {
-		if _, found := os.LookupEnv(key); found {
-			t.Fatalf("host %s leaked into Claude runtime", key)
-		}
-	}
-
-	if slices.Contains(os.Args, "/usage") {
-		if _, err := fmt.Fprintln(
-			os.Stdout,
-			`{"type":"assistant","usage_report":{"rate_limits":{"limits":[{"kind":"five_hour","percent":50,`+
-				`"resets_at":"2030-01-01T05:00:00Z"}]}}}`,
-		); err != nil {
-			t.Fatal(err)
-		}
-
-		return
-	}
-
-	in := bufio.NewScanner(os.Stdin)
-	if !in.Scan() {
-		t.Fatalf("missing Claude initialize frame: %v", in.Err())
-	}
-
-	var frame struct {
-		Type      string `json:"type"`
-		RequestID string `json:"request_id"`
-		Request   struct {
-			Subtype string `json:"subtype"`
-		} `json:"request"`
-	}
-	if err := json.Unmarshal(
-		in.Bytes(),
-		&frame,
-	); err != nil || frame.Type != "control_request" || frame.Request.Subtype != "initialize" ||
-		frame.RequestID == "" {
-		t.Fatalf("unexpected Claude initialize frame: %s (%v)", in.Bytes(), err)
-	}
-
-	if _, err := fmt.Fprintf(
-		os.Stdout,
-		`{"type":"system","subtype":"init","session_id":"fixture","model":"claude-sonnet-5-5"}
-{"type":"control_response","response":{"subtype":"success","request_id":%q,`+
-			`"response":{"models":[{"value":"claude-sonnet-5-5","displayName":"Fixture Model"}]}}}
-`,
-		frame.RequestID,
-	); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := io.Copy(io.Discard, os.Stdin); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestCopilotRuntimeFixture(t *testing.T) {
-	if !slices.Contains(os.Args, "--fixture-copilot") {
-		return
-	}
-
-	if os.Getenv("COPILOT_DISABLE_KEYTAR") != "1" {
-		t.Fatal("Copilot runtime did not disable keytar")
-	}
-
-	if _, found := os.LookupEnv("GH_TOKEN"); found {
-		t.Fatal("host GH_TOKEN leaked into Copilot runtime")
-	}
-	responses := map[string]string{
-		"connect": `{"ok":true,"protocolVersion":4,"version":"fixture"}`,
-		"models.list": `{"models":[{"id":"gpt-6.2-sol","name":"Fixture Model",` +
-			`"capabilities":{"limits":{"max_context_window_tokens":128000}}}]}`,
-		"account.getQuota": `{"quotaSnapshots":{"chat":{"entitlementRequests":100,"usedRequests":50,` +
-			`"remainingPercentage":50}}}`,
-	}
-	reader := bufio.NewReader(os.Stdin)
-	for {
-		header, err := reader.ReadString('\n')
-		if errors.Is(err, io.EOF) {
-			os.Exit(0)
-		}
-
-		var length int
-		if _, scanErr := fmt.Sscanf(
-			header,
-			"Content-Length: %d",
-			&length,
-		); err != nil || scanErr != nil || length <= 0 ||
-			length > 65536 {
-			t.Fatalf("invalid fixture frame: %q (%v, %v)", header, err, scanErr)
-		}
-
-		if sep, err := reader.ReadString('\n'); err != nil || sep != "\r\n" {
-			t.Fatalf("invalid fixture frame separator: %q (%v)", sep, err)
-		}
-
-		body := make([]byte, length)
-		if _, err := io.ReadFull(reader, body); err != nil {
-			t.Fatal(err)
-		}
-
-		var request struct {
-			Method string          `json:"method"`
-			ID     json.RawMessage `json:"id"`
-		}
-		if err := json.Unmarshal(body, &request); err != nil {
-			t.Fatal(err)
-		}
-
-		if len(request.ID) == 0 {
-			continue
-		}
-
-		result := responses[request.Method]
-		if result == "" {
-			result = "{}"
-		}
-
-		response := fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"result":%s}`, request.ID, result)
-		if _, err := fmt.Fprintf(os.Stdout, "Content-Length: %d\r\n\r\n%s", len(response), response); err != nil {
-			t.Fatal(err)
-		}
 	}
 }

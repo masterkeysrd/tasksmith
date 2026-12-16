@@ -2,6 +2,7 @@ package components
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -873,6 +874,7 @@ func TestEditToolWidget(t *testing.T) {
 
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	homeOutput := api.EditOutput{
 		Path:         home + "/Projects/tasksmith/internal/cli/components/permission_prompt.go",
 		Replacements: 1,
@@ -880,7 +882,9 @@ func TestEditToolWidget(t *testing.T) {
 	toolSucceeded.Response = updatedToolResponse(t, toolSucceeded.Response, homeOutput)
 
 	got = render(MessageTool(MessageToolProps{Tool: toolSucceeded}))
-	if strings.Contains(got, home) || !strings.Contains(got, "~/Projects/tasksmith/internal/cli/components") {
+
+	wantShort := filepath.Join("~", "Projects", "tasksmith", "internal", "cli", "components")
+	if strings.Contains(got, home) || !strings.Contains(got, wantShort) {
 		t.Fatalf("expected shortened home path in edit receipt, got %q", got)
 	}
 }

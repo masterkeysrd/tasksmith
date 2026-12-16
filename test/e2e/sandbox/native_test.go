@@ -31,10 +31,7 @@ func TestModeNativeExecution(t *testing.T) {
 	defer checkClose(t, sbxRW)
 
 	// Writing inside WorkDir must succeed
-	resInside, err := sbxRW.Proc().Exec(ctx, sandbox.Command{
-		Name: "sh",
-		Args: []string{"-c", "echo allowed > inside.txt"},
-	})
+	resInside, err := sbxRW.Proc().Exec(ctx, e2eSbxHelperCmd(t, "write-file", "inside.txt", "allowed"))
 	if err != nil || resInside.ExitCode != 0 {
 		t.Fatalf(
 			"ModeNative write inside WorkDir failed: err=%v exit=%d stderr=%s",
@@ -44,11 +41,8 @@ func TestModeNativeExecution(t *testing.T) {
 		)
 	}
 
-	// Verify child process can write to $HOME, which resolves inside tempDir (not workDir or host HOME)
-	resHome, err := sbxRW.Proc().Exec(ctx, sandbox.Command{
-		Name: "sh",
-		Args: []string{"-c", `echo "$HOME" > home_path.txt && echo "home-ok" > "$HOME/test_home.txt"`},
-	})
+	// Verify child process can write to $HOME / %USERPROFILE%, which resolves inside tempDir (not workDir or host HOME)
+	resHome, err := sbxRW.Proc().Exec(ctx, e2eSbxHelperCmd(t, "probe-home", "home_path.txt"))
 	if err != nil || resHome.ExitCode != 0 {
 		t.Fatalf(
 			"ModeNative write inside $HOME failed: err=%v exit=%d stderr=%s",
@@ -77,10 +71,7 @@ func TestModeNativeExecution(t *testing.T) {
 	// Writing outside WorkDir must be blocked by the kernel sandbox
 	outsideTarget := filepath.Join(outsideDir, "escaped.txt")
 
-	resOutside, err := sbxRW.Proc().Exec(ctx, sandbox.Command{
-		Name: "sh",
-		Args: []string{"-c", "echo forbidden > " + outsideTarget},
-	})
+	resOutside, err := sbxRW.Proc().Exec(ctx, e2eSbxHelperCmd(t, "write-file", outsideTarget, "forbidden"))
 	if err != nil {
 		t.Fatalf("ModeNative Exec error: %v", err)
 	}
@@ -104,10 +95,7 @@ func TestModeNativeExecution(t *testing.T) {
 	}
 	defer checkClose(t, sbxRO)
 
-	resRO, err := sbxRO.Proc().Exec(ctx, sandbox.Command{
-		Name: "sh",
-		Args: []string{"-c", "echo should_fail > ro_attempt.txt"},
-	})
+	resRO, err := sbxRO.Proc().Exec(ctx, e2eSbxHelperCmd(t, "write-file", "ro_attempt.txt", "should_fail"))
 	if err != nil {
 		t.Fatalf("ModeNative RO Exec error: %v", err)
 	}
@@ -132,10 +120,7 @@ func TestModeNativePerCommandReadOnly(t *testing.T) {
 	defer func() { _ = sbx.Close() }()
 
 	// The sandbox itself is writable: a normal command may write inside WorkDir.
-	resWritable, err := sbx.Proc().Exec(ctx, sandbox.Command{
-		Name: "sh",
-		Args: []string{"-c", "echo allowed > writable.txt"},
-	})
+	resWritable, err := sbx.Proc().Exec(ctx, e2eSbxHelperCmd(t, "write-file", "writable.txt", "allowed"))
 	if err != nil || resWritable.ExitCode != 0 {
 		t.Fatalf(
 			"writable command failed: err=%v exit=%d stderr=%s",
@@ -147,11 +132,10 @@ func TestModeNativePerCommandReadOnly(t *testing.T) {
 
 	// A per-command read-only request must block writes inside WorkDir even
 	// though the sandbox itself is writable.
-	resRO, err := sbx.Proc().Exec(ctx, sandbox.Command{
-		Name:     "sh",
-		Args:     []string{"-c", "echo forbidden > readonly_attempt.txt"},
-		ReadOnly: true,
-	})
+	roCmd := e2eSbxHelperCmd(t, "write-file", "readonly_attempt.txt", "forbidden")
+	roCmd.ReadOnly = true
+
+	resRO, err := sbx.Proc().Exec(ctx, roCmd)
 	if err != nil {
 		t.Fatalf("per-command read-only Exec: %v", err)
 	}
@@ -167,10 +151,7 @@ func TestModeNativePerCommandReadOnly(t *testing.T) {
 	// SetReadOnly on a live native sandbox affects subsequent executions.
 	sbx.SetReadOnly(true)
 
-	resLive, err := sbx.Proc().Exec(ctx, sandbox.Command{
-		Name: "sh",
-		Args: []string{"-c", "echo forbidden > live_ro_attempt.txt"},
-	})
+	resLive, err := sbx.Proc().Exec(ctx, e2eSbxHelperCmd(t, "write-file", "live_ro_attempt.txt", "forbidden"))
 	if err != nil {
 		t.Fatalf("Exec after SetReadOnly: %v", err)
 	}
@@ -216,10 +197,7 @@ func TestModeNativeDeniesCredentialPaths(t *testing.T) {
 	}
 	defer func() { _ = sbx.Close() }()
 
-	resDenied, err := sbx.Proc().Exec(ctx, sandbox.Command{
-		Name: "sh",
-		Args: []string{"-c", "cat " + secretFile},
-	})
+	resDenied, err := sbx.Proc().Exec(ctx, e2eSbxHelperCmd(t, "read-file", secretFile))
 	if err != nil {
 		t.Fatalf("Exec denied read: %v", err)
 	}
@@ -232,10 +210,7 @@ func TestModeNativeDeniesCredentialPaths(t *testing.T) {
 		)
 	}
 
-	resVisible, err := sbx.Proc().Exec(ctx, sandbox.Command{
-		Name: "sh",
-		Args: []string{"-c", "cat " + visible},
-	})
+	resVisible, err := sbx.Proc().Exec(ctx, e2eSbxHelperCmd(t, "read-file", visible))
 	if err != nil || resVisible.ExitCode != 0 || string(resVisible.Stdout) != "workspace data" {
 		t.Fatalf(
 			"workspace read must stay allowed: err=%v exit=%d stdout=%q",
@@ -251,7 +226,7 @@ func TestModeNativeDeniesCredentialPaths(t *testing.T) {
 // configuration or GPG keychain.
 var nativeGitEnv = map[string]string{
 	"GIT_CONFIG_NOSYSTEM": "1",
-	"GIT_CONFIG_GLOBAL":   "/dev/null",
+	"GIT_CONFIG_GLOBAL":   os.DevNull,
 	"GIT_TERMINAL_PROMPT": "0",
 	"GIT_CONFIG_COUNT":    "4",
 	"GIT_CONFIG_KEY_0":    "user.name",
@@ -328,10 +303,7 @@ func TestModeNativeProtectedWritePathsAndExtraWrite(t *testing.T) {
 	defer func() { _ = sbx.Close() }()
 
 	// Normal workspace writes stay allowed.
-	resNormal, err := sbx.Proc().Exec(ctx, sandbox.Command{
-		Name: "sh",
-		Args: []string{"-c", "echo ok > normal.txt"},
-	})
+	resNormal, err := sbx.Proc().Exec(ctx, e2eSbxHelperCmd(t, "write-file", "normal.txt", "ok"))
 	if err != nil || resNormal.ExitCode != 0 {
 		t.Fatalf("normal workspace write failed: err=%v exit=%d stderr=%s", err, resNormal.ExitCode, resNormal.Stderr)
 	}
@@ -339,10 +311,7 @@ func TestModeNativeProtectedWritePathsAndExtraWrite(t *testing.T) {
 	// Writes into ExtraWritePaths outside WorkDir must succeed.
 	extraTarget := filepath.Join(extraDir, "artifact.txt")
 
-	resExtra, err := sbx.Proc().Exec(ctx, sandbox.Command{
-		Name: "sh",
-		Args: []string{"-c", "echo artifact > " + extraTarget},
-	})
+	resExtra, err := sbx.Proc().Exec(ctx, e2eSbxHelperCmd(t, "write-file", extraTarget, "artifact"))
 	if err != nil || resExtra.ExitCode != 0 {
 		t.Fatalf("extra write path write failed: err=%v exit=%d stderr=%s", err, resExtra.ExitCode, resExtra.Stderr)
 	}
@@ -352,15 +321,12 @@ func TestModeNativeProtectedWritePathsAndExtraWrite(t *testing.T) {
 	}
 
 	// Protected paths inside WorkDir must stay read-only at the kernel level.
-	for name, script := range map[string]string{
-		".agents":      "echo pwned > .agents/rules/evil.rule.md",
-		"WORKSPACE.md": "echo pwned > WORKSPACE.md",
-		".git/hooks":   "echo pwned > .git/hooks/pre-commit",
+	for name, target := range map[string]string{
+		".agents":      filepath.Join(".agents", "rules", "evil.rule.md"),
+		"WORKSPACE.md": "WORKSPACE.md",
+		".git/hooks":   filepath.Join(".git", "hooks", "pre-commit"),
 	} {
-		res, execErr := sbx.Proc().Exec(ctx, sandbox.Command{
-			Name: "sh",
-			Args: []string{"-c", script},
-		})
+		res, execErr := sbx.Proc().Exec(ctx, e2eSbxHelperCmd(t, "write-file", target, "pwned"))
 		if execErr != nil {
 			t.Fatalf("Exec protected write %s: %v", name, execErr)
 		}
@@ -383,10 +349,7 @@ func TestModeNativeProtectedWritePathsAndExtraWrite(t *testing.T) {
 	})
 	secondTarget := filepath.Join(secondExtra, "live.txt")
 
-	resLive, err := sbx.Proc().Exec(ctx, sandbox.Command{
-		Name: "sh",
-		Args: []string{"-c", "echo live > " + secondTarget},
-	})
+	resLive, err := sbx.Proc().Exec(ctx, e2eSbxHelperCmd(t, "write-file", secondTarget, "live"))
 	if err != nil || resLive.ExitCode != 0 {
 		t.Fatalf(
 			"SetFilesystemPolicy must widen writes for subsequent commands: err=%v exit=%d stderr=%s",
@@ -471,10 +434,10 @@ func TestModeNativeLinkedGitWorktreeCommit(t *testing.T) {
 
 	// The shared repository config must stay tamper-proof even though the
 	// common git dir is writable.
-	resConfig, err := sbx.Proc().Exec(ctx, sandbox.Command{
-		Name: "sh",
-		Args: []string{"-c", "echo pwned > " + filepath.Join(commonGitDir, "config")},
-	})
+	resConfig, err := sbx.Proc().Exec(
+		ctx,
+		e2eSbxHelperCmd(t, "write-file", filepath.Join(commonGitDir, "config"), "pwned"),
+	)
 	if err != nil {
 		t.Fatalf("Exec worktree config write: %v", err)
 	}

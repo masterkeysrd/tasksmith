@@ -3,6 +3,7 @@ package xdg_test
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -15,6 +16,9 @@ func saveAndRestoreEnv(t *testing.T) {
 	t.Helper()
 	keys := []string{
 		"HOME",
+		"USERPROFILE",
+		"LOCALAPPDATA",
+		"TEMP",
 		"XDG_CONFIG_HOME",
 		"XDG_DATA_HOME",
 		"XDG_STATE_HOME",
@@ -52,6 +56,9 @@ func TestUserResourceDirs(t *testing.T) {
 	}
 
 	if err := os.Symlink(dir, filepath.Join(home, ".agents")); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("symlinks unsupported: %v", err)
+		}
 		t.Fatal(err)
 	}
 
@@ -106,6 +113,8 @@ func TestDirectories(t *testing.T) {
 
 	t.Run("DefaultDirs", func(t *testing.T) {
 		_ = os.Setenv("HOME", "/user/home")
+		_ = os.Setenv("LOCALAPPDATA", `C:\Users\alice\AppData\Local`)
+		_ = os.Setenv("TEMP", `C:\Users\alice\AppData\Local\Temp`)
 		_ = os.Setenv("XDG_CONFIG_HOME", "")
 		_ = os.Setenv("XDG_DATA_HOME", "")
 		_ = os.Setenv("XDG_STATE_HOME", "")
@@ -114,13 +123,27 @@ func TestDirectories(t *testing.T) {
 		_ = os.Setenv("TASKSMITH_APPNAME", "")
 		xdg.ClearCache()
 
+		wantCfg := "/user/home/.config/tasksmith/settings"
+		wantData := "/user/home/.local/share/tasksmith/db"
+		wantState := "/user/home/.local/state/tasksmith/sessions"
+		wantCache := "/user/home/.cache/tasksmith/http"
+		wantRT := "/user/home/.local/state/tasksmith/run/brain.sock"
+
+		if runtime.GOOS == "windows" {
+			wantCfg = `C:\Users\alice\AppData\Local\tasksmith\settings`
+			wantData = `C:\Users\alice\AppData\Local\tasksmith\db`
+			wantState = `C:\Users\alice\AppData\Local\tasksmith\sessions`
+			wantCache = `C:\Users\alice\AppData\Local\Temp\tasksmith\http`
+			wantRT = `C:\Users\alice\AppData\Local\tasksmith\run\brain.sock`
+		}
+
 		cfg, err := xdg.SubConfigDir("settings")
 		if err != nil {
 			t.Fatalf("SubConfigDir error: %v", err)
 		}
 
-		if want := "/user/home/.config/tasksmith/settings"; cfg != want {
-			t.Errorf("SubConfigDir: want %q, got %q", want, cfg)
+		if cfg != wantCfg {
+			t.Errorf("SubConfigDir: want %q, got %q", wantCfg, cfg)
 		}
 
 		data, err := xdg.SubDataDir("db")
@@ -128,8 +151,8 @@ func TestDirectories(t *testing.T) {
 			t.Fatalf("SubDataDir error: %v", err)
 		}
 
-		if want := "/user/home/.local/share/tasksmith/db"; data != want {
-			t.Errorf("SubDataDir: want %q, got %q", want, data)
+		if data != wantData {
+			t.Errorf("SubDataDir: want %q, got %q", wantData, data)
 		}
 
 		state, err := xdg.SubStateDir("sessions")
@@ -137,8 +160,8 @@ func TestDirectories(t *testing.T) {
 			t.Fatalf("SubStateDir error: %v", err)
 		}
 
-		if want := "/user/home/.local/state/tasksmith/sessions"; state != want {
-			t.Errorf("SubStateDir: want %q, got %q", want, state)
+		if state != wantState {
+			t.Errorf("SubStateDir: want %q, got %q", wantState, state)
 		}
 
 		cache, err := xdg.SubCacheDir("http")
@@ -146,8 +169,8 @@ func TestDirectories(t *testing.T) {
 			t.Fatalf("SubCacheDir error: %v", err)
 		}
 
-		if want := "/user/home/.cache/tasksmith/http"; cache != want {
-			t.Errorf("SubCacheDir: want %q, got %q", want, cache)
+		if cache != wantCache {
+			t.Errorf("SubCacheDir: want %q, got %q", wantCache, cache)
 		}
 
 		// When XDG_RUNTIME_DIR is unset, Home(VarTypeRuntime) falls back to <StateHome>/run
@@ -156,17 +179,23 @@ func TestDirectories(t *testing.T) {
 			t.Fatalf("SubRuntimeDir error: %v", err)
 		}
 
-		if want := "/user/home/.local/state/tasksmith/run/brain.sock"; rt != want {
-			t.Errorf("SubRuntimeDir (unset fallback): want %q, got %q", want, rt)
+		if rt != wantRT {
+			t.Errorf("SubRuntimeDir (unset fallback): want %q, got %q", wantRT, rt)
 		}
 	})
 
 	t.Run("OverrideDirs", func(t *testing.T) {
-		_ = os.Setenv("XDG_CONFIG_HOME", "/custom/config")
-		_ = os.Setenv("XDG_DATA_HOME", "/custom/data")
-		_ = os.Setenv("XDG_STATE_HOME", "/custom/state")
-		_ = os.Setenv("XDG_CACHE_HOME", "/custom/cache")
-		_ = os.Setenv("XDG_RUNTIME_DIR", "/custom/run/user/1000")
+		customCfg := filepath.FromSlash("/custom/config")
+		customData := filepath.FromSlash("/custom/data")
+		customState := filepath.FromSlash("/custom/state")
+		customCache := filepath.FromSlash("/custom/cache")
+		customRun := filepath.FromSlash("/custom/run/user/1000")
+
+		_ = os.Setenv("XDG_CONFIG_HOME", customCfg)
+		_ = os.Setenv("XDG_DATA_HOME", customData)
+		_ = os.Setenv("XDG_STATE_HOME", customState)
+		_ = os.Setenv("XDG_CACHE_HOME", customCache)
+		_ = os.Setenv("XDG_RUNTIME_DIR", customRun)
 		_ = os.Setenv("TASKSMITH_APPNAME", "custom-app")
 		xdg.ClearCache()
 
@@ -175,7 +204,7 @@ func TestDirectories(t *testing.T) {
 			t.Fatalf("SubConfigDir error: %v", err)
 		}
 
-		if want := "/custom/config/custom-app/init.toml"; cfg != want {
+		if want := filepath.Join(customCfg, "custom-app", "init.toml"); cfg != want {
 			t.Errorf("SubConfigDir: want %q, got %q", want, cfg)
 		}
 
@@ -184,7 +213,7 @@ func TestDirectories(t *testing.T) {
 			t.Fatalf("SubDataDir error: %v", err)
 		}
 
-		if want := "/custom/data/custom-app/store"; data != want {
+		if want := filepath.Join(customData, "custom-app", "store"); data != want {
 			t.Errorf("SubDataDir: want %q, got %q", want, data)
 		}
 
@@ -193,7 +222,7 @@ func TestDirectories(t *testing.T) {
 			t.Fatalf("SubStateDir error: %v", err)
 		}
 
-		if want := "/custom/state/custom-app/history"; state != want {
+		if want := filepath.Join(customState, "custom-app", "history"); state != want {
 			t.Errorf("SubStateDir: want %q, got %q", want, state)
 		}
 
@@ -202,7 +231,7 @@ func TestDirectories(t *testing.T) {
 			t.Fatalf("SubCacheDir error: %v", err)
 		}
 
-		if want := "/custom/cache/custom-app/blobs"; cache != want {
+		if want := filepath.Join(customCache, "custom-app", "blobs"); cache != want {
 			t.Errorf("SubCacheDir: want %q, got %q", want, cache)
 		}
 
@@ -211,7 +240,7 @@ func TestDirectories(t *testing.T) {
 			t.Fatalf("SubRuntimeDir error: %v", err)
 		}
 
-		if want := "/custom/run/user/1000/custom-app/brain.sock"; rt != want {
+		if want := filepath.Join(customRun, "custom-app", "brain.sock"); rt != want {
 			t.Errorf("SubRuntimeDir (set): want %q, got %q", want, rt)
 		}
 	})

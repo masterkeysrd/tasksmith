@@ -34,6 +34,7 @@ func TestMain(m *testing.M) {
 		os.Exit(runWinSandboxTestHelper(action, os.Args[1:]))
 	}
 
+	maybeRunSbxTestHelper()
 	os.Exit(testutils.RunWithXDG(m, "tasksmith"))
 }
 

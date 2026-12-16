@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -25,16 +26,13 @@ import (
 	"github.com/masterkeysrd/warp"
 )
 
-// probeScript reports how the process was invoked: its argv (excluding the
-// interpreter) and the number of bytes available on standard input. It lets a
-// single assertion distinguish "arguments were rendered onto the command line"
-// from "arguments were piped as JSON on stdin".
-const probeScript = `#!/bin/sh
-echo "argc=$#"
-for a in "$@"; do echo "arg=$a"; done
-bytes=$(cat | wc -c | tr -d ' ')
-echo "stdin_bytes=$bytes"
-`
+func probeCmd() string {
+	if runtime.GOOS == "windows" {
+		return "./probe.exe"
+	}
+
+	return "./probe"
+}
 
 // customToolFixture writes the given manifests into a fresh workspace and
 // returns a container wired with a sandbox, the workspace, and an invoking agent.
@@ -59,9 +57,7 @@ func customToolFixture(t *testing.T, manifests map[string]string, agent *warp.Ag
 		}
 	}
 
-	if err := os.WriteFile(filepath.Join(dir, "probe.sh"), []byte(probeScript), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testutils.LinkTestExecutable(t, dir, "probe")
 
 	ws, err := workspace.Open(context.Background(), dir)
 	if err != nil {
@@ -146,6 +142,7 @@ func mustExec(t *testing.T, c tools.Container, name string, args map[string]any)
 // call arguments on the command line (with no stdin payload), while non-templated
 // commands keep receiving the complete JSON arguments on standard input.
 func TestCustomToolCommandTemplatingAndStdinFallback(t *testing.T) {
+	cmd := probeCmd()
 	manifests := map[string]string{
 		"probe_input.tool.md": `---
 apiVersion: warp/v1alpha1
@@ -154,7 +151,7 @@ metadata:
   name: probe_input
   description: Reports argv and stdin size.
 spec:
-  command: ["sh", "probe.sh", "{{.Input.message}}"]
+  command: ["` + cmd + `", "{{.Input.message}}"]
   annotations:
     isReadOnly: true
     isIdempotent: true
@@ -167,7 +164,7 @@ metadata:
   name: probe_shorthand
   description: Reports argv and stdin size using the shorthand form.
 spec:
-  command: ["sh", "probe.sh", "{{.message}}"]
+  command: ["` + cmd + `", "{{.message}}"]
   annotations:
     isReadOnly: true
 ---
@@ -179,7 +176,7 @@ metadata:
   name: probe_stdin
   description: Reports argv and stdin size.
 spec:
-  command: ["sh", "probe.sh"]
+  command: ["` + cmd + `"]
   annotations:
     isReadOnly: true
 ---
@@ -229,6 +226,7 @@ spec:
 // using only shell syntax is never template-rendered, so classic CLI scripts
 // still see their own shell variables and keep the JSON stdin contract.
 func TestCustomToolShellVariablesAreNotTemplates(t *testing.T) {
+	cmd := probeCmd()
 	manifests := map[string]string{
 		"shell_var.tool.md": `---
 apiVersion: warp/v1alpha1
@@ -237,7 +235,7 @@ metadata:
   name: shell_var
   description: Echoes an unset positional parameter.
 spec:
-  command: ["sh", "-c", "printf '[%s]' \"$1\""]
+  command: ["` + cmd + `", "--mode=shell-var", "$1"]
   env:
     TOOL_ENV_MODE: "on"
   annotations:
@@ -251,7 +249,7 @@ metadata:
   name: env_tool
   description: Echoes an injected environment variable.
 spec:
-  command: ["sh", "-c", "printf '[%s]' \"$TOOL_ENV_MODE\""]
+  command: ["` + cmd + `", "--mode=env", "TOOL_ENV_MODE"]
   env:
     TOOL_ENV_MODE: "on"
   annotations:
@@ -277,6 +275,7 @@ spec:
 // annotations, that Target/Summary expose the rendered command line, and that no
 // file path is guessed from argument key names.
 func TestCustomToolPrepareUsesAnnotationsAndRenderedTarget(t *testing.T) {
+	cmd := probeCmd()
 	manifests := map[string]string{
 		"probe_input.tool.md": `---
 apiVersion: warp/v1alpha1
@@ -285,7 +284,7 @@ metadata:
   name: probe_input
   description: Reports argv and stdin size.
 spec:
-  command: ["sh", "probe.sh", "{{.Input.message}}"]
+  command: ["` + cmd + `", "{{.Input.message}}"]
   annotations:
     isReadOnly: true
     isIdempotent: true
@@ -299,7 +298,7 @@ metadata:
   name: dangerous_tool
   description: Dangerous tool.
 spec:
-  command: ["sh", "probe.sh"]
+  command: ["` + cmd + `"]
   annotations:
     isDangerous: true
     isOpenWorld: true
@@ -313,7 +312,7 @@ metadata:
   name: net_tool
   description: Read-only network tool.
 spec:
-  command: ["sh", "probe.sh"]
+  command: ["` + cmd + `"]
   annotations:
     isReadOnly: true
     isOpenWorld: true
@@ -337,15 +336,16 @@ spec:
 		t.Errorf("probe_input plan posture = %+v, want read/safe/readonly", plan)
 	}
 
-	if plan.Target != "sh probe.sh hello" {
-		t.Errorf("probe_input Target = %q, want \"sh probe.sh hello\"", plan.Target)
+	wantTarget := cmd + " hello"
+	if plan.Target != wantTarget {
+		t.Errorf("probe_input Target = %q, want %q", plan.Target, wantTarget)
 	}
 
 	if strings.Contains(plan.Target, "/etc/passwd") {
 		t.Errorf("probe_input Target leaked an argument path: %q", plan.Target)
 	}
 
-	if plan.Summary != "Probe sh probe.sh hello" {
+	if plan.Summary != "Probe "+wantTarget {
 		t.Errorf("probe_input Summary = %q, want userHint rendered with the command", plan.Summary)
 	}
 
@@ -376,6 +376,7 @@ spec:
 // with the workspace and invoking agent context so manifests can describe
 // per-workspace behavior.
 func TestCustomToolInstructionTemplating(t *testing.T) {
+	cmd := probeCmd()
 	manifests := map[string]string{
 		"context_tool.tool.md": `---
 apiVersion: warp/v1alpha1
@@ -384,7 +385,7 @@ metadata:
   name: context_tool
   description: Short description.
 spec:
-  command: ["sh", "probe.sh"]
+  command: ["` + cmd + `"]
   annotations:
     isReadOnly: true
 ---
@@ -397,7 +398,7 @@ metadata:
   name: opaque_body
   description: Short description.
 spec:
-  command: ["sh", "probe.sh"]
+  command: ["` + cmd + `"]
   annotations:
     isReadOnly: true
 ---
@@ -410,7 +411,7 @@ metadata:
   name: unknown_var
   description: Short description.
 spec:
-  command: ["sh", "probe.sh"]
+  command: ["` + cmd + `"]
   annotations:
     isReadOnly: true
 ---
@@ -467,6 +468,7 @@ Needs {{.UndefinedThing}} to work.
 // TestCustomToolValidationAndExitCodeErrors verifies argument validation against
 // the manifest inputSchema and that a non-zero exit surfaces stderr to the model.
 func TestCustomToolValidationAndExitCodeErrors(t *testing.T) {
+	cmd := probeCmd()
 	manifests := map[string]string{
 		"strict_tool.tool.md": `---
 apiVersion: warp/v1alpha1
@@ -475,7 +477,7 @@ metadata:
   name: strict_tool
   description: Requires a message.
 spec:
-  command: ["sh", "probe.sh", "{{.Input.message}}"]
+  command: ["` + cmd + `", "{{.Input.message}}"]
   inputSchema:
     type: object
     properties:
@@ -493,7 +495,7 @@ metadata:
   name: exit_tool
   description: Fails with stderr output.
 spec:
-  command: ["sh", "-c", "echo 'kaboom' >&2; exit 4"]
+  command: ["` + cmd + `", "--mode=exit", "4", "kaboom"]
   annotations:
     isDangerous: true
 ---
@@ -541,6 +543,7 @@ spec:
 // template referencing an argument the model did not provide surfaces a
 // validation error rather than executing with an unresolved placeholder argv.
 func TestCustomToolMissingTemplateArgumentIsRejected(t *testing.T) {
+	cmd := probeCmd()
 	manifests := map[string]string{
 		"optional_arg.tool.md": `---
 apiVersion: warp/v1alpha1
@@ -549,7 +552,7 @@ metadata:
   name: optional_arg
   description: Templates an optional argument.
 spec:
-  command: ["sh", "probe.sh", "{{.Input.extra}}"]
+  command: ["` + cmd + `", "{{.Input.extra}}"]
   inputSchema:
     type: object
     properties:
@@ -597,6 +600,7 @@ spec:
 // TestCustomToolRenderFailureIsReported verifies a broken command template is
 // surfaced as an error rather than executing a partially rendered argv.
 func TestCustomToolRenderFailureIsReported(t *testing.T) {
+	cmd := probeCmd()
 	manifests := map[string]string{
 		"broken_tool.tool.md": `---
 apiVersion: warp/v1alpha1
@@ -605,7 +609,7 @@ metadata:
   name: broken_tool
   description: Has an unclosed template action.
 spec:
-  command: ["sh", "probe.sh", "{{.Input.message"]
+  command: ["` + cmd + `", "{{.Input.message"]
   annotations:
     isReadOnly: true
 ---
@@ -636,6 +640,7 @@ spec:
 // rewritten by the tool, and the sync afterwards records an external
 // modification. Without the Std execution path nothing is recorded.
 func TestCustomToolSyncsTrackedFileChanges(t *testing.T) {
+	cmd := probeCmd()
 	manifests := map[string]string{
 		"rewrite.tool.md": `---
 apiVersion: warp/v1alpha1
@@ -644,7 +649,7 @@ metadata:
   name: rewrite
   description: Overwrites notes.txt.
 spec:
-  command: ["sh", "-c", "printf 'rewritten\\n' > notes.txt"]
+  command: ["` + cmd + `", "--mode=rewrite", "notes.txt", "rewritten\n"]
   annotations:
     isReadOnly: false
 ---
@@ -657,6 +662,8 @@ spec:
 	if realDir, err := filepath.EvalSymlinks(dir); err == nil {
 		dir = realDir
 	}
+
+	testutils.LinkTestExecutable(t, dir, "probe")
 
 	toolsDir := filepath.Join(dir, ".agents", "tools")
 	if err := os.MkdirAll(toolsDir, 0o755); err != nil {
@@ -746,6 +753,7 @@ func sha256Hex(s string) string {
 }
 
 func TestCustomToolRendersRuntimeEnvAndLimits(t *testing.T) {
+	cmd := probeCmd()
 	manifests := map[string]string{
 		"env_probe.tool.md": `---
 apiVersion: warp/v1alpha1
@@ -755,11 +763,9 @@ metadata:
   description: Fallback description.
 spec:
   command:
-    - sh
-    - -c
-    - >
-      printf 'rg={{.Environment.RgAvailable}} git={{.Environment.GitAvailable}}
-      lines={{.Limits.OutputMaxLines}} stdin='; cat
+    - "` + cmd + `"
+    - "--mode=env-probe"
+    - "rg={{.Environment.RgAvailable}} git={{.Environment.GitAvailable}} lines={{.Limits.OutputMaxLines}} stdin="
   inputSchema:
     type: object
     properties:
@@ -777,6 +783,8 @@ Output cap is {{.Limits.OutputMaxLines}} lines (rg={{.Environment.RgAvailable}},
 	if realDir, err := filepath.EvalSymlinks(dir); err == nil {
 		dir = realDir
 	}
+
+	testutils.LinkTestExecutable(t, dir, "probe")
 
 	toolsDir := filepath.Join(dir, ".agents", "tools")
 	if err := os.MkdirAll(toolsDir, 0o755); err != nil {

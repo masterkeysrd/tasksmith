@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"testing"
 
@@ -36,7 +37,13 @@ func NewEnvironment() (*Environment, error) {
 	if err != nil {
 		return nil, err
 	}
-	env := &Environment{binary: filepath.Join(dir, "tasksmith")}
+	binaryName := "tasksmith"
+
+	if runtime.GOOS == "windows" {
+		binaryName += ".exe"
+	}
+
+	env := &Environment{binary: filepath.Join(dir, binaryName)}
 	args := []string{
 		"build",
 		"-o",
@@ -111,6 +118,8 @@ func New(t testing.TB, shared *Environment, opts ...Option) *Driver {
 		}
 		env.dirs[key] = dir
 	}
+
+	env.dirs["USERPROFILE"] = env.dirs["HOME"]
 
 	for _, opt := range opts {
 		opt(t, env)

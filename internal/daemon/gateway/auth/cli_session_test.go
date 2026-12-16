@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
 )
@@ -34,19 +35,17 @@ func isolateCLISessionData(t *testing.T) {
 	xdg.ClearCache()
 }
 
-func fakeCLIBinary(t *testing.T, binary, script string) {
+func fakeCLIBinary(t *testing.T, binary string) {
 	t.Helper()
 
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, binary), []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	testutils.LinkTestExecutable(t, bin, binary)
 	t.Setenv("PATH", bin)
 }
 
 func TestCLISessionAccountReplacementAndLogout(t *testing.T) {
 	isolateCLISessionData(t)
-	fakeCLIBinary(t, "vendorcli", "exit 0")
+	fakeCLIBinary(t, "vendorcli")
 	ctx := t.Context()
 	var created []*cliFixtureRuntime
 	loggedOut := make(chan string, 4)
@@ -333,7 +332,7 @@ func TestCLISessionLogoutClearsRegistrationOnVendorFailure(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			isolateCLISessionData(t)
-			fakeCLIBinary(t, "vendorcli", "exit 0")
+			fakeCLIBinary(t, "vendorcli")
 			rt := &cliFixtureRuntime{}
 			attempted := false
 			store := auth.NewCLISessionStore(auth.CLISessionConfig[*cliFixtureRuntime]{

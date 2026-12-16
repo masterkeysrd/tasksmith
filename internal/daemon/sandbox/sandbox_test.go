@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -252,11 +253,16 @@ func TestFSCapabilityAndConfinement(t *testing.T) {
 		t.Fatalf("write outside file: %v", err)
 	}
 
+	outsideAbs := "/etc/passwd"
+	if runtime.GOOS == "windows" {
+		outsideAbs = filepath.Join(filepath.VolumeName(workDir)+`\`, "Windows", "System32", "drivers", "etc", "hosts")
+	}
+
 	escapePaths := []string{
 		"../secret.txt",
 		"sub/../../secret.txt",
 		outsideFile,
-		"/etc/passwd",
+		outsideAbs,
 	}
 	for _, p := range escapePaths {
 		if _, err := fsys.ResolvePath(p); !errors.Is(err, ErrPathEscape) {
@@ -285,10 +291,10 @@ func TestFSCapabilityAndConfinement(t *testing.T) {
 	// Symlink escape inside workDir pointing outside workDir
 	symlinkPath := filepath.Join(workDir, "evil_link")
 	if err := os.Symlink(outsideFile, symlinkPath); err != nil {
-		t.Fatalf("create symlink: %v", err)
-	}
-
-	if _, err := fsys.ReadFile(ctx, "evil_link"); !errors.Is(err, ErrPathEscape) {
+		if runtime.GOOS != "windows" {
+			t.Fatalf("create symlink: %v", err)
+		}
+	} else if _, err := fsys.ReadFile(ctx, "evil_link"); !errors.Is(err, ErrPathEscape) {
 		t.Fatalf("expected ErrPathEscape on symlink escape, got %v", err)
 	}
 
@@ -309,14 +315,16 @@ func TestFSCapabilityAndConfinement(t *testing.T) {
 		relInputs = append(relInputs, filepath.Join(realWorkDir, "pkg", "a.go"))
 	}
 
+	wantRel := filepath.Join("pkg", "a.go")
+
 	for _, in := range relInputs {
 		got, err := fsys.ResolvePath(in)
-		if err != nil || got != "pkg/a.go" {
-			t.Fatalf("ResolvePath(%q): expected \"pkg/a.go\", got %q (err=%v)", in, got, err)
+		if err != nil || got != wantRel {
+			t.Fatalf("ResolvePath(%q): expected %q, got %q (err=%v)", in, wantRel, got, err)
 		}
 	}
 
-	for _, esc := range []string{"../outside", "pkg/../../outside", "/etc/passwd", outsideFile} {
+	for _, esc := range []string{"../outside", "pkg/../../outside", outsideAbs, outsideFile} {
 		if _, err := fsys.ResolvePath(esc); !errors.Is(err, ErrPathEscape) {
 			t.Fatalf("ResolvePath(%q): expected ErrPathEscape, got %v", esc, err)
 		}
@@ -399,6 +407,9 @@ func TestRenameConfinesWorkspaceEndpoints(t *testing.T) {
 	defer checkClose(t, s)
 
 	if err := os.Symlink(external, filepath.Join(work, "link")); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("symlinks unsupported: %v", err)
+		}
 		t.Fatal(err)
 	}
 
@@ -432,10 +443,16 @@ func TestFSOpenNoFollow(t *testing.T) {
 	}
 
 	if err := os.Symlink(scriptPath, filepath.Join(work, "linked.sh")); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("symlinks unsupported: %v", err)
+		}
 		t.Fatal(err)
 	}
 
 	if err := os.Symlink(external, filepath.Join(work, "extdir")); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("symlinks unsupported: %v", err)
+		}
 		t.Fatal(err)
 	}
 
@@ -580,6 +597,20 @@ func TestUploadAndDownload(t *testing.T) {
 	}
 }
 
+func sbxHelperCommand(t *testing.T, action string) Command {
+	t.Helper()
+
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatalf("os.Executable: %v", err)
+	}
+
+	return Command{
+		Name: exe,
+		Env:  map[string]string{sbxTestHelperEnv: action},
+	}
+}
+
 func TestProcExecEnvIsolationAndConfinement(t *testing.T) {
 	ctx := context.Background()
 	workDir := t.TempDir()
@@ -599,17 +630,10 @@ func TestProcExecEnvIsolationAndConfinement(t *testing.T) {
 	}
 	defer checkClose(t, sbx)
 
-	res, err := sbx.Proc().Exec(ctx, Command{
-		Name: "sh",
-		Args: []string{
-			"-c",
-			`printf "HOST=%s|BASE=%s|OVER=%s|HOME=%s" "$TASKSMITH_HOST_SECRET_KEY" "$SANDBOX_BASE_VAR" ` +
-				`"$OVERRIDE_ME" "$HOME"`,
-		},
-		Env: map[string]string{
-			"OVERRIDE_ME": "from_cmd",
-		},
-	})
+	cmd := sbxHelperCommand(t, "env-probe")
+	cmd.Env["OVERRIDE_ME"] = "from_cmd"
+
+	res, err := sbx.Proc().Exec(ctx, cmd)
 	if err != nil {
 		t.Fatalf("Proc.Exec failed: %v", err)
 	}
@@ -629,11 +653,10 @@ func TestProcExecEnvIsolationAndConfinement(t *testing.T) {
 	}
 
 	// Verify non-zero exit code is captured cleanly without returning a Go error
-	resNonZero, err := sbx.Proc().Exec(ctx, Command{
-		Name:  "sh",
-		Args:  []string{"-c", "cat >&2; exit 42"},
-		Stdin: strings.NewReader("error-input"),
-	})
+	stderrCmd := sbxHelperCommand(t, "stderr-exit")
+	stderrCmd.Stdin = strings.NewReader("error-input")
+
+	resNonZero, err := sbx.Proc().Exec(ctx, stderrCmd)
 	if err != nil {
 		t.Fatalf("expected nil Go error on non-zero exit code, got %v", err)
 	}
@@ -643,20 +666,18 @@ func TestProcExecEnvIsolationAndConfinement(t *testing.T) {
 	}
 
 	// Verify Command.Dir confinement
-	if _, err := sbx.Proc().Exec(ctx, Command{
-		Name: "sh",
-		Args: []string{"-c", "pwd"},
-		Dir:  "../outside",
-	}); !errors.Is(err, ErrPathEscape) {
+	pwdCmd := sbxHelperCommand(t, "pwd")
+	pwdCmd.Dir = "../outside"
+
+	if _, err := sbx.Proc().Exec(ctx, pwdCmd); !errors.Is(err, ErrPathEscape) {
 		t.Fatalf("expected ErrPathEscape for escaping Command.Dir, got %v", err)
 	}
 
 	// Verify timeout kills process group
-	_, err = sbx.Proc().Exec(ctx, Command{
-		Name:    "sh",
-		Args:    []string{"-c", "sleep 10"},
-		Timeout: 100 * time.Millisecond,
-	})
+	sleepCmd := sbxHelperCommand(t, "sleep")
+	sleepCmd.Timeout = 100 * time.Millisecond
+
+	_, err = sbx.Proc().Exec(ctx, sleepCmd)
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("expected context.DeadlineExceeded, got %v", err)
 	}
@@ -675,29 +696,27 @@ func TestProcUnsandboxedReadOnlyGuards(t *testing.T) {
 	// A per-command read-only flag combined with unsandboxed execution is
 	// rejected: bypassing the kernel wrapper would silently drop the
 	// read-only enforcement the command promised.
-	if _, err := sbx.Proc().Exec(ctx, Command{
-		Name:        "sh",
-		Args:        []string{"-c", "true"},
-		Unsandboxed: true,
-		ReadOnly:    true,
-	}); !errors.Is(err, ErrReadOnly) {
+	roCmd := sbxHelperCommand(t, "true")
+	roCmd.Unsandboxed = true
+	roCmd.ReadOnly = true
+
+	if _, err := sbx.Proc().Exec(ctx, roCmd); !errors.Is(err, ErrReadOnly) {
 		t.Fatalf("expected ErrReadOnly for unsandboxed read-only command, got %v", err)
 	}
 
 	// A session-wide read-only posture rejects unsandboxed commands too.
 	sbx.SetReadOnly(true)
 
-	if _, err := sbx.Proc().Exec(ctx, Command{
-		Name:        "sh",
-		Args:        []string{"-c", "true"},
-		Unsandboxed: true,
-	}); !errors.Is(err, ErrReadOnly) {
+	unsandboxedCmd := sbxHelperCommand(t, "true")
+	unsandboxedCmd.Unsandboxed = true
+
+	if _, err := sbx.Proc().Exec(ctx, unsandboxedCmd); !errors.Is(err, ErrReadOnly) {
 		t.Fatalf("expected ErrReadOnly for unsandboxed command in read-only session, got %v", err)
 	}
 
 	// Sandboxed commands still work under read-only (read-only enforcement
 	// itself is unchanged).
-	res, err := sbx.Proc().Exec(ctx, Command{Name: "sh", Args: []string{"-c", "echo ok"}})
+	res, err := sbx.Proc().Exec(ctx, sbxHelperCommand(t, "true"))
 	if err != nil || res.ExitCode != 0 {
 		t.Fatalf("expected sandboxed command to still run, got %v (%+v)", err, res)
 	}
@@ -706,11 +725,7 @@ func TestProcUnsandboxedReadOnlyGuards(t *testing.T) {
 	// With the guards lifted, an unsandboxed command runs to completion (in
 	// local mode the flag is a no-op, so this proves the guard does not
 	// reject valid unsandboxed execution).
-	if _, err := sbx.Proc().Exec(ctx, Command{
-		Name:        "sh",
-		Args:        []string{"-c", "echo done"},
-		Unsandboxed: true,
-	}); err != nil {
+	if _, err := sbx.Proc().Exec(ctx, unsandboxedCmd); err != nil {
 		t.Fatalf("expected unsandboxed command to run once guards lifted, got %v", err)
 	}
 }
@@ -725,10 +740,7 @@ func TestProcStartStreamingAndCloseCleanup(t *testing.T) {
 	}
 
 	// Start interactive streaming process
-	proc, err := sbx.Proc().Start(ctx, Command{
-		Name: "sh",
-		Args: []string{"-c", "read line; echo \"ack:$line\"; sleep 30"},
-	})
+	proc, err := sbx.Proc().Start(ctx, sbxHelperCommand(t, "ack-stdin"))
 	if err != nil {
 		t.Fatalf("Proc.Start: %v", err)
 	}
@@ -771,11 +783,7 @@ func TestProcStartStreamingAndCloseCleanup(t *testing.T) {
 		t.Fatalf("expected ErrSandboxClosed on FS, got %v", err)
 	}
 
-	if _, err := sbx.Proc().
-		Exec(ctx, Command{Name: "sh", Args: []string{"-c", "true"}}); !errors.Is(
-		err,
-		ErrSandboxClosed,
-	) {
+	if _, err := sbx.Proc().Exec(ctx, sbxHelperCommand(t, "true")); !errors.Is(err, ErrSandboxClosed) {
 		t.Fatalf("expected ErrSandboxClosed on Proc, got %v", err)
 	}
 
@@ -1026,10 +1034,7 @@ func TestSandboxSetEnv(t *testing.T) {
 		t.Fatalf("SetEnv did not clone caller map: %v", gotEnv)
 	}
 
-	res, err := sbx.Proc().Exec(ctx, Command{
-		Name: "sh",
-		Args: []string{"-c", `printf "%s|%s|%s" "$INITIAL" "$ADDED" "${DROP_ME:-missing}"`},
-	})
+	res, err := sbx.Proc().Exec(ctx, sbxHelperCommand(t, "env-set-probe"))
 	if err != nil {
 		t.Fatalf("Proc.Exec: %v", err)
 	}
@@ -1266,6 +1271,8 @@ func testReclaimNativeTemp(t *testing.T, policy NetworkPolicy) {
 
 	tmp := filepath.Dir(testutil.ShortSocketPath(t, "unused"))
 	t.Setenv("TMPDIR", tmp)
+	t.Setenv("TMP", tmp)
+	t.Setenv("TEMP", tmp)
 	scope := NewTempScope()
 	t.Cleanup(func() {
 		if err := scope.Cleanup(); err != nil {
@@ -1295,10 +1302,7 @@ func testReclaimNativeTemp(t *testing.T, policy NetworkPolicy) {
 		t.Fatalf("unused sandbox allocated temp dir: %v, %v", matches, err)
 	}
 	run := func(sb Sandbox) string {
-		res, err := sb.Proc().Exec(t.Context(), Command{
-			Name: "/bin/sh",
-			Args: []string{"-c", `printf '%s' "$TMPDIR"`},
-		})
+		res, err := sb.Proc().Exec(t.Context(), sbxHelperCommand(t, "print-tmpdir"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1311,7 +1315,7 @@ func testReclaimNativeTemp(t *testing.T, policy NetworkPolicy) {
 	}
 	first := run(sb)
 
-	p, err := sb.Proc().Start(t.Context(), Command{Name: "/bin/cat"})
+	p, err := sb.Proc().Start(t.Context(), sbxHelperCommand(t, "cat-eof"))
 	if err != nil {
 		t.Fatal(err)
 	}

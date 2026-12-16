@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -975,7 +976,12 @@ func TestBashWebFetchDownloadRemoveAndEdgeCases(t *testing.T) {
 	// produce SafetyUnsafe and always prompt even if a wildcard session grant exists.
 	_ = perm.AddAllow("*(*)")
 
-	for _, sensPath := range []string{"/etc/hosts", "~/.ssh/id_rsa"} {
+	sensHostPath := "/etc/hosts"
+	if runtime.GOOS == "windows" {
+		sensHostPath = `C:\Windows\System32\drivers\etc\hosts`
+	}
+
+	for _, sensPath := range []string{sensHostPath, "~/.ssh/id_rsa"} {
 		for _, roSens := range []*message.ToolCall{
 			{ID: "sens-view", Name: builtin.ToolView, Args: map[string]any{"path": sensPath}},
 			{ID: "sens-ls", Name: builtin.ToolLS, Args: map[string]any{"path": sensPath}},
@@ -1057,7 +1063,7 @@ func TestBashPrepareDescription(t *testing.T) {
 }
 
 func TestBashStreamingSpill(t *testing.T) {
-	dir, c, _, _, _ := setupBuiltinEnv(t, false)
+	dir, c, _, _, ws := setupBuiltinEnv(t, false)
 	ctx := scope.With(context.Background(), scope.Scope{
 		SessionID:  "sess-bash-spill",
 		ToolCallID: "call-bash-spill",
@@ -1065,6 +1071,11 @@ func TestBashStreamingSpill(t *testing.T) {
 
 	// Command outputs 600 lines total (> DefaultSpillMaxLines 500), mixing stdout and stderr
 	cmd := `for i in $(seq 1 300); do echo "stdout line $i"; echo "stderr line $i" >&2; done`
+	if ws.RuntimeEnv().ShellFlavor == string(shell.ShellFlavorPowerShell) {
+		cmd = `1..300 | ForEach-Object { ` +
+			`[Console]::Out.Write("stdout line $_` + "`n" + `"); ` +
+			`[Console]::Error.Write("stderr line $_` + "`n" + `") }`
+	}
 
 	res, err := c.Execute(ctx, &message.ToolCall{
 		ID:   "call-bash-spill",
@@ -1404,6 +1415,9 @@ func TestSessionOutputsAndOutsidePathOperations(t *testing.T) {
 	})
 
 	bashCmd := `for i in $(seq 1 600); do echo "spilled line $i"; done`
+	if ws.RuntimeEnv().ShellFlavor == string(shell.ShellFlavorPowerShell) {
+		bashCmd = `1..600 | ForEach-Object { [Console]::Out.Write("spilled line $_` + "`n" + `") }`
+	}
 
 	res, err := c.Execute(scopedCtx, &message.ToolCall{
 		ID:   toolCallID,
@@ -1551,14 +1565,21 @@ func TestSessionOutputsAndOutsidePathOperations(t *testing.T) {
 
 func TestBashBackgroundAndTasksManagement(t *testing.T) {
 	ctx := context.Background()
-	_, container, _, _, _ := setupBuiltinEnv(t, false)
+	_, container, _, _, ws := setupBuiltinEnv(t, false)
+
+	bgCmd := "echo 'server started' && read line && echo \"got: $line\""
+	if ws.RuntimeEnv().ShellFlavor == string(shell.ShellFlavorPowerShell) {
+		bgCmd = `[Console]::Out.WriteLine('server started'); ` +
+			`$line = [Console]::In.ReadLine(); ` +
+			`[Console]::Out.WriteLine("got: $line")`
+	}
 
 	// 1. Launch a background bash command with run_in_background: true
 	bgCall := &message.ToolCall{
 		ID:   "call-bash-bg",
 		Name: builtin.ToolBash,
 		Args: map[string]any{
-			"command":           "echo 'server started' && read line && echo \"got: $line\"",
+			"command":           bgCmd,
 			"run_in_background": true,
 			"wait_ms":           50,
 		},
@@ -3273,6 +3294,11 @@ func TestBashReadOnlyUnknownSafetyFlag(t *testing.T) {
 	ctx := context.Background()
 	_, c, _, _, _ := setupBuiltinEnv(t, false)
 
+	unsafeReadCmd := `cat /etc/passwd`
+	if runtime.GOOS == "windows" {
+		unsafeReadCmd = `cat /c/Windows/System32/drivers/etc/hosts`
+	}
+
 	cases := []struct {
 		name         string
 		cmd          string
@@ -3289,7 +3315,7 @@ func TestBashReadOnlyUnknownSafetyFlag(t *testing.T) {
 		},
 		{
 			name:         "unsafe read is not ReadOnly",
-			cmd:          `cat /etc/passwd`,
+			cmd:          unsafeReadCmd,
 			wantAction:   api.ActionRead,
 			wantSafety:   api.SafetyUnsafe,
 			wantReadOnly: false,

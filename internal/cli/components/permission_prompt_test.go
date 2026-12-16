@@ -457,6 +457,7 @@ func TestPermissionPromptUnsandboxedDescriptionAndWarningOrder(t *testing.T) {
 func TestPermissionPromptFullCommandViewer(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	command := "git -C " + home + "/Projects/tasksmith status && " +
 		strings.Repeat("go test ./... && ", 8) + "cat <<'EOF'\nfull command body\nEOF"
 	req := api.PermissionRequest{

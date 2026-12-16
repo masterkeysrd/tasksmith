@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -168,6 +169,7 @@ func TestHomeProviderEditConfinement(t *testing.T) {
 	testutils.IsolateUserConfig(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	dir := filepath.Join(home, ".agents", "providers")
 	manifest := writeProviderFile(t, dir, "personal", "  enabled: false\n"+testProviderSpec)
 
@@ -195,6 +197,9 @@ func TestHomeProviderEditConfinement(t *testing.T) {
 	}
 
 	if err := os.Symlink(outside, manifest); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("symlinks unsupported: %v", err)
+		}
 		t.Fatal(err)
 	}
 

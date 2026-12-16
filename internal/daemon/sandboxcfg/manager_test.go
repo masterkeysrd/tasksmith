@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -75,7 +76,7 @@ func TestGlobalProjectRoundTripAndPermissions(t *testing.T) {
 			t.Fatalf("stat %s: %v", path, err)
 		}
 
-		if perm := info.Mode().Perm(); perm != 0o600 {
+		if perm := info.Mode().Perm(); runtime.GOOS != "windows" && perm != 0o600 {
 			t.Errorf("%s perms = %o, want 600", scope, perm)
 		}
 

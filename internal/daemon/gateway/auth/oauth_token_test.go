@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"os"
+	"runtime"
 	"testing"
 	"time"
 
@@ -122,7 +123,7 @@ func TestRegistryReplacementIsPrivateAndPreservesCorruption(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if os.SameFile(prior, after) || after.Mode().Perm() != 0o600 {
+	if os.SameFile(prior, after) || (runtime.GOOS != "windows" && after.Mode().Perm() != 0o600) {
 		t.Fatal("expected private atomic replacement")
 	}
 

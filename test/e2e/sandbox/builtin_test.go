@@ -10,6 +10,7 @@ import (
 	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
+	"github.com/masterkeysrd/tasksmith/internal/core/shell"
 	"github.com/masterkeysrd/tasksmith/internal/core/shellguard"
 	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/sandbox"
@@ -105,7 +106,12 @@ func TestBashUnsandboxedNativeExecution(t *testing.T) {
 	// A host-only variable must never leak into sandboxed or unsandboxed
 	// children: both paths build the environment from Config.Env.
 	t.Setenv("TASKSMITH_NATIVE_TEST_HOST_ONLY", "leaked")
+
 	readProbe := `cat ` + secretFile + ` ; printf "|%s|%s|" "$SCRUB_PROBE" "$TASKSMITH_NATIVE_TEST_HOST_ONLY"`
+	if ws.RuntimeEnv().ShellFlavor == string(shell.ShellFlavorPowerShell) {
+		readProbe = `Get-Content -Raw '` + secretFile +
+			`' 2>$null; "|$($env:SCRUB_PROBE)|$($env:TASKSMITH_NATIVE_TEST_HOST_ONLY)|"`
+	}
 
 	// Sandboxed: the kernel profile masks the secret store.
 	sbOut := runNativeProbe(t, container, ctx, "call-native-masked", readProbe)

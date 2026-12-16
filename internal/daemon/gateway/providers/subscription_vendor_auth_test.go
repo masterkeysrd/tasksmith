@@ -3,7 +3,6 @@ package providers
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
 	"github.com/microsoft/copilot-sdk/go/v2/rpc"
@@ -101,22 +101,7 @@ func TestClaudeAccount(t *testing.T) {
 }
 
 func TestClaudeLogout(t *testing.T) {
-	cli := fakeVendorAuthCLI(t, "CLAUDE_CONFIG_DIR", `
-case "$*" in
-  'auth status --json')
-    if [ -f signed-out ]; then
-      printf '%s\n' '{"loggedIn":false,"authMethod":"none","apiProvider":"firstParty"}'
-      exit 1
-    fi
-    printf '%s\n' '{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","email":"alice@example.com"}'
-    ;;
-  'auth logout')
-    [ ! -f signed-out ] || exit 99
-    : > signed-out
-    ;;
-  *) exit 99 ;;
-esac
-`)
+	cli := fakeVendorAuthCLI(t, "CLAUDE_CONFIG_DIR", "claude-logout")
 	if removed, err := claudeLogout(t.Context(), cli); !removed || err != nil {
 		t.Fatalf("first claudeLogout = (%t, %v), want (true, nil)", removed, err)
 	}
@@ -172,14 +157,7 @@ func TestVendorAuthLoginCommands(t *testing.T) {
 }
 
 func TestCopilotLoginStopsAfterFailedPreflight(t *testing.T) {
-	cli := fakeVendorAuthCLI(t, "COPILOT_HOME", `
-if [ "$*" = '--no-auto-update login --web-flow' ]; then
-  : > login-attempted
-  exit 0
-fi
-printf '%s' fixture-secret >&2
-exit 1
-`)
+	cli := fakeVendorAuthCLI(t, "COPILOT_HOME", "copilot-preflight")
 	if err := copilotLoginCompatible(t.Context(), cli); err == nil || strings.Contains(err.Error(), "fixture-secret") {
 		t.Fatalf("expected a redacted preflight error, got %v", err)
 	}
@@ -265,7 +243,7 @@ func checkVendorCommand(t *testing.T, cli auth.VendorCLI, cmd *exec.Cmd, args []
 	}
 }
 
-func fakeVendorAuthCLI(t *testing.T, configKey, script string) auth.VendorCLI {
+func fakeVendorAuthCLI(t *testing.T, configKey, mode string) auth.VendorCLI {
 	t.Helper()
 	root := t.TempDir()
 
@@ -275,17 +253,8 @@ func fakeVendorAuthCLI(t *testing.T, configKey, script string) auth.VendorCLI {
 			t.Fatal(err)
 		}
 	}
-	executable := filepath.Join(root, "fake-vendor")
 
-	checks := fmt.Sprintf(
-		"[ %s -ef \".\" ] && [ %s -ef \"%s\" ] || exit 98\n",
-		`"$AUTH_TEST_WORK"`,
-		`"$AUTH_TEST_PROFILE"`,
-		"$"+configKey,
-	)
-	if err := os.WriteFile(executable, []byte("#!/bin/sh\n"+checks+script), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	executable := testutils.LinkTestExecutable(t, root, "fake-vendor")
 
 	return auth.VendorCLI{
 		Executable: executable,
@@ -293,6 +262,8 @@ func fakeVendorAuthCLI(t *testing.T, configKey, script string) auth.VendorCLI {
 		WorkDir:    workDir,
 		Env: []string{
 			configKey + "=" + profileDir,
+			"AUTH_TEST_CONFIG_KEY=" + configKey,
+			"AUTH_TEST_MODE=" + mode,
 			"AUTH_TEST_PROFILE=" + profileDir,
 			"AUTH_TEST_WORK=" + workDir,
 		},

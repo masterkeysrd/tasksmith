@@ -347,6 +347,7 @@ Workspace root instructions.
 
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 
 	if err := ws.Reload(ctx); err != nil {
 		t.Fatal(err)

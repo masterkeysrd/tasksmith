@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -225,8 +226,13 @@ func TestFileTrackerDiffAndRecoverAt(t *testing.T) {
 	}
 
 	// Step 3: External bash command modifies file to "v3_external\n"
+	extCmd := "printf 'v3_external\\n' > notes.txt"
+	if runtime.GOOS == "windows" {
+		extCmd = `[System.IO.File]::WriteAllText((Join-Path $PWD 'notes.txt'), "v3_external` + "`n" + `")`
+	}
+
 	if _, err := stdTools.Bash(ctx, std.BashRequest{
-		Command: "printf 'v3_external\\n' > notes.txt",
+		Command: extCmd,
 	}); err != nil {
 		t.Fatalf("Bash v3_external: %v", err)
 	}
