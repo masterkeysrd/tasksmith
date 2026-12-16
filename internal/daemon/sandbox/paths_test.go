@@ -3,6 +3,7 @@ package sandbox
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -26,7 +27,7 @@ func TestMergeReadRulesRootDenyDoesNotDefeatTmpAllow(t *testing.T) {
 		t.Fatalf("expected at least 2 rules, got %+v", rules)
 	}
 
-	if rules[0].Op != "deny" || rules[0].Path != "/" {
+	if rules[0].Op != "deny" || rules[0].Path != filepath.Clean("/") {
 		t.Fatalf("root deny must sort first, got %+v", rules[0])
 	}
 
@@ -36,7 +37,7 @@ func TestMergeReadRulesRootDenyDoesNotDefeatTmpAllow(t *testing.T) {
 		}
 	}
 
-	if rules[1].Path != "/tmp" {
+	if rules[1].Path != filepath.Clean("/tmp") {
 		t.Fatalf("narrower /tmp allow must sort immediately after the root deny, got %+v", rules[1])
 	}
 }
@@ -140,6 +141,10 @@ func TestPlanMountStepsAbsentRules(t *testing.T) {
 
 	link := filepath.Join(work, "dangling")
 	if err := os.Symlink("missing", link); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("symlinks unsupported: %v", err)
+		}
+
 		t.Fatal(err)
 	}
 	leaf := filepath.Join(work, "absent")
@@ -183,7 +188,7 @@ func TestPlanMountStepsExplicitRootDenyWins(t *testing.T) {
 }
 
 func TestMergeWriteRulesManagedWorktreeAndEqualTie(t *testing.T) {
-	dataDir := "/tmp/xdg/tasksmith"
+	dataDir := filepath.Clean("/tmp/xdg/tasksmith")
 	workDir := filepath.Join(dataDir, "workspaces", "h1", "trees", "t1")
 	agents := filepath.Join(workDir, ".agents")
 	hooks := filepath.Join(workDir, ".git", "hooks")

@@ -11,9 +11,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"unsafe"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
 
 func winTestHelperBin(t *testing.T) string {
@@ -97,8 +97,12 @@ func TestWindowsAppContainerFileIsolation(t *testing.T) {
 		Args: []string{allowedFile, "hello-appcontainer"},
 		Env:  map[string]string{winHelperEnv: "write"},
 	})
-	if err != nil || res.ExitCode != 0 {
-		t.Fatalf("expected workspace write to succeed, got exit=%d err=%v stderr=%s", res.ExitCode, err, res.Stderr)
+	if err != nil {
+		t.Fatalf("expected workspace write to succeed, got err=%v", err)
+	}
+
+	if res.ExitCode != 0 {
+		t.Fatalf("expected workspace write to succeed, got exit=%d stderr=%s", res.ExitCode, res.Stderr)
 	}
 
 	got, err := os.ReadFile(allowedFile)
@@ -241,9 +245,13 @@ func TestWindowsAppContainerAllowedDomainsRelay(t *testing.T) {
 		Args: []string{upstream.URL + "/ok"},
 		Env:  map[string]string{winHelperEnv: "http-get"},
 	})
-	if err != nil || res.ExitCode != 0 {
-		t.Fatalf("expected allowlisted HTTP GET via relay to succeed: exit=%d err=%v stderr=%s",
-			res.ExitCode, err, res.Stderr)
+	if err != nil {
+		t.Fatalf("expected allowlisted HTTP GET via relay to succeed: err=%v", err)
+	}
+
+	if res.ExitCode != 0 {
+		t.Fatalf("expected allowlisted HTTP GET via relay to succeed: exit=%d stderr=%s",
+			res.ExitCode, res.Stderr)
 	}
 
 	if string(res.Stdout) != "200:relay-ok" {
@@ -299,9 +307,14 @@ func TestWindowsAppContainerCleanupRevokesACEs(t *testing.T) {
 		Args: []string{target, "ok"},
 		Env:  map[string]string{winHelperEnv: "write"},
 	})
-	if err != nil || res.ExitCode != 0 {
+	if err != nil {
 		_ = rawSbx.Close()
-		t.Fatalf("command failed: exit=%d err=%v stderr=%s", res.ExitCode, err, res.Stderr)
+		t.Fatalf("command failed: err=%v", err)
+	}
+
+	if res.ExitCode != 0 {
+		_ = rawSbx.Close()
+		t.Fatalf("command failed: exit=%d stderr=%s", res.ExitCode, res.Stderr)
 	}
 
 	sdBefore, err := windows.GetNamedSecurityInfo(workDir, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
@@ -329,14 +342,13 @@ func TestWindowsAppContainerCleanupRevokesACEs(t *testing.T) {
 			acSID, workDir, sdAfter.String())
 	}
 
-	name16, err := windows.UTF16PtrFromString(profileName)
-	if err != nil {
-		t.Fatal(err)
-	}
+	mappingPath := `Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppContainer\Mappings\` +
+		acSID
 
-	r0, _, _ := procDeleteAppContainerProfile.Call(uintptr(unsafe.Pointer(name16)))
-	if r0 == 0 {
-		t.Fatalf("expected AppContainer profile %q to already be deleted on Close()", profileName)
+	key, openErr := registry.OpenKey(registry.CURRENT_USER, mappingPath, registry.QUERY_VALUE)
+	if openErr == nil {
+		_ = key.Close()
+		t.Fatalf("expected AppContainer profile %q (%s) mapping to be deleted on Close()", profileName, acSID)
 	}
 }
 

@@ -49,11 +49,13 @@ func containsPath(list []string, want string) bool {
 func TestGlobalProjectRoundTripAndPermissions(t *testing.T) {
 	mgr, _ := testManager(t, false)
 
+	cacheDir := filepath.Join(t.TempDir(), "cache")
+
 	settings := api.SandboxSettings{
 		Mode:             api.SandboxLocal,
 		ExcludedCommands: []string{"git commit *", "git commit *", " docker compose * "},
 		Filesystem: api.SandboxFilesystemSettings{
-			AllowWrite: []string{"/tmp/cache", "/tmp/cache"},
+			AllowWrite: []string{cacheDir, cacheDir},
 			DenyRead:   []string{"~/Secrets"},
 		},
 		Network: api.SandboxNetworkSettings{

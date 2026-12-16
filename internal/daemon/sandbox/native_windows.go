@@ -26,6 +26,32 @@ const (
 	hresultFileNotFound  = 0x80070002
 
 	winPipeNamePrefix = `\\.\pipe\tasksmith-sbx-`
+
+	winFileDeleteChild  = 0x00000040
+	winFileAllAccess    = windows.STANDARD_RIGHTS_REQUIRED | windows.SYNCHRONIZE | 0x1FF
+	winAccessDeniedType = 1
+	winInheritedACEFlag = 0x10
+
+	// Specific NTFS file/directory masks so SeAccessCheck enforces explicit
+	// ALLOW and DENY ACEs on both files and directories (raw GENERIC_* bits
+	// in non-inheritable ACEs are not mapped during access checks).
+	winFileAllowRXMask = windows.FILE_GENERIC_READ | windows.FILE_GENERIC_EXECUTE
+	winFileAllowRWMask = windows.FILE_GENERIC_READ |
+		windows.FILE_GENERIC_WRITE |
+		windows.FILE_GENERIC_EXECUTE |
+		windows.DELETE |
+		winFileDeleteChild
+	winFileDenyReadMask = windows.FILE_READ_DATA |
+		windows.FILE_READ_EA |
+		windows.FILE_READ_ATTRIBUTES
+	winFileDenyWriteMask = windows.FILE_WRITE_DATA |
+		windows.FILE_APPEND_DATA |
+		windows.FILE_WRITE_EA |
+		windows.FILE_WRITE_ATTRIBUTES |
+		winFileDeleteChild |
+		windows.DELETE |
+		windows.WRITE_DAC |
+		windows.WRITE_OWNER
 )
 
 var (
@@ -404,10 +430,18 @@ type winACESpec struct {
 	bestEffRX bool
 }
 
+type winSavedACE struct {
+	mode  windows.ACCESS_MODE
+	mask  windows.ACCESS_MASK
+	flags uint32
+	sid   *windows.SID
+}
+
 type winACLManager struct {
-	sid           *windows.SID
-	volumeFlagsFn func(string) (uint32, string, error)
-	applied       map[string]winACESpec
+	sid              *windows.SID
+	volumeFlagsFn    func(string) (uint32, string, error)
+	applied          map[string]winACESpec
+	protectedOrigACE map[string][]winSavedACE
 }
 
 func newWinACLManager(
@@ -419,9 +453,10 @@ func newWinACLManager(
 	}
 
 	return &winACLManager{
-		sid:           sid,
-		volumeFlagsFn: volumeFlagsFn,
-		applied:       make(map[string]winACESpec),
+		sid:              sid,
+		volumeFlagsFn:    volumeFlagsFn,
+		applied:          make(map[string]winACESpec),
+		protectedOrigACE: make(map[string][]winSavedACE),
 	}
 }
 
@@ -564,10 +599,12 @@ func (m *winACLManager) applyForCommand(input winACLInput) error {
 	sortPathsDeepestFirst(toRevoke)
 
 	for _, p := range toRevoke {
-		if err := revokeSIDFromPath(p, m.sid); err != nil && !isWindowsNotExist(err) {
+		origACEs, unprotect := m.protectedOrigACE[p]
+		if err := revokeSIDFromPath(p, m.sid, unprotect, origACEs); err != nil && !isWindowsNotExist(err) {
 			log.Warn("sandbox: revoke stale AppContainer ACE failed", log.String("path", p), log.Err(err))
 		}
 
+		delete(m.protectedOrigACE, p)
 		delete(m.applied, p)
 	}
 
@@ -586,13 +623,19 @@ func (m *winACLManager) applyForCommand(input winACLInput) error {
 			continue
 		}
 
-		err := applySpecToPath(p, m.sid, spec)
+		origACEs, wasUnprotected, err := applySpecToPath(p, m.sid, spec)
 		if err != nil {
 			if spec.bestEffRX && errors.Is(err, windows.ERROR_ACCESS_DENIED) && pathHasAllAppPackagesRX(p) {
 				continue
 			}
 
 			return fmt.Errorf("%w: apply NTFS ACL on %q: %v", ErrNativeUnavailable, p, err)
+		}
+
+		if wasUnprotected {
+			if _, recorded := m.protectedOrigACE[p]; !recorded {
+				m.protectedOrigACE[p] = origACEs
+			}
 		}
 
 		m.applied[p] = spec
@@ -624,16 +667,16 @@ func (m *winACLManager) buildDesiredSpecs(input winACLInput) map[string]winACESp
 	}
 
 	if input.TempDir != "" {
-		setGrant(input.TempDir, windows.GENERIC_ALL, true, false)
+		setGrant(input.TempDir, winFileAllAccess, true, false)
 	}
 
 	if input.RealTempDir != "" && !fsutils.PathsEqual(input.RealTempDir, input.TempDir) {
-		setGrant(input.RealTempDir, windows.GENERIC_ALL, true, false)
+		setGrant(input.RealTempDir, winFileAllAccess, true, false)
 	}
 
-	workMask := uint32(windows.GENERIC_READ | windows.GENERIC_EXECUTE)
+	workMask := uint32(winFileAllowRXMask)
 	if !input.ReadOnly && canReopenWorkDirWrite(input.WorkDir, input.RealWorkDir, input.Filesystem) {
-		workMask |= windows.GENERIC_WRITE | windows.DELETE
+		workMask = winFileAllowRWMask
 	}
 
 	setGrant(input.WorkDir, workMask, true, false)
@@ -655,8 +698,7 @@ func (m *winACLManager) buildDesiredSpecs(input winACLInput) map[string]winACESp
 				continue
 			}
 
-			writeMask := uint32(windows.GENERIC_READ | windows.GENERIC_WRITE | windows.GENERIC_EXECUTE | windows.DELETE)
-			setGrant(p, writeMask, info.IsDir(), false)
+			setGrant(p, winFileAllowRWMask, info.IsDir(), false)
 		}
 	}
 
@@ -666,7 +708,7 @@ func (m *winACLManager) buildDesiredSpecs(input winACLInput) map[string]winACESp
 			continue
 		}
 
-		setGrant(p, windows.GENERIC_READ|windows.GENERIC_EXECUTE, info.IsDir(), false)
+		setGrant(p, winFileAllowRXMask, info.IsDir(), false)
 	}
 
 	deniedReadVariants := withCanonicalVariants(input.Filesystem.DeniedReadPaths)
@@ -682,7 +724,7 @@ func (m *winACLManager) buildDesiredSpecs(input winACLInput) map[string]winACESp
 		}
 
 		if info, err := os.Stat(cleanDir); err == nil && info.IsDir() {
-			setGrant(cleanDir, windows.GENERIC_READ|windows.GENERIC_EXECUTE, true, true)
+			setGrant(cleanDir, winFileAllowRXMask, true, true)
 		}
 	}
 
@@ -717,8 +759,8 @@ func (m *winACLManager) buildDesiredSpecs(input winACLInput) map[string]winACESp
 		}
 	}
 
-	applyDeny(input.Filesystem.DeniedReadPaths, windows.GENERIC_READ)
-	applyDeny(input.Filesystem.DeniedWritePaths, windows.GENERIC_WRITE|windows.DELETE)
+	applyDeny(input.Filesystem.DeniedReadPaths, winFileDenyReadMask)
+	applyDeny(input.Filesystem.DeniedWritePaths, winFileDenyWriteMask)
 
 	return desired
 }
@@ -738,21 +780,123 @@ func (m *winACLManager) revokeAll() error {
 	var errs []error
 
 	for _, p := range paths {
-		if err := revokeSIDFromPath(p, m.sid); err != nil && !isWindowsNotExist(err) {
+		origACEs, unprotect := m.protectedOrigACE[p]
+		if err := revokeSIDFromPath(p, m.sid, unprotect, origACEs); err != nil && !isWindowsNotExist(err) {
 			log.Warn("sandbox: revoke AppContainer NTFS ACE failed", log.String("path", p), log.Err(err))
 			errs = append(errs, fmt.Errorf("revoke ACE on %q: %w", p, err))
 		}
 
+		delete(m.protectedOrigACE, p)
 		delete(m.applied, p)
 	}
 
 	return errors.Join(errs...)
 }
 
-func applySpecToPath(path string, sid *windows.SID, spec winACESpec) error {
+func collectNonSIDACEs(dacl *windows.ACL, excludeSID *windows.SID, explicitOnly bool) ([]winSavedACE, error) {
+	if dacl == nil {
+		return nil, nil
+	}
+
+	out := make([]winSavedACE, 0, dacl.AceCount)
+
+	for i := uint32(0); i < uint32(dacl.AceCount); i++ {
+		var ace *windows.ACCESS_ALLOWED_ACE
+		if err := windows.GetAce(dacl, i, &ace); err != nil {
+			return nil, err
+		}
+
+		if ace == nil {
+			continue
+		}
+
+		var mode windows.ACCESS_MODE
+
+		switch ace.Header.AceType {
+		case windows.ACCESS_ALLOWED_ACE_TYPE:
+			mode = windows.GRANT_ACCESS
+		case winAccessDeniedType:
+			mode = windows.DENY_ACCESS
+		default:
+			continue
+		}
+
+		isInherited := ace.Header.AceFlags&winInheritedACEFlag != 0
+		if explicitOnly && isInherited {
+			continue
+		}
+
+		aceSID := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
+		if excludeSID != nil && aceSID.Equals(excludeSID) {
+			continue
+		}
+
+		sidCopy, err := aceSID.Copy()
+		if err != nil {
+			return nil, err
+		}
+
+		out = append(out, winSavedACE{
+			mode:  mode,
+			mask:  ace.Mask,
+			flags: uint32(ace.Header.AceFlags) &^ winInheritedACEFlag,
+			sid:   sidCopy,
+		})
+	}
+
+	return out, nil
+}
+
+func buildACLFromSavedACEs(
+	saved []winSavedACE,
+	extra []windows.EXPLICIT_ACCESS,
+) (*windows.ACL, *windows.SECURITY_DESCRIPTOR, error) {
+	if len(saved) == 0 && len(extra) == 0 {
+		sd, err := windows.SecurityDescriptorFromString("D:")
+		if err != nil {
+			return nil, nil, err
+		}
+
+		dacl, _, err := sd.DACL()
+		if err != nil {
+			return nil, nil, err
+		}
+
+		return dacl, sd, nil
+	}
+
+	var pinner runtime.Pinner
+	defer pinner.Unpin()
+
+	entries := make([]windows.EXPLICIT_ACCESS, 0, len(saved)+len(extra))
+	for _, a := range saved {
+		pinner.Pin(a.sid)
+		entries = append(entries, windows.EXPLICIT_ACCESS{
+			AccessPermissions: a.mask,
+			AccessMode:        a.mode,
+			Inheritance:       a.flags,
+			Trustee: windows.TRUSTEE{
+				TrusteeForm:  windows.TRUSTEE_IS_SID,
+				TrusteeType:  windows.TRUSTEE_IS_UNKNOWN,
+				TrusteeValue: windows.TrusteeValueFromSID(a.sid),
+			},
+		})
+	}
+
+	entries = append(entries, extra...)
+
+	acl, err := windows.ACLFromEntries(entries, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return acl, nil, nil
+}
+
+func applySpecToPath(path string, sid *windows.SID, spec winACESpec) ([]winSavedACE, bool, error) {
 	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
 	if err != nil {
-		return err
+		return nil, false, err
 	}
 
 	var oldDACL *windows.ACL
@@ -760,10 +904,15 @@ func applySpecToPath(path string, sid *windows.SID, spec winACESpec) error {
 	if sd != nil {
 		dacl, _, daclErr := sd.DACL()
 		if daclErr != nil && !errors.Is(daclErr, windows.ERROR_OBJECT_NOT_FOUND) {
-			return daclErr
+			return nil, false, daclErr
 		}
 
 		oldDACL = dacl
+	}
+
+	inheritance := uint32(windows.NO_INHERITANCE)
+	if spec.isDir {
+		inheritance = windows.CONTAINER_INHERIT_ACE | windows.OBJECT_INHERIT_ACE
 	}
 
 	var pinner runtime.Pinner
@@ -776,6 +925,62 @@ func applySpecToPath(path string, sid *windows.SID, spec winACESpec) error {
 		TrusteeValue: windows.TrusteeValueFromSID(sid),
 	}
 
+	// Windows SeAccessCheck ignores standard DENY_ACCESS ACEs for AppContainer
+	// SIDs. To enforce DenyRead or DenyWrite beneath a granted parent, break
+	// DACL inheritance, preserve all non-AppContainer ACEs as explicit, and
+	// either omit the AppContainer SID (DenyRead) or grant RX-only (DenyWrite).
+	if spec.denyMask != 0 {
+		control, _, ctrlErr := sd.Control()
+		wasUnprotected := ctrlErr == nil && control&windows.SE_DACL_PROTECTED == 0
+
+		var origExplicit []winSavedACE
+		if wasUnprotected {
+			origExplicit, err = collectNonSIDACEs(oldDACL, sid, true)
+			if err != nil {
+				return nil, false, err
+			}
+		}
+
+		preserved, err := collectNonSIDACEs(oldDACL, sid, false)
+		if err != nil {
+			return nil, false, err
+		}
+
+		runtime.KeepAlive(sd)
+
+		var extra []windows.EXPLICIT_ACCESS
+		if spec.denyMask&winFileDenyReadMask == 0 {
+			extra = append(extra, windows.EXPLICIT_ACCESS{
+				AccessPermissions: windows.ACCESS_MASK(winFileAllowRXMask),
+				AccessMode:        windows.GRANT_ACCESS,
+				Inheritance:       inheritance,
+				Trustee:           trustee,
+			})
+		}
+
+		newACL, aclSD, err := buildACLFromSavedACEs(preserved, extra)
+		if err != nil {
+			return nil, false, err
+		}
+
+		secInfo := windows.SECURITY_INFORMATION(
+			windows.DACL_SECURITY_INFORMATION | windows.PROTECTED_DACL_SECURITY_INFORMATION,
+		)
+
+		setErr := windows.SetNamedSecurityInfo(
+			path,
+			windows.SE_FILE_OBJECT,
+			secInfo,
+			nil,
+			nil,
+			newACL,
+			nil,
+		)
+		runtime.KeepAlive(aclSD)
+
+		return origExplicit, wasUnprotected, setErr
+	}
+
 	revoke := []windows.EXPLICIT_ACCESS{{
 		AccessMode: windows.REVOKE_ACCESS,
 		Trustee:    trustee,
@@ -783,24 +988,10 @@ func applySpecToPath(path string, sid *windows.SID, spec winACESpec) error {
 
 	cleanACL, err := windows.ACLFromEntries(revoke, oldDACL)
 	if err != nil {
-		return err
-	}
-
-	inheritance := uint32(windows.NO_INHERITANCE)
-	if spec.isDir {
-		inheritance = windows.CONTAINER_INHERIT_ACE | windows.OBJECT_INHERIT_ACE
+		return nil, false, err
 	}
 
 	var entries []windows.EXPLICIT_ACCESS
-	if spec.denyMask != 0 {
-		entries = append(entries, windows.EXPLICIT_ACCESS{
-			AccessPermissions: windows.ACCESS_MASK(spec.denyMask),
-			AccessMode:        windows.DENY_ACCESS,
-			Inheritance:       inheritance,
-			Trustee:           trustee,
-		})
-	}
-
 	if spec.allowMask != 0 {
 		entries = append(entries, windows.EXPLICIT_ACCESS{
 			AccessPermissions: windows.ACCESS_MASK(spec.allowMask),
@@ -814,11 +1005,13 @@ func applySpecToPath(path string, sid *windows.SID, spec winACESpec) error {
 	if len(entries) > 0 {
 		newACL, err = windows.ACLFromEntries(entries, cleanACL)
 		if err != nil {
-			return err
+			return nil, false, err
 		}
 	}
 
-	return windows.SetNamedSecurityInfo(
+	runtime.KeepAlive(sd)
+
+	return nil, false, windows.SetNamedSecurityInfo(
 		path,
 		windows.SE_FILE_OBJECT,
 		windows.DACL_SECURITY_INFORMATION,
@@ -829,7 +1022,31 @@ func applySpecToPath(path string, sid *windows.SID, spec winACESpec) error {
 	)
 }
 
-func revokeSIDFromPath(path string, sid *windows.SID) error {
+func revokeSIDFromPath(path string, sid *windows.SID, unprotect bool, origExplicit []winSavedACE) error {
+	if unprotect {
+		restoredACL, aclSD, err := buildACLFromSavedACEs(origExplicit, nil)
+		if err != nil {
+			return err
+		}
+
+		secInfo := windows.SECURITY_INFORMATION(
+			windows.DACL_SECURITY_INFORMATION | windows.UNPROTECTED_DACL_SECURITY_INFORMATION,
+		)
+
+		setErr := windows.SetNamedSecurityInfo(
+			path,
+			windows.SE_FILE_OBJECT,
+			secInfo,
+			nil,
+			nil,
+			restoredACL,
+			nil,
+		)
+		runtime.KeepAlive(aclSD)
+
+		return setErr
+	}
+
 	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
 	if err != nil {
 		return err
@@ -863,6 +1080,8 @@ func revokeSIDFromPath(path string, sid *windows.SID) error {
 	if err != nil {
 		return err
 	}
+
+	runtime.KeepAlive(sd)
 
 	return windows.SetNamedSecurityInfo(
 		path,

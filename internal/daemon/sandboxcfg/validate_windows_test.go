@@ -13,14 +13,14 @@ func TestResolveUserPathWindowsBackslashAndDriveNormalization(t *testing.T) {
 		api.ScopeGlobal,
 		`~\Secrets\keys`,
 		"",
-		`c:\users\alice`,
+		`c:\fake-users\alice`,
 	)
 	if err != nil {
 		t.Fatalf("resolveUserPath(~\\Secrets): %v", err)
 	}
 
-	if gotHome != `C:\users\alice\Secrets\keys` {
-		t.Fatalf("resolveUserPath(~\\Secrets) = %q, want C:\\users\\alice\\Secrets\\keys", gotHome)
+	if gotHome != `C:\fake-users\alice\Secrets\keys` {
+		t.Fatalf("resolveUserPath(~\\Secrets) = %q, want C:\\fake-users\\alice\\Secrets\\keys", gotHome)
 	}
 
 	gotDrive, err := resolveUserPath(

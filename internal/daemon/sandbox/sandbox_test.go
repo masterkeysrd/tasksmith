@@ -315,7 +315,7 @@ func TestFSCapabilityAndConfinement(t *testing.T) {
 		relInputs = append(relInputs, filepath.Join(realWorkDir, "pkg", "a.go"))
 	}
 
-	wantRel := filepath.Join("pkg", "a.go")
+	wantRel := "pkg/a.go"
 
 	for _, in := range relInputs {
 		got, err := fsys.ResolvePath(in)
