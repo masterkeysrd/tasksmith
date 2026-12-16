@@ -205,6 +205,12 @@ func (s *session) ensureTempDirLocked() error {
 		}
 	}
 
+	if runtime.GOOS == "windows" {
+		if err := os.MkdirAll(filepath.Join(dir, "appdata", "local"), 0o755); err != nil {
+			return errors.Join(err, removeTempDirTree(dir))
+		}
+	}
+
 	s.tempDir = dir
 	s.realTempDir = realDir
 

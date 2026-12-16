@@ -185,6 +185,30 @@ func TestWindowsAppContainerFileIsolation(t *testing.T) {
 			t.Fatalf("expected ps-delete.txt removed, statErr=%v", statErr)
 		}
 	})
+
+	t.Run("powershell receives deterministic PSModulePath with System32 first", func(t *testing.T) {
+		ps := filepath.Join(os.Getenv("SystemRoot"), `System32\WindowsPowerShell\v1.0\powershell.exe`)
+		sysMod := filepath.Join(os.Getenv("SystemRoot"), `System32\WindowsPowerShell\v1.0\Modules`)
+
+		res, err := sbx.Proc().Exec(t.Context(), Command{
+			Name: ps,
+			Args: []string{"-NoProfile", "-NonInteractive", "-Command", "Write-Output $env:PSModulePath"},
+		})
+		if err != nil {
+			t.Fatalf("powershell exec failed: %v", err)
+		}
+
+		if res.ExitCode != 0 {
+			t.Fatalf("powershell exited %d: stdout=%q stderr=%q", res.ExitCode, res.Stdout, res.Stderr)
+		}
+
+		got := strings.TrimSpace(string(res.Stdout))
+		first, _, _ := strings.Cut(got, ";")
+
+		if !strings.EqualFold(filepath.Clean(first), filepath.Clean(sysMod)) {
+			t.Fatalf("PSModulePath first entry = %q (full %q), want %q", first, got, sysMod)
+		}
+	})
 }
 
 func TestWindowsAppContainerOfflineBlocksNetwork(t *testing.T) {
