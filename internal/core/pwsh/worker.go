@@ -291,6 +291,7 @@ func (w *Worker) ensureStartedLocked(ctx context.Context) (*workerProc, error) {
 	args := w.args
 	if len(args) == 0 {
 		args = []string{
+			"-NoLogo",
 			"-NoProfile",
 			"-NonInteractive",
 			"-EncodedCommand",
@@ -299,6 +300,11 @@ func (w *Worker) ensureStartedLocked(ctx context.Context) (*workerProc, error) {
 	}
 
 	cmd := exec.Command(bin, args...)
+	cmd.Env = append(
+		os.Environ(),
+		"POWERSHELL_TELEMETRY_OPTOUT=1",
+		"POWERSHELL_UPDATECHECK=Off",
+	)
 	prepareWorkerCmd(cmd)
 
 	stdin, err := cmd.StdinPipe()
