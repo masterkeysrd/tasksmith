@@ -17,6 +17,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
+	"github.com/masterkeysrd/tasksmith/internal/core/pwsh"
 	"github.com/masterkeysrd/tasksmith/internal/core/sqlite"
 	"github.com/masterkeysrd/tasksmith/internal/core/sys"
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
@@ -468,7 +469,7 @@ func (d *Daemon) Close(ctx context.Context) error {
 		}
 
 		cleanupStart := time.Now()
-		errs = append(errs, d.runtimes.Close())
+		errs = append(errs, d.runtimes.Close(), pwsh.CloseWorkers())
 		cleanupElapsed := time.Since(cleanupStart)
 		d.closeErr = errors.Join(errs...)
 

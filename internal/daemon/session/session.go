@@ -21,6 +21,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/core/ptr"
+	"github.com/masterkeysrd/tasksmith/internal/core/shell"
 	"github.com/masterkeysrd/tasksmith/internal/core/shellguard"
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
@@ -1995,11 +1996,27 @@ func (s *Session) buildToolsForAgent(agentName string, renderGlobals map[string]
 	var writeDirs []string
 	writeDirs = append(writeDirs, s.plansDir())
 
+	var (
+		shellFlavor shell.ShellFlavor
+		shellPath   string
+	)
+
+	if s.workspace != nil {
+		if resolved, rerr := s.workspace.ResolveShell(); rerr == nil {
+			shellFlavor = resolved.Flavor
+			shellPath = resolved.Executable()
+		} else if s.workspace.Catalog() != nil {
+			shellFlavor = shell.ShellFlavor(s.workspace.Catalog().RuntimeEnv().ShellFlavor)
+		}
+	}
+
 	guardInst := shellguard.New(shellguard.Config{
 		WorkspaceDir:   s.WorkDir,
 		ReadDirs:       readDirs,
 		WriteDirs:      writeDirs,
 		PrivateTempDir: s.Sandbox != nil && s.Sandbox.Mode() == sandbox.ModeNative,
+		ShellFlavor:    shellFlavor,
+		ShellPath:      shellPath,
 	})
 
 	// The MCP runtime is resolved per build so a reload that replaced the manager is

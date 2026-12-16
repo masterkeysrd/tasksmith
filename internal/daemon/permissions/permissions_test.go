@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/shell"
+	"github.com/masterkeysrd/tasksmith/internal/core/shellguard"
 	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
@@ -2890,5 +2892,59 @@ func TestSessionManagerAutoModeWebSearch(t *testing.T) {
 
 	if dec, _, _ := autoSess.Evaluate(searchPlan); dec != tools.AccessDeny {
 		t.Fatalf("ModeAuto web_search with openWorld:deny: got %s, want AccessDeny", dec)
+	}
+}
+
+func TestPowerShellPlanMatchingAndGrantDerivation(t *testing.T) {
+	sess := attachTestSession(t, api.ModeDefault)
+
+	if err := sess.AddAllow("bash(Get-Content *)"); err != nil {
+		t.Fatalf("AddAllow: %v", err)
+	}
+
+	allowedPlan := &tools.Plan{
+		ToolName:    "bash",
+		Action:      api.ActionRead,
+		Safety:      api.SafetyUnknown,
+		Target:      "Set-Location sub; Get-Content README.md",
+		ShellFlavor: shell.ShellFlavorPowerShell,
+		ShellScript: &shellguard.Script{
+			Plumbing: []string{"Set-Location sub"},
+			Particles: []shellguard.Particle{{
+				Text:      "Get-Content README.md",
+				Grantable: true,
+				Grant:     shellguard.GrantCommand{Executable: "Get-Content", AllowBare: true},
+			}},
+		},
+	}
+
+	if dec, _, err := sess.Evaluate(allowedPlan); err != nil || dec != tools.AccessAllow {
+		t.Fatalf("Evaluate(allowed PowerShell plan) = (%s, %v), want AccessAllow", dec, err)
+	}
+
+	askPlan := &tools.Plan{
+		ToolName:    "bash",
+		Action:      api.ActionWrite,
+		Safety:      api.SafetySafe,
+		Target:      "Set-Location sub; git commit -m 'msg'",
+		ShellFlavor: shell.ShellFlavorPowerShell,
+		ShellScript: &shellguard.Script{
+			Plumbing: []string{"Set-Location sub"},
+			Particles: []shellguard.Particle{{
+				Text:      "git commit -m msg",
+				Grantable: true,
+				Grant:     shellguard.GrantCommand{Executable: "git", Subcommand: "commit", AllowBare: true},
+			}},
+		},
+	}
+
+	dec, req, err := sess.Evaluate(askPlan)
+	if err != nil || dec != tools.AccessAsk || req == nil {
+		t.Fatalf("Evaluate(ask PowerShell plan) = (%s, %+v, %v), want AccessAsk", dec, req, err)
+	}
+
+	wantGrants := []string{"bash(git commit *)", "bash(git *)"}
+	if !slices.Equal(req.GrantPatterns, wantGrants) {
+		t.Fatalf("GrantPatterns = %#v, want %#v", req.GrantPatterns, wantGrants)
 	}
 }

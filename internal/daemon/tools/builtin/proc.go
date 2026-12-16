@@ -42,14 +42,15 @@ func (t *bashTool) Prepare(_ context.Context, in api.BashInput) (*tools.Plan, er
 		summary = desc
 	}
 
-	analysisCmd := cmdStr
+	var relDir string
 
 	if strings.TrimSpace(in.Dir) != "" {
-		relDir, err := t.sandbox.FS().ResolvePath(in.Dir)
+		resolvedDir, err := t.sandbox.FS().ResolvePath(in.Dir)
 		if err != nil {
 			return nil, err
 		}
-		analysisCmd = fmt.Sprintf("cd %q && %s", relDir, cmdStr)
+
+		relDir = resolvedDir
 	}
 
 	activeGuard := t.guard
@@ -57,7 +58,7 @@ func (t *bashTool) Prepare(_ context.Context, in api.BashInput) (*tools.Plan, er
 		activeGuard = t.guard.WithoutPrivateTempDir()
 	}
 
-	ops, analyzeErr := activeGuard.Analyze(analysisCmd)
+	ops, analyzeErr := activeGuard.AnalyzeInDir(relDir, cmdStr)
 	worstAction, worstSafety := summarizeAnalysis(ops, analyzeErr)
 
 	if analyzeErr != nil {
@@ -75,7 +76,9 @@ func (t *bashTool) Prepare(_ context.Context, in api.BashInput) (*tools.Plan, er
 		Summary:       summary,
 		ReadOnly:      readOnly,
 		ProtectedPath: activeGuard.TouchesProtectedPath(cmdStr),
-		ScriptPaths:   shellguard.ExtractScriptPaths(analysisCmd),
+		ScriptPaths:   activeGuard.ExtractScriptPathsInDir(relDir, cmdStr),
+		ShellFlavor:   activeGuard.ShellFlavor(),
+		ShellScript:   activeGuard.ParseScriptPtr(cmdStr),
 	}
 
 	// A read-only session or read-only plan classification is a ceiling the
@@ -112,11 +115,11 @@ func (t *bashTool) Prepare(_ context.Context, in api.BashInput) (*tools.Plan, er
 	// Trusted excludedCommands patterns exempt matching commands from the
 	// kernel sandbox while normal bash(...) rules and modes still decide.
 	if analyzeErr == nil && effErr == nil && len(eff.ExcludedCommands) > 0 && !readOnly &&
-		shellguard.MatchExcludedCommand(cmdStr, eff.ExcludedCommands) {
+		activeGuard.MatchExcludedCommand(cmdStr, eff.ExcludedCommands) {
 		plan.Unsandboxed = true
 
 		if nonPrivGuard := t.guard.WithoutPrivateTempDir(); nonPrivGuard != activeGuard {
-			if nonPrivOps, err := nonPrivGuard.Analyze(analysisCmd); err == nil {
+			if nonPrivOps, err := nonPrivGuard.AnalyzeInDir(relDir, cmdStr); err == nil {
 				nonPrivAction, nonPrivSafety := summarizeAnalysis(nonPrivOps, nil)
 				plan.Action = nonPrivAction
 				plan.Safety = nonPrivSafety

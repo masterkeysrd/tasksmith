@@ -14,6 +14,8 @@ import (
 	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/loom/tool"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/shell"
+	"github.com/masterkeysrd/tasksmith/internal/core/shellguard"
 )
 
 // Sentinel errors returned by the tools package.
@@ -147,6 +149,13 @@ type Plan struct {
 	// PlanReview carries the validated plan path and Markdown preview when
 	// exit_plan_mode prepares a plan review interrupt.
 	PlanReview *api.PlanReviewRequest `json:"-"`
+	// ShellFlavor identifies the shell syntax family ("posix" or "powershell")
+	// when ToolName is "bash". Empty defaults to POSIX.
+	ShellFlavor shell.ShellFlavor `json:"shell_flavor,omitempty"`
+	// ShellScript optionally carries the pre-parsed shell script decomposition
+	// produced during tool preparation so permission matching avoids duplicate
+	// AST parsing.
+	ShellScript *shellguard.Script `json:"-"`
 }
 
 // Tool is an executable LLM-callable tool with two-phase Prepare and Execute
