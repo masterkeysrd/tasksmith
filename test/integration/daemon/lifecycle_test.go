@@ -143,6 +143,8 @@ func TestDaemonCleanupDrainsNativeIndex(t *testing.T) {
 	}
 	tmp := t.TempDir()
 	t.Setenv("TMPDIR", tmp)
+	t.Setenv("TMP", tmp)
+	t.Setenv("TEMP", tmp)
 	d := driver.New(t, testEnv)
 
 	ws, err := d.Workspaces().CreateTrusted(t, testutil.NewWorkspace(t))
@@ -408,8 +410,23 @@ func TestStartFailsFastWhenSocketAlive(t *testing.T) {
 		t.Fatalf("ListenIPC: %v", err)
 	}
 
+	acceptDone := make(chan struct{})
+
+	go func() {
+		defer close(acceptDone)
+
+		for {
+			conn, acceptErr := ln.Accept()
+			if acceptErr != nil {
+				return
+			}
+			_ = conn.Close()
+		}
+	}()
+
 	defer func() {
 		_ = ln.Close()
+		<-acceptDone
 		_ = sys.CleanupIPC(sock)
 	}()
 
@@ -422,6 +439,10 @@ func TestStartFailsFastWhenSocketAlive(t *testing.T) {
 	if err != nil {
 		t.Fatalf("daemon.New: %v", err)
 	}
+
+	defer func() {
+		_ = srv.Close(context.Background())
+	}()
 
 	start := time.Now()
 

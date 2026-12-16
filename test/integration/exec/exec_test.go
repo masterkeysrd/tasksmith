@@ -798,7 +798,7 @@ func TestExecAutoModePermissionReviewJSONLApproveAndDefer(t *testing.T) {
 									&message.ToolCall{
 										ID:   "call-rm-1",
 										Name: "bash",
-										Args: map[string]any{"command": "rm -f obsolete.txt"},
+										Args: map[string]any{"command": "rm obsolete.txt"},
 									},
 								},
 								Done: true,

@@ -35,6 +35,7 @@ func TestSessionChildManagement(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New parent failed: %v", err)
 	}
+	t.Cleanup(func() { _ = parent.Close() })
 
 	child1, err := session.New(ctx, session.Config{
 		ID:          uuid.NewString(),
@@ -50,6 +51,7 @@ func TestSessionChildManagement(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New child1 failed: %v", err)
 	}
+	t.Cleanup(func() { _ = child1.Close() })
 
 	// Check shared PermManager state with isolated AgentPolicies view.
 	if child1.PermManager == nil {

@@ -123,7 +123,7 @@ func TestConnectOrStartSkew(t *testing.T) {
 			}
 
 			if !tc.active {
-				if err := c.Shutdown(ctx); err != nil {
+				if err := client.StopDaemon(ctx, c); err != nil {
 					t.Fatal(err)
 				}
 			}

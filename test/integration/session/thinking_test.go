@@ -195,6 +195,7 @@ func TestSessionThinkingEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = mgr.Close() })
 
 	sess, _, err := mgr.Create(ctx, api.CreateSessionRequest{
 		Title: "test",

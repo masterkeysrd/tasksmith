@@ -271,13 +271,7 @@ func (d *Daemon) socketAlive() bool {
 	ctx, cancel := context.WithTimeout(context.Background(), lockProbeTimeout)
 	defer cancel()
 
-	conn, err := sys.DialIPC(ctx, d.cfg.SocketPath)
-	if err != nil {
-		return false
-	}
-	_ = conn.Close()
-
-	return true
+	return sys.IsIPCAlive(ctx, d.cfg.SocketPath)
 }
 
 // acquireLock acquires the daemon lock with a graceful handoff window. When the

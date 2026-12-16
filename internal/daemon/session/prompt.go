@@ -425,7 +425,7 @@ func (s *Session) resolveCommandExecution(msg message.Message) (*commandExecutio
 						fmt.Errorf("failed to render skill %q for command %q: %w", sk.Metadata.Name, cmd.Name, rerr),
 					)
 				}
-				skillPath := s.workspace.PortablePath(sk.Directory)
+				skillPath := filepath.ToSlash(s.workspace.PortablePath(sk.Directory))
 				fmt.Fprintf(
 					&b,
 					"<embedded_skill name=%q path=%q>\n<instructions>\n%s\n</instructions>\n</embedded_skill>\n",
@@ -453,6 +453,7 @@ func (s *Session) resolveCommandExecution(msg message.Message) (*commandExecutio
 				if rulePath == "" {
 					rulePath = s.workspace.PortablePath(rl.Directory)
 				}
+				rulePath = filepath.ToSlash(rulePath)
 				fmt.Fprintf(
 					&b,
 					"<embedded_rule name=%q path=%q>\n<instructions>\n%s\n</instructions>\n</embedded_rule>\n",
@@ -515,7 +516,7 @@ func (s *Session) resolveCommandExecution(msg message.Message) (*commandExecutio
 			return nil, errs.E(errs.Invalid, fmt.Errorf("failed to render skill %q: %w", sk.Name, err))
 		}
 
-		skillPath := s.workspace.PortablePath(sk.Def.Directory)
+		skillPath := filepath.ToSlash(s.workspace.PortablePath(sk.Def.Directory))
 		pathAttr := ""
 		pathNote := ""
 

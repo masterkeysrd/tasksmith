@@ -4,6 +4,7 @@ package sys
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -57,6 +58,23 @@ func ListenIPC(ctx context.Context, endpoint string) (net.Listener, error) {
 // DialIPC connects to the Windows Named Pipe resolved from endpoint.
 func DialIPC(ctx context.Context, endpoint string) (net.Conn, error) {
 	return winio.DialPipeContext(ctx, WindowsPipeName(endpoint))
+}
+
+// IsIPCAlive reports whether a Named Pipe server is active at endpoint.
+func IsIPCAlive(ctx context.Context, endpoint string) bool {
+	if ctx.Err() != nil {
+		return false
+	}
+
+	conn, err := DialIPC(ctx, endpoint)
+	if err == nil {
+		_ = conn.Close()
+		return true
+	}
+
+	return errors.Is(err, windows.ERROR_PIPE_BUSY) ||
+		errors.Is(err, winio.ErrTimeout) ||
+		errors.Is(err, context.DeadlineExceeded)
 }
 
 // CleanupIPC is a no-op on Windows because Named Pipes are kernel-managed and

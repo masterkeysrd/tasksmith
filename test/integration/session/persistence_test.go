@@ -298,6 +298,7 @@ OVERRIDE_AGENT_PROMPT_MARKER {{ if call .HasTool "shell" }}HAS_SHELL_TOOL{{ end 
 	if err != nil {
 		t.Fatalf("newTestCoordinator: %v", err)
 	}
+	t.Cleanup(func() { _ = mgr.Close() })
 
 	// Session A: uses workspace defaults for Agent and Model
 	sessDefault, _, err := mgr.Create(ctx, api.CreateSessionRequest{Title: "Default Session"})
@@ -507,6 +508,7 @@ func TestSessionPermissionsPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New mgr2: %v", err)
 	}
+	t.Cleanup(func() { _ = mgr2.Close() })
 
 	sess2, err := mgr2.Get(ctx, sess.ID)
 	if err != nil {
@@ -649,6 +651,7 @@ func TestSessionTodosRestoreOnLoad(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New mgr2: %v", err)
 	}
+	t.Cleanup(func() { _ = mgr2.Close() })
 
 	sess2, err := mgr2.Get(ctx, sess.ID)
 	if err != nil {
@@ -681,6 +684,7 @@ func TestSessionForkSurvivesRestore(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Fork: %v", err)
 	}
+	t.Cleanup(func() { _ = forked.Close() })
 
 	if err := forked.CheckpointTo(ctx, mgr.store); err != nil {
 		t.Fatalf("CheckpointTo: %v", err)

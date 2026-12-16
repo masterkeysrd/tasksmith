@@ -65,6 +65,17 @@ func DialIPC(ctx context.Context, endpoint string) (net.Conn, error) {
 	return (&net.Dialer{}).DialContext(ctx, "unix", endpoint)
 }
 
+// IsIPCAlive reports whether a listener is accepting connections on endpoint.
+func IsIPCAlive(ctx context.Context, endpoint string) bool {
+	conn, err := DialIPC(ctx, endpoint)
+	if err != nil {
+		return false
+	}
+	_ = conn.Close()
+
+	return true
+}
+
 // CleanupIPC removes the Unix domain socket file at endpoint, ignoring
 // [os.ErrNotExist].
 func CleanupIPC(endpoint string) error {
