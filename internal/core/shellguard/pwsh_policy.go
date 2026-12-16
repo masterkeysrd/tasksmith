@@ -81,8 +81,6 @@ func registerPowerShellPolicyRules(p *Policy) {
 		"get-childitem",
 		"test-path",
 		"resolve-path",
-		"split-path",
-		"join-path",
 		"get-item",
 		"get-itemproperty",
 		"get-itempropertyvalue",
@@ -122,9 +120,18 @@ func registerPowerShellPolicyRules(p *Policy) {
 		PathFlags:       []string{"-Path", "-LiteralPath"},
 	}
 
-	// Read-only non-path cmdlets.
+	// Read-only non-path cmdlets (including pure path-string formatters Join-Path/Split-Path).
 	for _, cmdlet := range []string{
 		"get-location",
+		"get-psdrive",
+		"get-service",
+		"get-alias",
+		"get-module",
+		"get-member",
+		"get-host",
+		"get-culture",
+		"join-path",
+		"split-path",
 		"measure-object",
 		"where-object",
 		"select-object",
@@ -252,6 +259,95 @@ func registerPowerShellPolicyRules(p *Policy) {
 			SwitchFlags:     []string{"-UseBasicParsing", "-SkipCertificateCheck"},
 			ValueFlags:      []string{"-Method", "-Headers", "-Body", "-ContentType", "-TimeoutSec", "-UserAgent"},
 			PathFlags:       []string{"-OutFile"},
+		}
+	}
+
+	// Windows system administration, ACL, and host-mutation binaries.
+	p.Rules["icacls"] = CommandRule{
+		DefaultCategory: api.ActionRead,
+		TargetMode:      TargetsFirst,
+		CaseInsensitive: true,
+		SlashFlags:      true,
+		SwitchFlags:     []string{"/t", "/c", "/l", "/q", "/reset", "/verify", "/findsid"},
+		ValueFlags: []string{
+			"/grant", "/deny", "/remove", "/setowner", "/inheritance",
+			"/setintegritylevel", "/substitute", "/restore",
+		},
+		PathFlags: []string{"/save"},
+		ArgRules: []ArgRule{
+			{
+				Category: api.ActionWrite,
+				Safety:   api.SafetyUnsafe,
+				ContainsAny: []string{
+					"/grant", "/deny", "/remove", "/setowner", "/inheritance",
+					"/reset", "/restore", "/setintegritylevel", "/substitute",
+				},
+			},
+			{
+				Category:    api.ActionWrite,
+				ContainsAny: []string{"/save"},
+			},
+		},
+	}
+
+	p.Rules["reg"] = CommandRule{
+		DefaultCategory: api.ActionWrite,
+		DefaultSafety:   api.SafetyUnsafe,
+		TargetMode:      TargetsNone,
+		CaseInsensitive: true,
+		SlashFlags:      true,
+		ArgRules: []ArgRule{
+			{
+				Category:    api.ActionDelete,
+				Safety:      api.SafetyUnsafe,
+				Subcommands: []string{"delete"},
+			},
+			{
+				Category:    api.ActionRead,
+				Safety:      api.SafetyUnsafe,
+				Subcommands: []string{"query", "compare"},
+			},
+		},
+	}
+
+	for _, tool := range []string{
+		"takeown",
+		"cacls",
+		"schtasks",
+		"sc",
+		"net",
+		"netsh",
+		"bcdedit",
+		"diskpart",
+		"vssadmin",
+		"wmic",
+		"certutil",
+		"bitsadmin",
+		"rundll32",
+		"regsvr32",
+		"msiexec",
+		"pnputil",
+		"dism",
+		"sfc",
+		"wevtutil",
+		"cipher",
+	} {
+		p.Rules[tool] = CommandRule{
+			DefaultCategory: api.ActionExec,
+			DefaultSafety:   api.SafetyUnsafe,
+			TargetMode:      TargetsNone,
+			CaseInsensitive: true,
+			SlashFlags:      true,
+		}
+	}
+
+	for _, tool := range []string{"taskkill", "shutdown"} {
+		p.Rules[tool] = CommandRule{
+			DefaultCategory: api.ActionDelete,
+			DefaultSafety:   api.SafetyUnsafe,
+			TargetMode:      TargetsNone,
+			CaseInsensitive: true,
+			SlashFlags:      true,
 		}
 	}
 
