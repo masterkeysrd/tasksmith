@@ -100,6 +100,7 @@ func NewRootCmdWithBackend(b backend.Backend) *cobra.Command {
 		newExecCmd(rootOpts),
 		newACPCmd(rootOpts),
 		newDaemonCmd(rootOpts),
+		newSandboxCmd(),
 		newVersionCmd(rootOpts),
 		newAuthCmd(rootOpts),
 		newSandboxRelayCmd(),

@@ -72,6 +72,12 @@ jobs:
         sudo apt-get update && sudo apt-get install -y bubblewrap
         sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
 
+    - name: Set up Windows AppContainer sandbox
+      if: runner.os == 'Windows'
+      env:
+        CGO_ENABLED: "0"
+      run: go run ./cmd/tasksmith sandbox setup
+
     - name: Unit tests
       if: runner.os != 'Windows'
       run: go test -race -count=1 -timeout 3m ./api/... ./client/... ./internal/... ./tools/... ./test/testutil/...
