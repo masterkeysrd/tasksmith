@@ -344,6 +344,8 @@ func DefaultPolicy() Policy {
 		},
 	}
 
+	registerPowerShellPolicyRules(&p)
+
 	return p
 }
 
@@ -351,6 +353,7 @@ type trackerState struct {
 	virtualCWD    string
 	isCWDUnknown  bool
 	tmpDirTainted bool
+	dirStack      []string
 }
 
 // Analyze parses the command string and returns operations for permission evaluation.
@@ -358,7 +361,14 @@ type trackerState struct {
 // contains compound control-flow clauses / multi-statement inline scripts, it
 // collapses them into a single summary Operation (IsCompound: true).
 func (g *Guard) Analyze(commandStr string) ([]Operation, error) {
-	chain, ops, err := g.analyzeChain(commandStr)
+	return g.AnalyzeInDir("", commandStr)
+}
+
+// AnalyzeInDir parses commandStr starting from dir (relative to WorkspaceDir,
+// or WorkspaceDir when dir is empty) and returns operations for permission
+// evaluation.
+func (g *Guard) AnalyzeInDir(dir, commandStr string) ([]Operation, error) {
+	chain, ops, err := g.analyzeChainInDir(dir, commandStr)
 	if err != nil {
 		return nil, err
 	}
@@ -377,7 +387,13 @@ func (g *Guard) Analyze(commandStr string) ([]Operation, error) {
 // AnalyzeDetailed parses the command string and returns all individual granular
 // operations without compound collapsing.
 func (g *Guard) AnalyzeDetailed(commandStr string) ([]Operation, error) {
-	_, ops, err := g.analyzeChain(commandStr)
+	return g.AnalyzeDetailedInDir("", commandStr)
+}
+
+// AnalyzeDetailedInDir parses commandStr starting from dir and returns all
+// individual granular operations without compound collapsing.
+func (g *Guard) AnalyzeDetailedInDir(dir, commandStr string) ([]Operation, error) {
+	_, ops, err := g.analyzeChainInDir(dir, commandStr)
 	if err != nil {
 		return nil, err
 	}
@@ -385,16 +401,22 @@ func (g *Guard) AnalyzeDetailed(commandStr string) ([]Operation, error) {
 	return ops, nil
 }
 
-func (g *Guard) analyzeChain(commandStr string) (CommandChain, []Operation, error) {
-	chain, err := Parse(commandStr)
+func (g *Guard) analyzeChainInDir(dir, commandStr string) (CommandChain, []Operation, error) {
+	chain, err := g.parseChain(commandStr)
 	if err != nil {
 		return CommandChain{}, nil, err
 	}
 
+	initialCWD := g.workspaceDir
+	if strings.TrimSpace(dir) != "" {
+		initialCWD = g.resolveTarget(dir, g.workspaceDir)
+	}
+
 	state := &trackerState{
-		virtualCWD:   g.workspaceDir,
+		virtualCWD:   initialCWD,
 		isCWDUnknown: false,
 	}
+
 	var ops []Operation
 
 	g.analyzePipelines(chain.Pipelines, state, &ops)
@@ -402,7 +424,7 @@ func (g *Guard) analyzeChain(commandStr string) (CommandChain, []Operation, erro
 	// Piping a download into a shell or interpreter is unsafe as a whole even
 	// when each program looks routine on its own, so it adds an unsafe
 	// operation that no per-command approval can offset.
-	if HasDangerousCombination(commandStr) {
+	if chainHasDangerousCombination(chain) || HasDangerousCombination(commandStr) {
 		ops = append(ops, Operation{
 			Command: &ParsedCommand{Raw: commandStr},
 			Action:  api.ActionExec,
@@ -517,18 +539,8 @@ func (g *Guard) analyzeCommand(cmd ParsedCommand, state *trackerState, ops *[]Op
 		return
 	}
 
-	if cmd.Executable == "cd" {
-		literal := literalCdTarget(cmd)
-		if !literal || len(cmd.Redirects) != 0 || cmd.HasCmdSubst {
-			*ops = append(*ops, g.determineOperation(cmd, state))
-		}
-
-		if literal {
-			g.applyCdCommand(cmd, state)
-		} else {
-			state.isCWDUnknown = true
-		}
-
+	if cmd.Executable == "cd" || cmd.Executable == "pushd" || cmd.Executable == "popd" {
+		g.analyzeLocationCommand(cmd, state, ops)
 		return
 	}
 
@@ -549,6 +561,50 @@ func (g *Guard) analyzeCommand(cmd ParsedCommand, state *trackerState, ops *[]Op
 		cmd.HasCmdSubst ||
 		len(cmd.SubstCommands) != 0 {
 		*ops = append(*ops, g.determineOperation(cmd, state))
+	}
+}
+
+func (g *Guard) analyzeLocationCommand(cmd ParsedCommand, state *trackerState, ops *[]Operation) {
+	if cmd.Executable == "popd" {
+		if cmd.forceUnsafe || len(cmd.Redirects) != 0 || cmd.HasCmdSubst {
+			*ops = append(*ops, g.determineOperation(cmd, state))
+		}
+
+		if len(state.dirStack) == 0 {
+			state.isCWDUnknown = true
+			return
+		}
+
+		prev := state.dirStack[len(state.dirStack)-1]
+		state.dirStack = state.dirStack[:len(state.dirStack)-1]
+
+		if prev == "" {
+			state.isCWDUnknown = true
+		} else {
+			state.virtualCWD = prev
+			state.isCWDUnknown = false
+		}
+
+		return
+	}
+
+	literal := literalCdTarget(cmd)
+	if !literal || cmd.forceUnsafe || len(cmd.Redirects) != 0 || cmd.HasCmdSubst {
+		*ops = append(*ops, g.determineOperation(cmd, state))
+	}
+
+	if cmd.Executable == "pushd" {
+		if state.isCWDUnknown {
+			state.dirStack = append(state.dirStack, "")
+		} else {
+			state.dirStack = append(state.dirStack, state.virtualCWD)
+		}
+	}
+
+	if literal {
+		g.applyCdCommand(cmd, state)
+	} else {
+		state.isCWDUnknown = true
 	}
 }
 
@@ -753,39 +809,67 @@ func (g *Guard) determineOperation(cmd ParsedCommand, state *trackerState) Opera
 
 	// Declarative command-aware target extraction
 	for _, t := range extractTargets(rule, hasRule, cmd) {
+		targetAction := action
+		if t.actionOverride != "" {
+			targetAction = t.actionOverride
+		}
+
 		checks = append(checks, PathCheck{
 			path:      t.Path,
 			isDynamic: t.IsDynamic,
 			isTmpDir:  t.isTmpDir,
-			forAction: action,
+			forAction: targetAction,
 		})
 	}
 
 	var op Operation
 
+	minSafety := api.SafetySafe
+	if hasRule && rule.DefaultSafety != "" {
+		minSafety = rule.DefaultSafety
+	}
+
+	if cmd.forceUnsafe {
+		minSafety = api.SafetyUnsafe
+
+		if action == api.ActionUnknown {
+			action = api.ActionExec
+		}
+	}
+
 	if len(checks) == 0 {
-		safety := api.SafetySafe
+		safety := minSafety
 
 		switch {
 		case action == api.ActionDelete:
 			safety = api.SafetyUnsafe
 		case action == api.ActionNet:
-			safety = api.SafetyUnknown
+			if api.SafetyUnknown.Severity() > safety.Severity() {
+				safety = api.SafetyUnknown
+			}
+
 			if !state.isCWDUnknown {
 				if s := g.evaluatePath(state.virtualCWD, action); s.Severity() > safety.Severity() {
 					safety = s
 				}
 			}
 		case action == api.ActionExec && forceExecUnknown:
-			safety = api.SafetyUnknown
+			if api.SafetyUnknown.Severity() > safety.Severity() {
+				safety = api.SafetyUnknown
+			}
 		case state.isCWDUnknown:
-			safety = api.SafetyUnknown
+			if api.SafetyUnknown.Severity() > safety.Severity() {
+				safety = api.SafetyUnknown
+			}
 		default:
 			pathToCheck := state.virtualCWD
 			if action == api.ActionExec && hasPathSep(effectiveExec) {
 				pathToCheck = g.resolveTarget(effectiveExec, state.virtualCWD)
 			}
-			safety = g.evaluatePath(pathToCheck, action)
+
+			if s := g.evaluatePath(pathToCheck, action); s.Severity() > safety.Severity() {
+				safety = s
+			}
 		}
 
 		pathToReport := state.virtualCWD
@@ -801,9 +885,11 @@ func (g *Guard) determineOperation(cmd ParsedCommand, state *trackerState) Opera
 			CWD:     state.virtualCWD,
 		}
 	} else {
-		worstSafety := api.SafetySafe
+		worstSafety := minSafety
 		if (action == api.ActionExec && forceExecUnknown) || action == api.ActionNet {
-			worstSafety = api.SafetyUnknown
+			if api.SafetyUnknown.Severity() > worstSafety.Severity() {
+				worstSafety = api.SafetyUnknown
+			}
 		}
 
 		var chosenPath string
@@ -980,7 +1066,7 @@ func classifySqlite3(rule CommandRule, cmd *ParsedCommand) api.ActionType {
 					continue
 				}
 
-				if nextIdx, ok := matchValueFlag(rule.ValueFlags, args, i); ok {
+				if nextIdx, ok := matchValueFlag(rule.ValueFlags, args, i, rule.CaseInsensitive); ok {
 					i = nextIdx
 					continue
 				}
@@ -1160,6 +1246,7 @@ func extractTargets(rule CommandRule, hasRule bool, cmd ParsedCommand) []TargetA
 	var targets []TargetArg
 	var beforeDash []TargetArg
 	var afterDash []TargetArg
+	var destTargets []TargetArg
 	hasExplicitPatternOrScript := false
 	endOfFlags := false
 	subcmd := ""
@@ -1174,10 +1261,22 @@ func extractTargets(rule CommandRule, hasRule bool, cmd ParsedCommand) []TargetA
 				continue
 			}
 
-			if matchedPath, nextIdx, ok := matchPathFlag(rule.PathFlags, args, i, isDyn, tmpAt); ok {
-				targets = append(targets, matchedPath)
+			matchedPath, nextIdx, ok := matchPathFlag(
+				rule.PathFlags, args, i, isDyn, tmpAt, rule.CaseInsensitive,
+			)
+			if ok {
+				if rule.TargetMode == TargetsReadSourcesWriteDest && strings.EqualFold(arg, "-Destination") {
+					matchedPath.actionOverride = api.ActionWrite
+					destTargets = append(destTargets, matchedPath)
+				} else {
+					if rule.TargetMode == TargetsReadSourcesWriteDest {
+						matchedPath.actionOverride = api.ActionRead
+					}
 
-				if isPatternOrScriptFlag(arg) {
+					targets = append(targets, matchedPath)
+				}
+
+				if isPatternOrScriptFlag(arg, rule.CaseInsensitive) {
 					hasExplicitPatternOrScript = true
 				}
 				i = nextIdx
@@ -1185,19 +1284,26 @@ func extractTargets(rule CommandRule, hasRule bool, cmd ParsedCommand) []TargetA
 				continue
 			}
 
-			if matchedPath, nextIdx, ok := matchPathFlag(subPathFlags, args, i, isDyn, tmpAt); ok {
+			matchedPath, nextIdx, ok = matchPathFlag(
+				subPathFlags, args, i, isDyn, tmpAt, rule.CaseInsensitive,
+			)
+			if ok {
 				targets = append(targets, matchedPath)
 				i = nextIdx
 
 				continue
 			}
 
-			if nextIdx, ok := matchValueFlag(rule.ValueFlags, args, i); ok {
-				if isPatternOrScriptFlag(arg) {
+			if nextIdx, ok := matchValueFlag(rule.ValueFlags, args, i, rule.CaseInsensitive); ok {
+				if isPatternOrScriptFlag(arg, rule.CaseInsensitive) {
 					hasExplicitPatternOrScript = true
 				}
 				i = nextIdx
 
+				continue
+			}
+
+			if matchSwitchFlag(rule.SwitchFlags, arg, rule.CaseInsensitive) {
 				continue
 			}
 			// Handle BSD sed -i '' empty backup suffix
@@ -1236,7 +1342,7 @@ func extractTargets(rule CommandRule, hasRule bool, cmd ParsedCommand) []TargetA
 
 	switch mode {
 	case TargetsNone:
-		return targets
+		return slices.Concat(targets, destTargets)
 	case TargetsAfterDashDash:
 		return append(targets, afterDash...)
 	case TargetsSkipFirst:
@@ -1257,8 +1363,48 @@ func extractTargets(rule CommandRule, hasRule bool, cmd ParsedCommand) []TargetA
 		}
 
 		return targets
+	case TargetsReadSourcesWriteDest:
+		out := slices.Concat(targets, destTargets)
+
+		if len(destTargets) > 0 {
+			for i := range positional {
+				positional[i].actionOverride = api.ActionRead
+				out = append(out, positional[i])
+			}
+
+			return out
+		}
+
+		if len(positional) >= 2 {
+			for i := range len(positional) - 1 {
+				positional[i].actionOverride = api.ActionRead
+				out = append(out, positional[i])
+			}
+
+			last := positional[len(positional)-1]
+			last.actionOverride = api.ActionWrite
+
+			return append(out, last)
+		}
+
+		if len(positional) == 1 {
+			positional[0].actionOverride = api.ActionRead
+			return append(out, positional[0])
+		}
+
+		return out
+	case TargetsPathLike:
+		out := slices.Concat(targets, destTargets)
+
+		for _, t := range positional {
+			if looksLikePathTarget(t) {
+				out = append(out, t)
+			}
+		}
+
+		return out
 	default: // TargetsAll
-		out := slices.Concat(targets, positional)
+		out := slices.Concat(targets, destTargets, positional)
 		if !hasRule {
 			filtered := out[:0]
 			for _, t := range out {
@@ -1293,10 +1439,11 @@ func matchPathFlag(
 	idx int,
 	isDyn func(int) bool,
 	tmpAt func(int) tmpDirArg,
+	caseInsensitive bool,
 ) (TargetArg, int, bool) {
 	arg := args[idx]
 	for _, pf := range pathFlags {
-		if arg == pf {
+		if flagEqual(arg, pf, caseInsensitive) {
 			if idx+1 < len(args) {
 				if tmp := tmpAt(idx + 1); tmp.whole != "" {
 					return TargetArg{Path: tmp.whole, IsDynamic: isDyn(idx + 1), isTmpDir: true}, idx + 1, true
@@ -1328,10 +1475,10 @@ func matchPathFlag(
 	return TargetArg{}, idx, false
 }
 
-func matchValueFlag(valueFlags []string, args []string, idx int) (int, bool) {
+func matchValueFlag(valueFlags []string, args []string, idx int, caseInsensitive bool) (int, bool) {
 	arg := args[idx]
 	for _, vf := range valueFlags {
-		if arg == vf {
+		if flagEqual(arg, vf, caseInsensitive) {
 			return idx + 1, true
 		}
 
@@ -1348,7 +1495,29 @@ func matchValueFlag(valueFlags []string, args []string, idx int) (int, bool) {
 	return idx, false
 }
 
-func isPatternOrScriptFlag(arg string) bool {
+func matchSwitchFlag(switchFlags []string, arg string, caseInsensitive bool) bool {
+	for _, sf := range switchFlags {
+		if flagEqual(arg, sf, caseInsensitive) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func flagEqual(a, b string, caseInsensitive bool) bool {
+	if caseInsensitive {
+		return strings.EqualFold(a, b)
+	}
+
+	return a == b
+}
+
+func isPatternOrScriptFlag(arg string, caseInsensitive bool) bool {
+	if caseInsensitive && strings.EqualFold(arg, "-Pattern") {
+		return true
+	}
+
 	return arg == "-e" || arg == "-f" || arg == "--regexp" || arg == "--expression" ||
 		arg == "--file" || arg == "--from-file" ||
 		strings.HasPrefix(arg, "--regexp=") || strings.HasPrefix(arg, "--expression=") ||
@@ -1397,7 +1566,16 @@ func (g *Guard) PathPosture(targetPath string) (insideWorkspace bool, protected 
 // executable, argument, redirection, or command substitution references a
 // protected control-plane, secret, XDG policy, or sensitive host path.
 func (g *Guard) TouchesProtectedPath(cmdStr string) bool {
-	return TouchesProtectedPath(cmdStr, g.workspaceDir, g.homeDir)
+	if strings.TrimSpace(cmdStr) == "" || strings.TrimSpace(g.workspaceDir) == "" {
+		return false
+	}
+
+	chain, err := g.parseChain(cmdStr)
+	if err != nil {
+		return false
+	}
+
+	return chainTouchesProtectedPath(chain, g.workspaceDir, g.homeDir)
 }
 
 // evaluatePath classifies resolvedPath using g.EvaluatePath.
@@ -1546,6 +1724,10 @@ func TouchesProtectedPath(cmdStr, wsRoot, homeDir string) bool {
 		return false
 	}
 
+	return chainTouchesProtectedPath(chain, wsRoot, homeDir)
+}
+
+func chainTouchesProtectedPath(chain CommandChain, wsRoot, homeDir string) bool {
 	wsClean := fsutils.NormalizePath(wsRoot)
 
 	var checkChain func(ch CommandChain) bool
@@ -1652,6 +1834,7 @@ func tokenTouchesProtectedPath(token, wsClean, homeDir string) bool {
 
 var scriptInterpreters = map[string]bool{
 	"sh": true, "bash": true, "zsh": true, "dash": true, "ksh": true,
+	"pwsh": true, "powershell": true,
 	"python": true, "python2": true, "python3": true,
 	"node": true, "nodejs": true, "bun": true, "deno": true,
 	"ruby": true, "perl": true, "awk": true,
@@ -1683,6 +1866,29 @@ var scriptFileExtensions = map[string]bool{
 	".mjs": true, ".mts": true, ".cjs": true, ".cts": true,
 }
 
+// ExtractScriptPaths parses cmdStr using the Guard's configured shell flavor
+// and returns deduplicated local script paths invoked directly or via common
+// script interpreters.
+func (g *Guard) ExtractScriptPaths(cmdStr string) []string {
+	return g.ExtractScriptPathsInDir("", cmdStr)
+}
+
+// ExtractScriptPathsInDir parses cmdStr starting from dir using the Guard's
+// configured shell flavor and returns deduplicated local script paths.
+func (g *Guard) ExtractScriptPathsInDir(dir, cmdStr string) []string {
+	cmdStr = strings.TrimSpace(cmdStr)
+	if cmdStr == "" {
+		return nil
+	}
+
+	chain, err := g.parseChain(cmdStr)
+	if err != nil {
+		return nil
+	}
+
+	return extractScriptPathsFromChain(dir, chain)
+}
+
 // ExtractScriptPaths parses cmdStr and returns deduplicated local script paths
 // invoked directly (./scripts/foo.sh) or via common script interpreters
 // (python3 tools/gen.py, sh build.sh, awk -f script.awk).
@@ -1697,7 +1903,13 @@ func ExtractScriptPaths(cmdStr string) []string {
 		return nil
 	}
 
+	return extractScriptPathsFromChain("", chain)
+}
+
+func extractScriptPathsFromChain(dir string, chain CommandChain) []string {
 	var candidates []string
+
+	var dirStack []string
 
 	var collect func(ch CommandChain, cwd string, cwdKnown bool) (string, bool)
 	collect = func(ch CommandChain, cwd string, cwdKnown bool) (string, bool) {
@@ -1716,7 +1928,7 @@ func ExtractScriptPaths(cmdStr string) []string {
 					collect(*cmd.SubChain, cwd, cwdKnown)
 				}
 
-				if nextCwd, nextKnown, isCD := trackChainCD(cmd, cwd, cwdKnown); isCD {
+				if nextCwd, nextKnown, isLoc := trackChainLocation(cmd, cwd, cwdKnown, &dirStack); isLoc {
 					cwd, cwdKnown = nextCwd, nextKnown
 					continue
 				}
@@ -1732,13 +1944,40 @@ func ExtractScriptPaths(cmdStr string) []string {
 
 		return cwd, cwdKnown
 	}
-	collect(chain, "", true)
+
+	collect(chain, strings.TrimSpace(dir), true)
 
 	return candidates
 }
 
-func trackChainCD(cmd ParsedCommand, cwd string, cwdKnown bool) (string, bool, bool) {
-	if cmd.SubCommand != nil || strings.TrimSpace(cmd.Executable) != "cd" {
+func trackChainLocation(cmd ParsedCommand, cwd string, cwdKnown bool, dirStack *[]string) (string, bool, bool) {
+	if cmd.SubCommand != nil {
+		return cwd, cwdKnown, false
+	}
+
+	execName := strings.TrimSpace(cmd.Executable)
+	switch execName {
+	case "popd":
+		if len(*dirStack) == 0 {
+			return "", false, true
+		}
+
+		prev := (*dirStack)[len(*dirStack)-1]
+		*dirStack = (*dirStack)[:len(*dirStack)-1]
+
+		if prev == "" {
+			return "", false, true
+		}
+
+		return prev, true, true
+	case "pushd":
+		if cwdKnown {
+			*dirStack = append(*dirStack, cwd)
+		} else {
+			*dirStack = append(*dirStack, "")
+		}
+	case "cd":
+	default:
 		return cwd, cwdKnown, false
 	}
 
@@ -1869,6 +2108,8 @@ func scriptCandidateFromCommand(cmd ParsedCommand) string {
 		return awkScriptCandidate(curr)
 	case "bun", "deno":
 		return runtimeScriptCandidate(curr)
+	case "pwsh", "powershell":
+		return pwshScriptCandidate(curr)
 	case "sh", "bash", "zsh", "dash", "ksh":
 		return shellScriptCandidate(curr)
 	case "python", "python2", "python3":
@@ -1880,6 +2121,38 @@ func scriptCandidateFromCommand(cmd ParsedCommand) string {
 	default:
 		return ""
 	}
+}
+
+func pwshScriptCandidate(curr *ParsedCommand) string {
+	for i := 0; i < len(curr.Args); i++ {
+		arg := curr.Args[i]
+		dyn := i < len(curr.ArgsIsDynamic) && curr.ArgsIsDynamic[i]
+
+		if after, ok := strings.CutPrefix(arg, "-"); ok {
+			low := strings.ToLower(after)
+			if isPowerShellAbbrev(low, "file") && i+1 < len(curr.Args) {
+				if i+1 < len(curr.ArgsIsDynamic) && curr.ArgsIsDynamic[i+1] {
+					return ""
+				}
+
+				return curr.Args[i+1]
+			}
+
+			if isPwshCommandParam(arg) || isPwshEncodedCommandParam(arg) {
+				return ""
+			}
+
+			continue
+		}
+
+		if dyn {
+			return ""
+		}
+
+		return arg
+	}
+
+	return ""
 }
 
 func awkScriptCandidate(curr *ParsedCommand) string {

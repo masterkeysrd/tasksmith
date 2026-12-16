@@ -10,59 +10,68 @@ import (
 var (
 	// networkFetchers hold programs whose output is untrusted remote content.
 	networkFetchers = map[string]bool{
-		"curl":    true,
-		"wget":    true,
-		"nc":      true,
-		"ncat":    true,
-		"netcat":  true,
-		"socat":   true,
-		"telnet":  true,
-		"ssh":     true,
-		"aria2c":  true,
-		"http":    true,
-		"https":   true,
-		"fetch":   true,
-		"ftp":     true,
-		"lftp":    true,
-		"tftp":    true,
-		"lwp-get": true,
+		"curl":              true,
+		"wget":              true,
+		"invoke-webrequest": true,
+		"iwr":               true,
+		"invoke-restmethod": true,
+		"irm":               true,
+		"nc":                true,
+		"ncat":              true,
+		"netcat":            true,
+		"socat":             true,
+		"telnet":            true,
+		"ssh":               true,
+		"aria2c":            true,
+		"http":              true,
+		"https":             true,
+		"fetch":             true,
+		"ftp":               true,
+		"lftp":              true,
+		"tftp":              true,
+		"lwp-get":           true,
 	}
 
 	// textExecutors hold programs that run the text they are given as code:
 	// shells, language interpreters, and the builtins that evaluate strings.
 	textExecutors = map[string]bool{
-		"sh":         true,
-		"bash":       true,
-		"zsh":        true,
-		"dash":       true,
-		"ksh":        true,
-		"ash":        true,
-		"fish":       true,
-		"csh":        true,
-		"tcsh":       true,
-		"python":     true,
-		"python2":    true,
-		"python3":    true,
-		"pypy":       true,
-		"pypy3":      true,
-		"node":       true,
-		"nodejs":     true,
-		"deno":       true,
-		"bun":        true,
-		"ruby":       true,
-		"perl":       true,
-		"php":        true,
-		"lua":        true,
-		"luajit":     true,
-		"tclsh":      true,
-		"Rscript":    true,
-		"osascript":  true,
-		"pwsh":       true,
-		"powershell": true,
-		"eval":       true,
-		"source":     true,
-		".":          true,
-		"xargs":      true,
+		"sh":                true,
+		"bash":              true,
+		"zsh":               true,
+		"dash":              true,
+		"ksh":               true,
+		"ash":               true,
+		"fish":              true,
+		"csh":               true,
+		"tcsh":              true,
+		"python":            true,
+		"python2":           true,
+		"python3":           true,
+		"pypy":              true,
+		"pypy3":             true,
+		"node":              true,
+		"nodejs":            true,
+		"deno":              true,
+		"bun":               true,
+		"ruby":              true,
+		"perl":              true,
+		"php":               true,
+		"lua":               true,
+		"luajit":            true,
+		"tclsh":             true,
+		"Rscript":           true,
+		"osascript":         true,
+		"pwsh":              true,
+		"powershell":        true,
+		"cmd":               true,
+		"invoke-expression": true,
+		"iex":               true,
+		"invoke-command":    true,
+		"icm":               true,
+		"eval":              true,
+		"source":            true,
+		".":                 true,
+		"xargs":             true,
 	}
 
 	// commandWrappers run the program named by one of their arguments.
@@ -250,4 +259,81 @@ func stmtExecutesFetchedText(stmt *syntax.Stmt) bool {
 	})
 
 	return found
+}
+
+// chainHasDangerousCombination reports whether any pipeline or command
+// substitution in chain feeds untrusted network fetcher output into an executor.
+func chainHasDangerousCombination(chain CommandChain) bool {
+	for _, p := range chain.Pipelines {
+		fetched := false
+
+		for _, cmd := range p.Commands {
+			if cmd.group != nil && chainHasDangerousCombination(*cmd.group) {
+				return true
+			}
+
+			if cmd.Subshell != nil && chainHasDangerousCombination(*cmd.Subshell) {
+				return true
+			}
+
+			if cmd.SubChain != nil && chainHasDangerousCombination(*cmd.SubChain) {
+				return true
+			}
+
+			if !isPipe(cmd.precedingOperator) {
+				fetched = false
+			}
+
+			if fetched && (cmd.execIsDynamic || chainCmdRuns(cmd, textExecutors)) {
+				return true
+			}
+
+			if (cmd.execIsDynamic || chainCmdRuns(cmd, textExecutors)) &&
+				substListHasCall(cmd.SubstCommands, networkFetchers) {
+				return true
+			}
+
+			if chainCmdRuns(cmd, networkFetchers) {
+				fetched = true
+			}
+		}
+	}
+
+	return false
+}
+
+func chainCmdRuns(cmd ParsedCommand, set map[string]bool) bool {
+	if cmd.Executable == "" {
+		return false
+	}
+
+	name := strings.ToLower(stripWindowsBinaryExt(path.Base(strings.ReplaceAll(cmd.Executable, `\`, "/"))))
+	if set[name] {
+		return true
+	}
+
+	if commandWrappers[name] {
+		for _, arg := range cmd.Args {
+			argBase := strings.ToLower(stripWindowsBinaryExt(path.Base(strings.ReplaceAll(arg, `\`, "/"))))
+			if set[argBase] {
+				return true
+			}
+		}
+	}
+
+	if cmd.SubCommand != nil {
+		return chainCmdRuns(*cmd.SubCommand, set)
+	}
+
+	return false
+}
+
+func substListHasCall(cmds []ParsedCommand, set map[string]bool) bool {
+	for _, c := range cmds {
+		if chainCmdRuns(c, set) || substListHasCall(c.SubstCommands, set) {
+			return true
+		}
+	}
+
+	return false
 }
