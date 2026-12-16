@@ -1,7 +1,9 @@
 package components
 
 import (
+	"cmp"
 	"fmt"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -9,6 +11,7 @@ import (
 	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/shell"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 )
@@ -134,6 +137,7 @@ var SettingsGeneralPage = kx.FC("SettingsGeneralPage", func(p settingsPageData) 
 	)
 
 	tipsItem := buildTipsItem(p.Response, p.Ctx.Scope, submitPatch)
+	shellItem := buildShellItem(p.Doc, p.Response, p.Ctx, submitPatch)
 
 	return renderWithScopeHeader(
 		p.ScopePath,
@@ -143,7 +147,7 @@ var SettingsGeneralPage = kx.FC("SettingsGeneralPage", func(p settingsPageData) 
 			HeaderLabel:     "Setting",
 			HeaderEffective: "Effective",
 			HeaderOverride:  p.Ctx.ScopeTitle + " override",
-			Items:           []uicomponents.SettingItem{commitItem, prItem, tipsItem},
+			Items:           []uicomponents.SettingItem{commitItem, prItem, tipsItem, shellItem},
 			Width:           p.Ctx.Width,
 			OnSwitchScope:   p.Ctx.SwitchScope,
 			OnClearError:    p.OnClearError,
@@ -416,6 +420,109 @@ func buildTipsItem(
 	}
 }
 
+func buildShellItem(
+	doc api.Settings,
+	resp api.SettingsResponse,
+	ctx ScopedEditorContext,
+	submitPatch func(api.UpdateSettingsRequest),
+) uicomponents.SettingItem {
+	effVal := effectiveShellValue(resp.Effective, resp.Defaults.ShellDefault)
+	scopeVal := scopeShellValue(doc)
+
+	effTone := uicomponents.ToneAccent
+	if effVal != api.DefaultShell {
+		effTone = uicomponents.ToneSuccess
+	}
+
+	overCell := "inherited"
+	if scopeVal != nil && strings.TrimSpace(*scopeVal) != "" {
+		overCell = strings.TrimSpace(*scopeVal)
+	}
+
+	initial := effVal
+	if scopeVal != nil && strings.TrimSpace(*scopeVal) != "" {
+		initial = strings.TrimSpace(*scopeVal)
+	}
+
+	return uicomponents.SettingItem{
+		ID:            "shell",
+		Label:         "Shell",
+		Description:   "Shell executable used by the bash tool (auto, preset, or custom path).",
+		Key:           "shell.program",
+		Effective:     effVal,
+		EffectiveTone: effTone,
+		Override:      overCell,
+		Preview:       "effective: " + effVal,
+		CanEdit:       true,
+		EditTitle:     fmt.Sprintf("Edit Shell (%s):", ctx.ScopeTitle),
+		InitialValue:  initial,
+		Placeholder:   cmp.Or(resp.Defaults.ShellDefault, api.DefaultShell),
+		EditHelper:    "Enter auto, a preset (pwsh, powershell, git-bash), or an executable name/path.",
+		Validate: func(val string) string {
+			if _, err := shell.ValidatePreference(val); err != nil {
+				return err.Error()
+			}
+
+			return ""
+		},
+		OnToggle: func() {
+			next := nextShellPreset(initial, runtime.GOOS)
+			submitPatch(api.UpdateSettingsRequest{
+				Scope: ctx.Scope,
+				Shell: &api.ShellPatch{Program: api.PatchSet(next)},
+			})
+		},
+		OnEdit: func(val string) {
+			norm, err := shell.ValidatePreference(val)
+			if err != nil {
+				return
+			}
+
+			submitPatch(api.UpdateSettingsRequest{
+				Scope: ctx.Scope,
+				Shell: &api.ShellPatch{Program: api.PatchSet(norm)},
+			})
+		},
+		OnReset: func() {
+			submitPatch(api.UpdateSettingsRequest{
+				Scope: ctx.Scope,
+				Shell: &api.ShellPatch{Program: api.PatchReset[string]()},
+			})
+		},
+	}
+}
+
+func nextShellPreset(current, goos string) string {
+	presets := []string{api.DefaultShell, "bash", "sh"}
+	if goos == "windows" {
+		presets = []string{api.DefaultShell, shell.PrefPwsh, shell.PrefPowerShell, shell.PrefGitBash}
+	}
+
+	for i, preset := range presets {
+		if strings.EqualFold(strings.TrimSpace(current), preset) {
+			return presets[(i+1)%len(presets)]
+		}
+	}
+
+	return presets[0]
+}
+
+func scopeShellValue(doc api.Settings) *string {
+	if doc.Shell == nil {
+		return nil
+	}
+
+	return doc.Shell.Program
+}
+
+func effectiveShellValue(eff api.Settings, def string) string {
+	if eff.Shell != nil && eff.Shell.Program != nil && strings.TrimSpace(*eff.Shell.Program) != "" {
+		return strings.TrimSpace(*eff.Shell.Program)
+	}
+
+	return cmp.Or(strings.TrimSpace(def), api.DefaultShell)
+}
+
 func validateSingleLine(noun string) func(string) string {
 	return func(val string) string {
 		trimmed := strings.TrimSpace(val)
@@ -543,6 +650,13 @@ func resolvedSettingsSections(resp api.SettingsResponse) []uicomponents.KVSectio
 		tipsVal, tipsTone = "on", uicomponents.ToneSuccess
 	}
 
+	shellVal := effectiveShellValue(resp.Effective, resp.Defaults.ShellDefault)
+
+	shellTone := uicomponents.ToneAccent
+	if shellVal != api.DefaultShell {
+		shellTone = uicomponents.ToneSuccess
+	}
+
 	var featureRows []uicomponents.SectionRow
 	if len(resp.Defaults.PromptFeatures) == 0 {
 		featureRows = []uicomponents.SectionRow{
@@ -598,6 +712,12 @@ func resolvedSettingsSections(resp api.SettingsResponse) []uicomponents.KVSectio
 			Title: "CLI",
 			Rows: []uicomponents.SectionRow{
 				{Key: "Interactive tips:", Value: tipsVal, Tone: tipsTone},
+			},
+		},
+		{
+			Title: "Shell",
+			Rows: []uicomponents.SectionRow{
+				{Key: "Shell:", Value: shellVal, Tone: shellTone},
 			},
 		},
 		{

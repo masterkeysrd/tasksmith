@@ -95,6 +95,9 @@ Optional JSON settings for daemon-wide runtime preferences and global CLI user p
   "cli": {
     "tips": true
   },
+  "shell": {
+    "program": "auto"
+  },
   "prompts": {
     "features": {
       "mermaid": true,
@@ -112,6 +115,7 @@ Optional JSON settings for daemon-wide runtime preferences and global CLI user p
 | `attribution.commit` | string (optional) | `""` (disabled) | Trailer appended to `git commit` guidance in the `bash` tool. Omit to inherit from global; set to `""` to explicitly disable and instruct agents not to add AI co-author trailers. |
 | `attribution.pr` | string (optional) | `""` (disabled) | Footer appended below a `---` rule in `gh pr create` guidance. Omit to inherit from global; set to `""` to explicitly disable PR attribution footers. |
 | `cli.tips` | boolean (optional) | `true` (enabled) | Global CLI preference controlling interactive tips above the composer (draft/streaming workflow hints plus idle-session `/compact` after 3m and `/clear` after 1h nudges). Toggled live with `/tips [on\|off]`. |
+| `shell.program` | string (optional) | `"auto"` | Shell executable preference used by the `bash` tool: `"auto"`, `"pwsh"`, `"powershell"`, `"git-bash"`, or a custom executable name/path. On Windows, `"auto"` probes `pwsh.exe` → `powershell.exe` → Git Bash (excluding WSL `System32\bash.exe`); on Unix, `"auto"` uses `sh -c`. Can be overridden per process with `TASKSMITH_SHELL`. |
 | `prompts.features` | `map[string]bool` (optional) | `{"mermaid": true, "math": true}` | Per-feature toggles for built-in `<output_capabilities>` guidance injected into top-level human-facing session system prompts (`mermaid` fenced diagrams and `math` LaTeX notation). Omitted keys inherit from global or built-in defaults; set a key to `false` to disable it. Unknown keys are ignored. |
 | `prompts.append` | `string[]` (optional) | `[]` | Extra user-supplied instructions injected into top-level human-facing session system prompts inside `<user_instructions>`. Blank entries are skipped; global and project entries are trimmed and concatenated in scope order (global then project). |
 

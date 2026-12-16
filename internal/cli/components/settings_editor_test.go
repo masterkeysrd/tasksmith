@@ -19,6 +19,7 @@ func sampleSettingsResponse() api.SettingsResponse {
 	prGlobal := api.DefaultPRAttribution
 	commitProj := ""
 	tipsGlobal := true
+	shellGlobal := "pwsh"
 
 	return api.SettingsResponse{
 		Global: api.Settings{
@@ -30,7 +31,8 @@ func sampleSettingsResponse() api.SettingsResponse {
 				Features: map[string]bool{"mermaid": false},
 				Append:   []string{"Global instruction one."},
 			},
-			CLI: &api.CLISettings{Tips: &tipsGlobal},
+			CLI:   &api.CLISettings{Tips: &tipsGlobal},
+			Shell: &api.ShellSettings{Program: &shellGlobal},
 		},
 		Project: api.Settings{
 			Attribution: &api.AttributionSettings{
@@ -50,7 +52,8 @@ func sampleSettingsResponse() api.SettingsResponse {
 				Features: map[string]bool{"mermaid": true, "math": true},
 				Append:   []string{"Global instruction one.", "Project instruction one."},
 			},
-			CLI: &api.CLISettings{Tips: &tipsGlobal},
+			CLI:   &api.CLISettings{Tips: &tipsGlobal},
+			Shell: &api.ShellSettings{Program: &shellGlobal},
 		},
 		Defaults: api.SettingsDefaults{
 			CommitAttribution: api.DefaultCommitAttribution,
@@ -67,7 +70,8 @@ func sampleSettingsResponse() api.SettingsResponse {
 					Description:    "Enable LaTeX math formatting guidance ($...$ and $$...$$).",
 				},
 			},
-			TipsDefault: true,
+			TipsDefault:  true,
+			ShellDefault: api.DefaultShell,
 		},
 		Paths: api.SettingsPaths{
 			Global:  "~/.config/tasksmith/settings.json",
@@ -155,6 +159,8 @@ func TestSettingsConfigEditorGeneralTabAndScopeSwitch(t *testing.T) {
 		"inherited",
 		"Interactive CLI tips",
 		"global-only",
+		"Shell",
+		"pwsh",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q in General tab:\n%s", want, out)
@@ -358,10 +364,85 @@ func TestSettingsConfigEditorPromptsAndInstructionsAndEffectiveTabs(t *testing.T
 	app.Press(key.Key{Code: '4', Text: "4"})
 	app.WaitFor(func(txt string) bool {
 		return strings.Contains(txt, "[4 Effective]") &&
+			strings.Contains(txt, "Shell:") &&
+			strings.Contains(txt, "pwsh") &&
 			strings.Contains(txt, "Prompt features") &&
 			strings.Contains(txt, "Appended instructions") &&
 			strings.Contains(txt, "Global instruction one.")
 	})
+}
+
+func TestSettingsConfigEditorShellCycleEditAndReset(t *testing.T) {
+	st := testStore(t)
+	rec := &settingsPatchRecorder{}
+
+	resp := sampleSettingsResponse()
+	auto := api.DefaultShell
+	resp.Global.Shell = nil
+	resp.Effective.Shell = &api.ShellSettings{Program: &auto}
+
+	app := renderSettingsEditor(t, st, SettingsConfigEditorProps{
+		Response: resp,
+		OnPatch:  rec.patch,
+	})
+
+	// Navigate to Shell row (index 3).
+	app.Press(key.Key{Code: key.KeyDown})
+	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "key: attribution.pr") })
+	app.Press(key.Key{Code: key.KeyDown})
+	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "key: cli.tips") })
+	app.Press(key.Key{Code: key.KeyDown})
+	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "key: shell.program") })
+
+	// Space cycles from "auto" to the first OS preset.
+	app.Press(key.Key{Code: ' ', Text: " "})
+	app.WaitFor(func(_ string) bool { return rec.count() == 1 })
+
+	p := rec.last()
+	if p.Scope != api.ScopeProject ||
+		p.Shell == nil ||
+		!p.Shell.Program.Set ||
+		p.Shell.Program.Value == nil ||
+		*p.Shell.Program.Value == "" {
+		t.Fatalf("unexpected shell cycle patch: %+v", p)
+	}
+
+	// 'e' opens inline custom path edit.
+	app.Press(key.Key{Code: 'e', Text: "e"})
+	app.WaitFor(func(txt string) bool {
+		return strings.Contains(txt, "Edit Shell (Project):")
+	})
+
+	// Clear existing "auto" text and enter custom path.
+	for range len("auto") {
+		app.Press(key.Key{Code: key.KeyBackspace})
+	}
+
+	app.Type("/opt/bin/zsh")
+	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "/opt/bin/zsh") })
+
+	app.Press(key.Key{Code: key.KeyEnter})
+	app.WaitFor(func(txt string) bool {
+		return rec.count() == 2 && !strings.Contains(txt, "Edit Shell (Project):")
+	})
+
+	p = rec.last()
+	if p.Scope != api.ScopeProject ||
+		p.Shell == nil ||
+		!p.Shell.Program.Set ||
+		p.Shell.Program.Value == nil ||
+		*p.Shell.Program.Value != "/opt/bin/zsh" {
+		t.Fatalf("unexpected shell edit patch: %+v", p)
+	}
+
+	// 'r' resets shell override to inherit.
+	app.Press(key.Key{Code: 'r', Text: "r"})
+	app.WaitFor(func(_ string) bool { return rec.count() == 3 })
+
+	p = rec.last()
+	if p.Scope != api.ScopeProject || p.Shell == nil || !p.Shell.Program.Set || p.Shell.Program.Value != nil {
+		t.Fatalf("unexpected shell reset patch: %+v", p)
+	}
 }
 
 func TestSettingsConfigEditorNarrowRender(t *testing.T) {
