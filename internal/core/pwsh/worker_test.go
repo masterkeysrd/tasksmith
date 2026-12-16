@@ -320,4 +320,21 @@ func TestWorkerRealIntegration(t *testing.T) {
 	if err != nil || !unsafeInst.HasDotNetCall {
 		t.Fatalf("expected HasDotNetCall=true for arbitrary instance method, got %+v, err=%v", unsafeInst, err)
 	}
+
+	guardCmd := `go test ./a; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; go test ./b; exit $LASTEXITCODE`
+
+	guardRes, err := worker.Parse(t.Context(), guardCmd)
+	if err != nil || !guardRes.HasControlFlow || !guardRes.ControlFlowIsExitGuardOnly || guardRes.HasNonCommandStmt {
+		t.Fatalf("expected exit-guard-only control flow, got %+v, err=%v", guardRes, err)
+	}
+
+	badIfRes, err := worker.Parse(t.Context(), `if ($LASTEXITCODE -ne 0) { Write-Output bad; exit 1 }; go test ./...`)
+	if err != nil || !badIfRes.HasControlFlow || badIfRes.ControlFlowIsExitGuardOnly || !badIfRes.HasNonCommandStmt {
+		t.Fatalf("expected non-guard control flow disqualified, got %+v, err=%v", badIfRes, err)
+	}
+
+	exprPipeRes, err := worker.Parse(t.Context(), `"hello" | git commit -F -`)
+	if err != nil || !exprPipeRes.HasNonCommandStmt {
+		t.Fatalf("expected HasNonCommandStmt=true for string expression pipeline, got %+v, err=%v", exprPipeRes, err)
+	}
 }

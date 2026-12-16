@@ -26,6 +26,9 @@ $tMember     = [System.Management.Automation.Language.MemberExpressionAst]
 $tTypeExpr   = [System.Management.Automation.Language.TypeExpressionAst]
 $tAssign     = [System.Management.Automation.Language.AssignmentStatementAst]
 $tSubExpr    = [System.Management.Automation.Language.SubExpressionAst]
+$tIfStmt     = [System.Management.Automation.Language.IfStatementAst]
+$tExitStmt   = [System.Management.Automation.Language.ExitStatementAst]
+$tBinExpr    = [System.Management.Automation.Language.BinaryExpressionAst]
 
 $tControlFlow = @(
     [System.Management.Automation.Language.IfStatementAst]
@@ -43,6 +46,8 @@ $tControlFlow = @(
 
 $tkAmp = [System.Management.Automation.Language.TokenKind]::Ampersand
 $tkDot = [System.Management.Automation.Language.TokenKind]::Dot
+$tkIne = [System.Management.Automation.Language.TokenKind]::Ine
+$tkIgt = [System.Management.Automation.Language.TokenKind]::Igt
 
 # ---------------------------------------------------------------------------
 # Benign .NET member allowlists (everything else fails closed as HasDotNetCall)
@@ -136,6 +141,130 @@ function Test-ControlFlowAst {
         if ($Node -is $cfType) {
             return $true
         }
+    }
+
+    return $false
+}
+
+function Test-LastExitCodeVar {
+    param($Expr)
+
+    return ($Expr -is $tVar) -and
+        (-not $Expr.Splatted) -and
+        ([string]::IsNullOrEmpty($Expr.VariablePath.DriveName)) -and
+        ($Expr.VariablePath.UserPath -ieq 'LASTEXITCODE')
+}
+
+function Test-SimpleExitStmt {
+    param($Stmt)
+
+    if (-not ($Stmt -is $tExitStmt)) {
+        return $false
+    }
+
+    if ($null -eq $Stmt.Pipeline) {
+        return $true
+    }
+
+    if (-not ($Stmt.Pipeline -is $tPipe) -or $Stmt.Pipeline.PipelineElements.Count -ne 1) {
+        return $false
+    }
+
+    $elem = $Stmt.Pipeline.PipelineElements[0]
+    if (-not ($elem -is $tCmdExpr) -or $elem.Redirections.Count -ne 0) {
+        return $false
+    }
+
+    return (Test-LastExitCodeVar $elem.Expression) -or ($elem.Expression -is $tConst)
+}
+
+function Test-ExitCodeGuardAst {
+    param($Node)
+
+    if (-not ($Node -is $tIfStmt)) {
+        return $false
+    }
+
+    if ($Node.Clauses.Count -ne 1 -or $null -ne $Node.ElseClause) {
+        return $false
+    }
+
+    $cond = $Node.Clauses[0].Item1
+    $body = $Node.Clauses[0].Item2
+
+    if (-not ($cond -is $tPipe) -or $cond.PipelineElements.Count -ne 1) {
+        return $false
+    }
+
+    $condElem = $cond.PipelineElements[0]
+    if (-not ($condElem -is $tCmdExpr) -or $condElem.Redirections.Count -ne 0) {
+        return $false
+    }
+
+    $bin = $condElem.Expression
+    if (-not ($bin -is $tBinExpr)) {
+        return $false
+    }
+
+    if ($bin.Operator -ne $tkIne -and $bin.Operator -ne $tkIgt) {
+        return $false
+    }
+
+    if (-not (Test-LastExitCodeVar $bin.Left)) {
+        return $false
+    }
+
+    if (-not ($bin.Right -is $tConst) -or ($bin.Right.Value -ne 0)) {
+        return $false
+    }
+
+    if ($null -ne $body.Traps -and $body.Traps.Count -gt 0) {
+        return $false
+    }
+
+    if ($body.Statements.Count -ne 1) {
+        return $false
+    }
+
+    return Test-SimpleExitStmt $body.Statements[0]
+}
+
+function Test-SimpleCommandStatement {
+    param($Stmt)
+
+    if (Test-ExitCodeGuardAst $Stmt) {
+        return $true
+    }
+
+    if (Test-SimpleExitStmt $Stmt) {
+        return $true
+    }
+
+    if ($null -ne $tPipeChain -and ($Stmt -is $tPipeChain)) {
+        if ($Stmt.Background) {
+            return $false
+        }
+
+        return (Test-SimpleCommandStatement $Stmt.LhsPipelineChain) -and
+            (Test-SimpleCommandStatement $Stmt.RhsPipeline)
+    }
+
+    if ($Stmt -is $tPipe) {
+        if ($Stmt.PSObject.Properties['Background'] -and $Stmt.Background) {
+            return $false
+        }
+
+        if ($Stmt.PipelineElements.Count -eq 0) {
+            return $false
+        }
+
+        foreach ($el in $Stmt.PipelineElements) {
+            if (-not ($el -is $tCmd)) {
+                return $false
+            }
+        }
+
+        return $true
     }
 
     return $false
@@ -396,14 +525,16 @@ function Convert-ScriptToAstSummary {
         }
     }
 
-    $hasDotNet   = $false
-    $hasDynCall  = $false
-    $hasSBExec   = $false
-    $hasAssign   = $false
-    $hasEnvWrite = $false
-    $hasSubExpr  = $false
-    $hasCtrlFlow = $false
-    $envWrites   = New-Object System.Collections.Generic.List[string]
+    $hasDotNet        = $false
+    $hasDynCall       = $false
+    $hasSBExec        = $false
+    $hasAssign        = $false
+    $hasEnvWrite      = $false
+    $hasSubExpr       = $false
+    $hasCtrlFlow      = $false
+    $hasNonGuardCtrl  = $false
+    $hasNonCmdStmt    = $false
+    $envWrites        = New-Object System.Collections.Generic.List[string]
 
     foreach ($node in $ast.FindAll({ param($n) $true }, $true)) {
         if ($node -is $tInvokeMem) {
@@ -431,6 +562,28 @@ function Convert-ScriptToAstSummary {
             $hasSubExpr = $true
         } elseif (Test-ControlFlowAst $node) {
             $hasCtrlFlow = $true
+            if (-not (Test-ExitCodeGuardAst $node)) {
+                $hasNonGuardCtrl = $true
+            }
+        }
+    }
+
+    if ($null -ne $ast.ParamBlock -or
+        $null -ne $ast.BeginBlock -or
+        $null -ne $ast.ProcessBlock -or
+        $null -ne $ast.DynamicParamBlock -or
+        $null -eq $ast.EndBlock) {
+        $hasNonCmdStmt = $true
+    } else {
+        if ($null -ne $ast.EndBlock.Traps -and $ast.EndBlock.Traps.Count -gt 0) {
+            $hasNonCmdStmt = $true
+        }
+
+        foreach ($stmt in $ast.EndBlock.Statements) {
+            if (-not (Test-SimpleCommandStatement $stmt)) {
+                $hasNonCmdStmt = $true
+                break
+            }
         }
     }
 
@@ -446,16 +599,18 @@ function Convert-ScriptToAstSummary {
     }
 
     return @{
-        parse_errors          = $errCount
-        commands              = $cmds
-        has_dotnet_call       = $hasDotNet
-        has_dynamic_call      = $hasDynCall
-        has_script_block_exec = $hasSBExec
-        has_assignment        = $hasAssign
-        has_env_write         = $hasEnvWrite
-        env_writes            = $envWrites
-        has_sub_expression    = $hasSubExpr
-        has_control_flow      = $hasCtrlFlow
+        parse_errors                   = $errCount
+        commands                       = $cmds
+        has_dotnet_call                = $hasDotNet
+        has_dynamic_call               = $hasDynCall
+        has_script_block_exec          = $hasSBExec
+        has_assignment                 = $hasAssign
+        has_env_write                  = $hasEnvWrite
+        env_writes                     = $envWrites
+        has_sub_expression             = $hasSubExpr
+        has_control_flow               = $hasCtrlFlow
+        control_flow_is_exit_guard_only = ($hasCtrlFlow -and -not $hasNonGuardCtrl)
+        has_non_command_stmt           = $hasNonCmdStmt
     }
 }
 

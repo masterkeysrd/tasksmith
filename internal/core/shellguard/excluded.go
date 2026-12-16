@@ -358,7 +358,7 @@ func argvMatchesExcludedPattern(argv []string, pattern string) bool {
 }
 
 func matchChainExcludedCommand(chain CommandChain, patterns []string) bool {
-	if len(patterns) == 0 || chain.IsCompound || chain.Opaque || len(chain.Pipelines) == 0 {
+	if len(patterns) == 0 || chain.excludeBlocked || chain.Opaque || len(chain.Pipelines) == 0 {
 		return false
 	}
 
