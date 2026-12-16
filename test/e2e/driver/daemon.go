@@ -71,7 +71,7 @@ func (d *Daemon) Run(t testing.TB, args ...string) (CmdResult, error) {
 		args = append(slices.Clone(args), "--socket", d.driver.env.socket)
 	}
 
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
 
 	return capture(d.driver, d.command(ctx, args))

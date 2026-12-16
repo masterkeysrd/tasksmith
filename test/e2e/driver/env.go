@@ -71,6 +71,20 @@ func NewEnvironment() (*Environment, error) {
 		return nil, fmt.Errorf("build tasksmith: %w: %s", err, out)
 	}
 
+	// Warm up the freshly built binary before tests start so OS first-launch
+	// scanning (such as Windows Defender on CI) does not eat into per-command
+	// test timeouts.
+	if runtime.GOOS == "windows" {
+		warmCtx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+
+		warmCmd := exec.CommandContext(warmCtx, env.binary, "version")
+		if out, err := warmCmd.CombinedOutput(); err != nil {
+			_ = env.Close()
+			return nil, fmt.Errorf("warm up tasksmith binary: %w: %s", err, out)
+		}
+	}
+
 	return env, nil
 }
 
