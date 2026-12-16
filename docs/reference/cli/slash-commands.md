@@ -26,7 +26,7 @@ The session status shows the model resolved by the daemon and the thinking that 
 | **`/revert`** | | `[path] [entry_id]` | Reverts uncommitted file mutations for a specific file, change entry, or the entire session. |
 | **`/permissions`** | `/perm`, `/perms` | *(none)* | Opens the interactive permissions browser to inspect and edit project and global allow/deny rules. |
 | **`/sandbox`** | | *(none)* | Opens the interactive sandbox configuration editor to inspect host kernel sandboxing and edit project/global isolation settings. See [Sandbox Editor](#sandbox-editor-sandbox). |
-| **`/settings`** | `/config` | *(none)* | Opens the interactive settings editor to inspect and edit global and project `settings.json` preferences (`attribution`, `prompts`, `cli.tips`). See [Settings Editor](#settings-editor-settings). |
+| **`/settings`** | `/config` | *(none)* | Opens the interactive settings editor to inspect and edit global and project `settings.json` preferences (`attribution`, `prompts`, `cli.tips`, `shell.program`). See [Settings Editor](#settings-editor-settings). |
 | **`/tasks`** | | *(none)* | Opens the background task manager to inspect running commands and stream task logs. |
 | **`/subagents`** | `/subagent` | *(none)* | Opens the interactive subagent browser to inspect running and completed subagents, view live outputs, or terminate tasks. |
 | **`/compact`** | | `[focus]` | Compacts conversation history to free context window space, with optional focus instructions. Requires pending permissions and questions to be resolved first. |
@@ -381,10 +381,10 @@ A four-tab editor over global and project `settings.json` preferences, backed by
 
 | Tab | Content |
 | :--- | :--- |
-| **General** (`1 General`) | Aligned table (`Setting`, `Effective`, `<Scope> override`) for `attribution.commit`, `attribution.pr`, and `cli.tips`. Toggle attribution between the default trailer/footer and explicit disabled (`""`), edit custom text inline (`e`), or reset (`r`/`x`/`Backspace`/`Delete`) to remove the scope key and inherit. `cli.tips` is global-only: Project scope shows it locked (`global-only`), while Global scope toggles or resets it directly. |
+| **General** (`1 General`) | Aligned table (`Setting`, `Effective`, `<Scope> override`) for `attribution.commit`, `attribution.pr`, global-only `cli.tips`, and `shell.program`. Toggle attribution between the default trailer/footer and explicit disabled (`""`), cycle `shell.program` presets (`auto`/`pwsh`/`powershell`/`git-bash` on Windows, `auto`/`bash`/`sh` on Unix), edit custom attribution or `shell.program` paths inline (`e`), or reset (`r`/`x`/`Backspace`/`Delete`) to remove the scope key and inherit. `cli.tips` is global-only: Project scope shows it locked (`global-only`), while Global scope toggles or resets it directly. |
 | **Prompts** (`2 Prompts`) | Dynamic built-in `prompts.features` toggles (`mermaid`, `math`, etc. driven by daemon metadata) showing effective state (`on`/`off`) and scope override (`true`/`false`/`inherited`), with toggle and reset-to-inherit actions. |
 | **Instructions** (`3 Instructions (<n>)`) | Manage `prompts.append` instruction lines for the active scope: add (`a`), edit (`e`), delete (`d`), or reset (`r`/`x`). In Project scope, global lines appear below under `Inherited from Global (<n>)`. |
-| **Effective** (`4 Effective`) | Read-only scrollable preview of resolved effective attribution, `cli.tips`, prompt feature flags, concatenated `prompts.append` lines (global then project), and portable `Global`/`Project` file paths. |
+| **Effective** (`4 Effective`) | Read-only scrollable preview of resolved effective attribution, `cli.tips`, `shell.program`, prompt feature flags, concatenated `prompts.append` lines (global then project), and portable `Global`/`Project` file paths. |
 
 [Keyboard shortcuts](./keybindings.md#settings-editor-settings).
 
