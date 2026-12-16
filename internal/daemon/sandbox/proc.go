@@ -6,17 +6,19 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/masterkeysrd/tasksmith/internal/core/shell"
 )
 
-const defaultSafePath = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin"
+const defaultSafePath = shell.DefaultUnixSafePath
 
 // sandboxProc implements the Proc capability.
 type sandboxProc struct {
@@ -37,6 +39,7 @@ func (p *sandboxProc) resolveWorkDir(dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+
 	target := filepath.Join(p.s.workDir, rel)
 
 	info, err := p.s.root.Stat(rel)
@@ -55,65 +58,131 @@ func (p *sandboxProc) resolveWorkDir(dir string) (string, error) {
 // Config.Env and Command.Env without ever inspecting os.Environ() or os.Getenv().
 // An unsandboxed command runs directly on the host, so it keeps host HOME and
 // temp/cache semantics like ModeLocal instead of the confined sandbox temp dir.
-func (p *sandboxProc) buildEnv(cmdEnv map[string]string, workDir string, unsandboxed bool) ([]string, string) {
-	merged := make(map[string]string, len(p.s.cfg.Env)+len(cmdEnv)+8)
-	maps.Copy(merged, p.s.cfg.Env)
-	maps.Copy(merged, cmdEnv)
+func (p *sandboxProc) buildEnv(cmdEnv map[string]string, workDir string, unsandboxed bool) ([]string, string, string) {
+	isWin := runtime.GOOS == "windows"
+	merged := make(map[string]string, len(p.s.cfg.Env)+len(cmdEnv)+10)
+	keyOrder := make(map[string]string, len(p.s.cfg.Env)+len(cmdEnv)+10)
 
-	if _, ok := merged["PATH"]; !ok {
-		merged["PATH"] = defaultSafePath
+	setEnv := func(k, v string) {
+		if !isWin {
+			merged[k] = v
+			return
+		}
+
+		lower := strings.ToLower(k)
+		if prev, exists := keyOrder[lower]; exists && prev != k {
+			delete(merged, prev)
+		}
+
+		keyOrder[lower] = k
+		merged[k] = v
 	}
 
-	if _, ok := merged["HOME"]; !ok {
+	getEnv := func(k string) (string, bool) {
+		if !isWin {
+			v, ok := merged[k]
+			return v, ok
+		}
+
+		lower := strings.ToLower(k)
+		if realKey, ok := keyOrder[lower]; ok {
+			return merged[realKey], true
+		}
+
+		return "", false
+	}
+
+	for k, v := range p.s.cfg.Env {
+		setEnv(k, v)
+	}
+
+	for k, v := range cmdEnv {
+		setEnv(k, v)
+	}
+
+	if _, ok := getEnv("PATH"); !ok {
+		if isWin {
+			setEnv("PATH", shell.DefaultWindowsSafePath(func(k string) string {
+				v, _ := getEnv(k)
+				return v
+			}))
+		} else {
+			setEnv("PATH", defaultSafePath)
+		}
+	}
+
+	if isWin {
+		if _, ok := getEnv("SystemRoot"); !ok {
+			sysRoot := strings.TrimSpace(os.Getenv("SystemRoot"))
+			if sysRoot == "" {
+				sysRoot = `C:\Windows`
+			}
+
+			setEnv("SystemRoot", sysRoot)
+		}
+	}
+
+	if _, ok := getEnv("HOME"); !ok {
 		if p.s.mode == ModeNative && p.s.tempDir != "" && !unsandboxed {
-			merged["HOME"] = filepath.Join(p.s.tempDir, "home")
+			setEnv("HOME", filepath.Join(p.s.tempDir, "home"))
 		} else {
 			home, err := os.UserHomeDir()
 			if err != nil || strings.TrimSpace(home) == "" {
 				home = os.TempDir()
 			}
-			merged["HOME"] = home
+
+			setEnv("HOME", home)
 		}
 	}
 
-	if _, ok := merged["PWD"]; !ok {
-		merged["PWD"] = workDir
+	if _, ok := getEnv("PWD"); !ok {
+		setEnv("PWD", workDir)
 	}
 
 	if p.s.mode == ModeNative && p.s.tempDir != "" && !unsandboxed {
 		// The kernel profile only allows writes inside WorkDir and the sandbox
-		// temp dir, so a host TMPDIR inherited from the base environment would
-		// point at a directory child processes cannot write to. Always redirect.
-		merged["TMPDIR"] = filepath.Join(p.s.tempDir, "tmp")
-		if _, ok := merged["XDG_CACHE_HOME"]; !ok {
-			merged["XDG_CACHE_HOME"] = filepath.Join(p.s.tempDir, "cache")
+		// temp dir, so a host TMPDIR/TEMP/TMP inherited from the base environment
+		// would point at a directory child processes cannot write to. Always redirect.
+		sbxTmp := filepath.Join(p.s.tempDir, "tmp")
+		setEnv("TMPDIR", sbxTmp)
+
+		if isWin {
+			setEnv("TEMP", sbxTmp)
+			setEnv("TMP", sbxTmp)
+
+			if _, ok := getEnv("USERPROFILE"); !ok {
+				setEnv("USERPROFILE", filepath.Join(p.s.tempDir, "home"))
+			}
 		}
 
-		if _, ok := merged["GOCACHE"]; !ok {
-			merged["GOCACHE"] = filepath.Join(p.s.tempDir, "gocache")
+		if _, ok := getEnv("XDG_CACHE_HOME"); !ok {
+			setEnv("XDG_CACHE_HOME", filepath.Join(p.s.tempDir, "cache"))
 		}
-	} else {
-		if _, ok := merged["TMPDIR"]; !ok {
-			merged["TMPDIR"] = os.TempDir()
+
+		if _, ok := getEnv("GOCACHE"); !ok {
+			setEnv("GOCACHE", filepath.Join(p.s.tempDir, "gocache"))
 		}
+	} else if _, ok := getEnv("TMPDIR"); !ok {
+		setEnv("TMPDIR", os.TempDir())
 	}
 
-	if p.s.mode == ModeNative && !unsandboxed {
+	if p.s.mode == ModeNative && !unsandboxed && !isWin {
 		// Under the network allowlist posture the kernel profile only lets
 		// children reach the daemon-side domain proxy, so every proxy-aware
 		// tool must be pointed at it. NO_PROXY stays empty: nothing may
 		// bypass the proxy, and the proxy itself can still reach explicitly
-		// allowed loopback targets.
+		// allowed loopback targets. On Windows, RelayRunWindows binds the
+		// intra-AppContainer loopback port and injects these variables.
 		if addr := p.s.netProxyAddrLocked(); addr != "" {
 			proxyURL := "http://" + addr
-			merged["HTTP_PROXY"] = proxyURL
-			merged["HTTPS_PROXY"] = proxyURL
-			merged["ALL_PROXY"] = proxyURL
-			merged["NO_PROXY"] = ""
-			merged["http_proxy"] = proxyURL
-			merged["https_proxy"] = proxyURL
-			merged["all_proxy"] = proxyURL
-			merged["no_proxy"] = ""
+			setEnv("HTTP_PROXY", proxyURL)
+			setEnv("HTTPS_PROXY", proxyURL)
+			setEnv("ALL_PROXY", proxyURL)
+			setEnv("NO_PROXY", "")
+			setEnv("http_proxy", proxyURL)
+			setEnv("https_proxy", proxyURL)
+			setEnv("all_proxy", proxyURL)
+			setEnv("no_proxy", "")
 		}
 	}
 
@@ -121,22 +190,36 @@ func (p *sandboxProc) buildEnv(cmdEnv map[string]string, workDir string, unsandb
 	for k := range merged {
 		keys = append(keys, k)
 	}
-	sort.Strings(keys)
+
+	if isWin {
+		sort.Slice(keys, func(i, j int) bool {
+			return strings.ToLower(keys[i]) < strings.ToLower(keys[j])
+		})
+	} else {
+		sort.Strings(keys)
+	}
 
 	envSlice := make([]string, 0, len(keys))
 	for _, k := range keys {
 		envSlice = append(envSlice, k+"="+merged[k])
 	}
 
-	return envSlice, merged["PATH"]
+	pathVal, _ := getEnv("PATH")
+	pathExtVal, _ := getEnv("PATHEXT")
+
+	return envSlice, pathVal, pathExtVal
 }
 
 // resolveExecutable locates cmdName using the sandbox's explicit PATH variable
 // rather than exec.LookPath (which reads the host daemon's os.Getenv("PATH")).
-func resolveExecutable(cmdName, pathEnv, workDir string) (string, error) {
+func resolveExecutable(cmdName, pathEnv, pathExt, workDir string) (string, error) {
 	name := strings.TrimSpace(cmdName)
 	if name == "" {
 		return "", fmt.Errorf("%w: command name is required", ErrInvalidConfig)
+	}
+
+	if runtime.GOOS == "windows" {
+		return resolveWindowsExecutable(name, pathEnv, pathExt, workDir)
 	}
 
 	if strings.ContainsRune(name, filepath.Separator) {
@@ -152,10 +235,11 @@ func resolveExecutable(cmdName, pathEnv, workDir string) (string, error) {
 		return filepath.Join(workDir, clean), nil
 	}
 
-	for _, dir := range filepath.SplitList(pathEnv) {
+	for dir := range strings.SplitSeq(pathEnv, string(filepath.ListSeparator)) {
 		if dir == "" {
 			continue
 		}
+
 		candidate := filepath.Join(dir, name)
 
 		info, err := os.Stat(candidate)
@@ -167,13 +251,66 @@ func resolveExecutable(cmdName, pathEnv, workDir string) (string, error) {
 	return "", fmt.Errorf("sandbox: executable %q not found in sandbox PATH", name)
 }
 
-func (p *sandboxProc) prepareExecCmd(cmd Command) (*exec.Cmd, *procTree, error) {
+func resolveWindowsExecutable(name, pathEnv, pathExt, workDir string) (string, error) {
+	hasSep := strings.ContainsAny(name, `/\`) || filepath.VolumeName(name) != ""
+	if hasSep {
+		if filepath.IsAbs(name) {
+			return filepath.Clean(name), nil
+		}
+
+		clean := filepath.Clean(name)
+		if clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+			return "", fmt.Errorf("%w: relative command path %q escapes working directory", ErrPathEscape, name)
+		}
+
+		return filepath.Join(workDir, clean), nil
+	}
+
+	if found, ok := shell.LookPath(name, pathEnv, pathExt, "windows", os.Stat); ok {
+		return found, nil
+	}
+
+	return "", fmt.Errorf("sandbox: executable %q not found in sandbox PATH", name)
+}
+
+type preparedInvocation struct {
+	targetDir   string
+	resolvedBin string
+	args        []string
+	envSlice    []string
+	readOnly    bool
+	unsandboxed bool
+	tree        *procTree
+}
+
+type childRunner interface {
+	wait() (int, error)
+}
+
+type cmdChildRunner struct {
+	cmd *exec.Cmd
+}
+
+func (r *cmdChildRunner) wait() (int, error) {
+	waitErr := r.cmd.Wait()
+	if waitErr == nil {
+		return 0, nil
+	}
+
+	if exitErr, ok := errors.AsType[*exec.ExitError](waitErr); ok {
+		return exitErr.ExitCode(), nil
+	}
+
+	return -1, waitErr
+}
+
+func (p *sandboxProc) prepareInvocation(cmd Command) (*preparedInvocation, error) {
 	if p.s.isClosed() {
-		return nil, nil, ErrSandboxClosed
+		return nil, ErrSandboxClosed
 	}
 
 	if cmd.Unsandboxed && (cmd.ReadOnly || p.s.readOnly.Load()) {
-		return nil, nil, fmt.Errorf(
+		return nil, fmt.Errorf(
 			"%w: unsandboxed execution is not allowed when the command or session is read-only",
 			ErrReadOnly,
 		)
@@ -181,7 +318,7 @@ func (p *sandboxProc) prepareExecCmd(cmd Command) (*exec.Cmd, *procTree, error) 
 
 	targetDir, err := p.resolveWorkDir(cmd.Dir)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	p.s.envMu.Lock()
@@ -189,44 +326,35 @@ func (p *sandboxProc) prepareExecCmd(cmd Command) (*exec.Cmd, *procTree, error) 
 
 	if p.s.mode == ModeNative && !cmd.Unsandboxed {
 		if err := p.s.ensureTempDirLocked(); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 
 		if err := p.s.ensureNetProxyLocked(); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 	}
 
-	envSlice, pathEnv := p.buildEnv(cmd.Env, targetDir, cmd.Unsandboxed)
+	envSlice, pathEnv, pathExt := p.buildEnv(cmd.Env, targetDir, cmd.Unsandboxed)
 
-	resolvedBin, err := resolveExecutable(cmd.Name, pathEnv, targetDir)
+	resolvedBin, err := resolveExecutable(cmd.Name, pathEnv, pathExt, targetDir)
 	if err != nil {
-		return nil, nil, err
-	}
-
-	bin := resolvedBin
-	args := append([]string(nil), cmd.Args...)
-
-	if p.s.mode == ModeNative && !cmd.Unsandboxed {
-		var wrapErr error
-
-		bin, args, wrapErr = wrapNativeCommand(p.s, targetDir, resolvedBin, args, cmd.ReadOnly)
-		if wrapErr != nil {
-			return nil, nil, wrapErr
-		}
+		return nil, err
 	}
 
 	tree, err := newProcTree()
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
-	execCmd := exec.Command(bin, args...)
-	execCmd.Dir = targetDir
-	execCmd.Env = envSlice
-	tree.prepareCmd(execCmd)
-
-	return execCmd, tree, nil
+	return &preparedInvocation{
+		targetDir:   targetDir,
+		resolvedBin: resolvedBin,
+		args:        append([]string(nil), cmd.Args...),
+		envSlice:    envSlice,
+		readOnly:    cmd.ReadOnly,
+		unsandboxed: cmd.Unsandboxed,
+		tree:        tree,
+	}, nil
 }
 
 func (p *sandboxProc) Exec(ctx context.Context, cmd Command) (*ExecResult, error) {
@@ -269,7 +397,8 @@ func (p *sandboxProc) Exec(ctx context.Context, cmd Command) (*ExecResult, error
 		}
 	}()
 
-	waitErr := procHandle.cmd.Wait()
+	exitCode, waitErr := procHandle.runner.wait()
+
 	close(watchDone)
 	close(procHandle.done)
 
@@ -293,19 +422,13 @@ func (p *sandboxProc) Exec(ctx context.Context, cmd Command) (*ExecResult, error
 		return &ExecResult{
 			Stdout:   resStdout,
 			Stderr:   resStderr,
-			ExitCode: exitCodeFromError(waitErr),
+			ExitCode: exitCode,
 			Duration: duration,
 		}, ctxErr
 	}
 
-	exitCode := 0
-
 	if waitErr != nil {
-		if exitErr, ok := errors.AsType[*exec.ExitError](waitErr); ok {
-			exitCode = exitErr.ExitCode()
-		} else {
-			return nil, waitErr
-		}
+		return nil, waitErr
 	}
 
 	return &ExecResult{
@@ -320,52 +443,28 @@ func (p *sandboxProc) startExec(cmd Command, stdoutBuf, stderrBuf *bytes.Buffer)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	execCmd, tree, err := p.prepareExecCmd(cmd)
+	inv, err := p.prepareInvocation(cmd)
 	if err != nil {
 		return nil, err
 	}
 
+	stdoutDst := io.Writer(stdoutBuf)
 	if cmd.Stdout != nil {
-		execCmd.Stdout = cmd.Stdout
-	} else {
-		execCmd.Stdout = stdoutBuf
+		stdoutDst = cmd.Stdout
 	}
 
+	stderrDst := io.Writer(stderrBuf)
 	if cmd.Stderr != nil {
-		execCmd.Stderr = cmd.Stderr
-	} else {
-		execCmd.Stderr = stderrBuf
+		stderrDst = cmd.Stderr
 	}
 
-	if cmd.Stdin != nil {
-		execCmd.Stdin = cmd.Stdin
-	}
-
-	start := time.Now()
-
-	if err := execCmd.Start(); err != nil {
-		_ = tree.close()
+	procHandle, err := p.startPreparedExec(inv, cmd.Stdin, stdoutDst, stderrDst)
+	if err != nil {
+		_ = inv.tree.close()
 		return nil, err
 	}
 
-	if err := tree.attach(execCmd.Process); err != nil {
-		_ = execCmd.Process.Kill()
-		_ = execCmd.Wait()
-		_ = tree.close()
-
-		return nil, err
-	}
-
-	pid := execCmd.Process.Pid
-	procHandle := &sandboxProcess{
-		p:     p,
-		cmd:   execCmd,
-		tree:  tree,
-		pid:   pid,
-		start: start,
-		done:  make(chan struct{}),
-	}
-	p.active[pid] = procHandle
+	p.active[procHandle.pid] = procHandle
 
 	return procHandle, nil
 }
@@ -382,69 +481,18 @@ func (p *sandboxProc) Start(ctx context.Context, cmd Command) (Process, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	execCmd, tree, err := p.prepareExecCmd(cmd)
+	inv, err := p.prepareInvocation(cmd)
 	if err != nil {
 		return nil, err
 	}
 
-	stdinPipe, err := execCmd.StdinPipe()
+	procHandle, err := p.startPreparedStream(inv)
 	if err != nil {
-		_ = tree.close()
+		_ = inv.tree.close()
 		return nil, err
 	}
 
-	stdoutPipe, err := execCmd.StdoutPipe()
-	if err != nil {
-		_ = stdinPipe.Close()
-		_ = tree.close()
-
-		return nil, err
-	}
-
-	stderrPipe, err := execCmd.StderrPipe()
-	if err != nil {
-		_ = stdinPipe.Close()
-		_ = stdoutPipe.Close()
-		_ = tree.close()
-
-		return nil, err
-	}
-
-	start := time.Now()
-
-	if err := execCmd.Start(); err != nil {
-		_ = stdinPipe.Close()
-		_ = stdoutPipe.Close()
-		_ = stderrPipe.Close()
-		_ = tree.close()
-
-		return nil, err
-	}
-
-	if err := tree.attach(execCmd.Process); err != nil {
-		_ = stdinPipe.Close()
-		_ = stdoutPipe.Close()
-		_ = stderrPipe.Close()
-		_ = execCmd.Process.Kill()
-		_ = execCmd.Wait()
-		_ = tree.close()
-
-		return nil, err
-	}
-
-	pid := execCmd.Process.Pid
-	procHandle := &sandboxProcess{
-		p:      p,
-		cmd:    execCmd,
-		tree:   tree,
-		pid:    pid,
-		start:  start,
-		stdin:  stdinPipe,
-		stdout: stdoutPipe,
-		stderr: stderrPipe,
-		done:   make(chan struct{}),
-	}
-	p.active[pid] = procHandle
+	p.active[procHandle.pid] = procHandle
 
 	go func() {
 		select {
@@ -455,6 +503,110 @@ func (p *sandboxProc) Start(ctx context.Context, cmd Command) (Process, error) {
 	}()
 
 	return procHandle, nil
+}
+
+func (p *sandboxProc) startStdExecCmd(
+	bin string,
+	args []string,
+	inv *preparedInvocation,
+	stdin io.Reader,
+	stdout, stderr io.Writer,
+) (*sandboxProcess, error) {
+	execCmd := exec.Command(bin, args...)
+	execCmd.Dir = inv.targetDir
+	execCmd.Env = inv.envSlice
+	execCmd.Stdout = stdout
+	execCmd.Stderr = stderr
+
+	if stdin != nil {
+		execCmd.Stdin = stdin
+	}
+
+	inv.tree.prepareCmd(execCmd)
+
+	start := time.Now()
+
+	if err := execCmd.Start(); err != nil {
+		return nil, err
+	}
+
+	if err := inv.tree.attach(execCmd.Process); err != nil {
+		_ = execCmd.Process.Kill()
+		_ = execCmd.Wait()
+
+		return nil, err
+	}
+
+	return &sandboxProcess{
+		p:      p,
+		runner: &cmdChildRunner{cmd: execCmd},
+		tree:   inv.tree,
+		pid:    execCmd.Process.Pid,
+		start:  start,
+		done:   make(chan struct{}),
+	}, nil
+}
+
+func (p *sandboxProc) startStdStreamCmd(
+	bin string,
+	args []string,
+	inv *preparedInvocation,
+) (*sandboxProcess, error) {
+	execCmd := exec.Command(bin, args...)
+	execCmd.Dir = inv.targetDir
+	execCmd.Env = inv.envSlice
+	inv.tree.prepareCmd(execCmd)
+
+	stdinPipe, err := execCmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+
+	stdoutPipe, err := execCmd.StdoutPipe()
+	if err != nil {
+		_ = stdinPipe.Close()
+		return nil, err
+	}
+
+	stderrPipe, err := execCmd.StderrPipe()
+	if err != nil {
+		_ = stdinPipe.Close()
+		_ = stdoutPipe.Close()
+
+		return nil, err
+	}
+
+	start := time.Now()
+
+	if err := execCmd.Start(); err != nil {
+		_ = stdinPipe.Close()
+		_ = stdoutPipe.Close()
+		_ = stderrPipe.Close()
+
+		return nil, err
+	}
+
+	if err := inv.tree.attach(execCmd.Process); err != nil {
+		_ = stdinPipe.Close()
+		_ = stdoutPipe.Close()
+		_ = stderrPipe.Close()
+		_ = execCmd.Process.Kill()
+		_ = execCmd.Wait()
+
+		return nil, err
+	}
+
+	return &sandboxProcess{
+		p:      p,
+		runner: &cmdChildRunner{cmd: execCmd},
+		tree:   inv.tree,
+		pid:    execCmd.Process.Pid,
+		start:  start,
+		stdin:  stdinPipe,
+		stdout: stdoutPipe,
+		stderr: stderrPipe,
+		done:   make(chan struct{}),
+	}, nil
 }
 
 func (p *sandboxProc) unregister(pid int) {
@@ -470,6 +622,7 @@ func (p *sandboxProc) closeAll() error {
 	for _, proc := range p.active {
 		procs = append(procs, proc)
 	}
+
 	p.mu.Unlock()
 
 	var errs []error
@@ -486,7 +639,7 @@ func (p *sandboxProc) closeAll() error {
 // sandboxProcess implements the Process interface.
 type sandboxProcess struct {
 	p        *sandboxProc
-	cmd      *exec.Cmd
+	runner   childRunner
 	tree     *procTree
 	pid      int
 	start    time.Time
@@ -517,23 +670,19 @@ func (sp *sandboxProcess) Stderr() io.ReadCloser {
 
 func (sp *sandboxProcess) Wait() (*ExecResult, error) {
 	sp.waitOnce.Do(func() {
-		waitErr := sp.cmd.Wait()
+		exitCode, waitErr := sp.runner.wait()
 		close(sp.done)
+
 		_ = sp.tree.killTree()
 		_ = sp.tree.close()
 		sp.p.unregister(sp.pid)
 
 		duration := time.Since(sp.start)
-		exitCode := 0
-
 		if waitErr != nil {
-			if exitErr, ok := errors.AsType[*exec.ExitError](waitErr); ok {
-				exitCode = exitErr.ExitCode()
-			} else {
-				sp.waitErr = waitErr
-				return
-			}
+			sp.waitErr = waitErr
+			return
 		}
+
 		sp.res = &ExecResult{
 			ExitCode: exitCode,
 			Duration: duration,
@@ -549,16 +698,4 @@ func (sp *sandboxProcess) Signal(sig os.Signal) error {
 
 func (sp *sandboxProcess) Kill() error {
 	return sp.tree.killTree()
-}
-
-func exitCodeFromError(err error) int {
-	if err == nil {
-		return 0
-	}
-
-	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
-		return exitErr.ExitCode()
-	}
-
-	return -1
 }

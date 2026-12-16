@@ -339,6 +339,8 @@ type Proxy struct {
 	listener  net.Listener
 	unixPath  string
 	unix      net.Listener
+	pipeName  string
+	pipe      net.Listener
 	server    *http.Server
 	dialer    *proxyDialer
 	transport *http.Transport
@@ -365,6 +367,15 @@ type ProxyConfig struct {
 	// network-namespaced sandboxes can reach the proxy over a filesystem
 	// socket. A bind failure is returned to the caller.
 	UnixSocket string
+
+	// PipeName optionally binds a Windows Named Pipe listener alongside the
+	// loopback listener so AppContainer children can reach the proxy without
+	// loopback exemptions.
+	PipeName string
+
+	// PipeSDDL optionally restricts who may connect to PipeName via an SDDL
+	// security descriptor (e.g. granting the daemon user and AppContainer SID).
+	PipeSDDL string
 }
 
 // NewProxy binds the proxy to an ephemeral loopback TCP port and starts
@@ -431,6 +442,17 @@ func NewProxy(cfg ProxyConfig) (*Proxy, error) {
 		p.unix = ul
 	}
 
+	if err := p.listenPipe(cfg); err != nil {
+		if p.unix != nil {
+			_ = p.unix.Close()
+			_ = os.Remove(p.unixPath)
+		}
+
+		_ = ln.Close()
+
+		return nil, err
+	}
+
 	ctx, cancel := context.WithCancel(context.Background())
 	p.ctx = ctx
 	p.cancel = cancel
@@ -440,6 +462,10 @@ func NewProxy(cfg ProxyConfig) (*Proxy, error) {
 
 	if p.unix != nil {
 		go func() { _ = p.server.Serve(p.unix) }()
+	}
+
+	if p.pipe != nil {
+		go func() { _ = p.server.Serve(p.pipe) }()
 	}
 
 	return p, nil
@@ -465,6 +491,9 @@ func (p *Proxy) Port() int {
 
 // UnixSocket returns the optional unix socket path the proxy also serves.
 func (p *Proxy) UnixSocket() string { return p.unixPath }
+
+// PipeName returns the optional Windows Named Pipe name the proxy also serves.
+func (p *Proxy) PipeName() string { return p.pipeName }
 
 // SetPolicy atomically swaps the domain policy for subsequent connections.
 func (p *Proxy) SetPolicy(policy ProxyPolicy) { p.st.setPolicy(policy) }
@@ -504,6 +533,10 @@ func (p *Proxy) Close() error {
 	if p.unix != nil {
 		_ = p.unix.Close()
 		_ = os.Remove(p.unixPath)
+	}
+
+	if p.pipe != nil {
+		_ = p.pipe.Close()
 	}
 
 	return err

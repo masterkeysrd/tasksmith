@@ -1,0 +1,371 @@
+//go:build windows
+
+package sandbox
+
+import (
+	"errors"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+)
+
+func winTestHelperBin(t *testing.T) string {
+	t.Helper()
+
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatalf("os.Executable: %v", err)
+	}
+
+	return exe
+}
+
+func requireWindowsAppContainer(t *testing.T) {
+	t.Helper()
+
+	if err := NativeAvailable(); err != nil {
+		t.Skipf("AppContainer unavailable on this Windows host: %v", err)
+	}
+}
+
+func TestWindowsAppContainerAvailability(t *testing.T) {
+	if got := nativeBackendName(); got != "appcontainer" {
+		t.Fatalf("nativeBackendName() = %q, want %q", got, "appcontainer")
+	}
+
+	requireWindowsAppContainer(t)
+
+	avail := Availability()
+	if !avail.Available || avail.Backend != "appcontainer" {
+		t.Fatalf("Availability() = %+v, want Available=true Backend=appcontainer", avail)
+	}
+}
+
+func TestWindowsAppContainerFileIsolation(t *testing.T) {
+	requireWindowsAppContainer(t)
+
+	workDir := t.TempDir()
+	outsideDir := t.TempDir()
+	outsideSecret := filepath.Join(outsideDir, "secret.txt")
+
+	if err := os.WriteFile(outsideSecret, []byte("TOP_SECRET"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	gitDir := filepath.Join(workDir, ".git")
+	if err := os.MkdirAll(gitDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	gitConfig := filepath.Join(gitDir, "config")
+	if err := os.WriteFile(gitConfig, []byte("[core]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	inWorkspaceSecret := filepath.Join(workDir, ".env")
+	if err := os.WriteFile(inWorkspaceSecret, []byte("API_KEY=secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	sbx, err := New(Config{
+		WorkDir: workDir,
+		Mode:    ModeNative,
+		Network: NetworkPolicy{Disabled: true},
+		Filesystem: FilesystemPolicy{
+			DeniedReadPaths:  []string{outsideDir, inWorkspaceSecret},
+			DeniedWritePaths: []string{gitDir},
+		},
+	})
+	if err != nil {
+		t.Fatalf("New ModeNative: %v", err)
+	}
+
+	defer checkClose(t, sbx)
+
+	helper := winTestHelperBin(t)
+	allowedFile := filepath.Join(workDir, "hello.txt")
+
+	res, err := sbx.Proc().Exec(t.Context(), Command{
+		Name: helper,
+		Args: []string{allowedFile, "hello-appcontainer"},
+		Env:  map[string]string{winHelperEnv: "write"},
+	})
+	if err != nil || res.ExitCode != 0 {
+		t.Fatalf("expected workspace write to succeed, got exit=%d err=%v stderr=%s", res.ExitCode, err, res.Stderr)
+	}
+
+	got, err := os.ReadFile(allowedFile)
+	if err != nil || string(got) != "hello-appcontainer" {
+		t.Fatalf("workspace file content = %q, err=%v", string(got), err)
+	}
+
+	for _, tc := range []struct {
+		name   string
+		action string
+		args   []string
+	}{
+		{
+			name:   "blocks reading outside sentinel file",
+			action: "read",
+			args:   []string{outsideSecret},
+		},
+		{
+			name:   "blocks reading workspace DenyRead file",
+			action: "read",
+			args:   []string{inWorkspaceSecret},
+		},
+		{
+			name:   "blocks writing to DenyWrite .git inside workspace",
+			action: "write",
+			args:   []string{filepath.Join(gitDir, "pwned"), "bad"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res, err := sbx.Proc().Exec(t.Context(), Command{
+				Name: helper,
+				Args: tc.args,
+				Env:  map[string]string{winHelperEnv: tc.action},
+			})
+			if err == nil && res.ExitCode == 0 {
+				t.Fatalf("expected %s to fail under AppContainer, but it succeeded", tc.name)
+			}
+		})
+	}
+
+	t.Run("enforces ReadOnly mode", func(t *testing.T) {
+		roTarget := filepath.Join(workDir, "ro-blocked.txt")
+
+		res, err := sbx.Proc().Exec(t.Context(), Command{
+			Name:     helper,
+			Args:     []string{roTarget, "nope"},
+			Env:      map[string]string{winHelperEnv: "write"},
+			ReadOnly: true,
+		})
+		if err == nil && res.ExitCode == 0 {
+			t.Fatalf("expected write in ReadOnly mode to fail under AppContainer, but it succeeded")
+		}
+	})
+}
+
+func TestWindowsAppContainerOfflineBlocksNetwork(t *testing.T) {
+	requireWindowsAppContainer(t)
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen loopback: %v", err)
+	}
+
+	defer func() { _ = ln.Close() }()
+
+	go func() {
+		for {
+			c, aerr := ln.Accept()
+			if aerr != nil {
+				return
+			}
+
+			_ = c.Close()
+		}
+	}()
+
+	workDir := t.TempDir()
+	helper := winTestHelperBin(t)
+
+	for _, tc := range []struct {
+		name   string
+		policy NetworkPolicy
+	}{
+		{name: "disabled", policy: NetworkPolicy{Disabled: true}},
+		{name: "empty allowedDomains", policy: NetworkPolicy{Allowlist: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sbx, err := New(Config{
+				WorkDir: workDir,
+				Mode:    ModeNative,
+				Network: tc.policy,
+			})
+			if err != nil {
+				t.Fatalf("New ModeNative: %v", err)
+			}
+
+			defer checkClose(t, sbx)
+
+			for _, target := range []string{ln.Addr().String(), "1.1.1.1:80"} {
+				res, err := sbx.Proc().Exec(t.Context(), Command{
+					Name: helper,
+					Args: []string{target},
+					Env:  map[string]string{winHelperEnv: "dial-tcp"},
+				})
+				if err == nil && res.ExitCode == 0 {
+					t.Fatalf("expected offline AppContainer dial to %q to fail, but it succeeded", target)
+				}
+			}
+		})
+	}
+}
+
+func TestWindowsAppContainerAllowedDomainsRelay(t *testing.T) {
+	requireWindowsAppContainer(t)
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("relay-ok"))
+	}))
+	defer upstream.Close()
+
+	workDir := t.TempDir()
+	helper := winTestHelperBin(t)
+
+	sbx, err := New(Config{
+		WorkDir: workDir,
+		Mode:    ModeNative,
+		Network: NetworkPolicy{
+			Allowlist:    true,
+			AllowedHosts: []string{"127.0.0.1"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("New ModeNative allowlist: %v", err)
+	}
+
+	defer checkClose(t, sbx)
+
+	res, err := sbx.Proc().Exec(t.Context(), Command{
+		Name: helper,
+		Args: []string{upstream.URL + "/ok"},
+		Env:  map[string]string{winHelperEnv: "http-get"},
+	})
+	if err != nil || res.ExitCode != 0 {
+		t.Fatalf("expected allowlisted HTTP GET via relay to succeed: exit=%d err=%v stderr=%s",
+			res.ExitCode, err, res.Stderr)
+	}
+
+	if string(res.Stdout) != "200:relay-ok" {
+		t.Fatalf("allowlisted response = %q, want %q", string(res.Stdout), "200:relay-ok")
+	}
+
+	disallowedRes, err := sbx.Proc().Exec(t.Context(), Command{
+		Name: helper,
+		Args: []string{"http://disallowed.invalid/blocked"},
+		Env:  map[string]string{winHelperEnv: "http-get"},
+	})
+	if err == nil && disallowedRes.ExitCode == 0 && !strings.HasPrefix(string(disallowedRes.Stdout), "403:") {
+		t.Fatalf("expected disallowed domain to be blocked, got exit=%d stdout=%q",
+			disallowedRes.ExitCode, disallowedRes.Stdout)
+	}
+
+	// Direct TCP connection to host loopback bypassing the proxy must still fail.
+	hostPort := strings.TrimPrefix(upstream.URL, "http://")
+
+	directRes, err := sbx.Proc().Exec(t.Context(), Command{
+		Name: helper,
+		Args: []string{hostPort},
+		Env:  map[string]string{winHelperEnv: "dial-tcp"},
+	})
+	if err == nil && directRes.ExitCode == 0 {
+		t.Fatalf("expected direct host loopback TCP dial bypassing proxy to fail in AppContainer")
+	}
+}
+
+func TestWindowsAppContainerCleanupRevokesACEs(t *testing.T) {
+	requireWindowsAppContainer(t)
+
+	workDir := t.TempDir()
+	helper := winTestHelperBin(t)
+
+	rawSbx, err := New(Config{
+		WorkDir: workDir,
+		Mode:    ModeNative,
+		Network: NetworkPolicy{Disabled: true},
+	})
+	if err != nil {
+		t.Fatalf("New ModeNative: %v", err)
+	}
+
+	s := rawSbx.(*session)
+	acSID := s.native.win.ac.sid.String()
+	profileName := s.native.win.ac.profileName
+
+	target := filepath.Join(workDir, "cleanup-check.txt")
+
+	res, err := rawSbx.Proc().Exec(t.Context(), Command{
+		Name: helper,
+		Args: []string{target, "ok"},
+		Env:  map[string]string{winHelperEnv: "write"},
+	})
+	if err != nil || res.ExitCode != 0 {
+		_ = rawSbx.Close()
+		t.Fatalf("command failed: exit=%d err=%v stderr=%s", res.ExitCode, err, res.Stderr)
+	}
+
+	sdBefore, err := windows.GetNamedSecurityInfo(workDir, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		_ = rawSbx.Close()
+		t.Fatalf("GetNamedSecurityInfo before close: %v", err)
+	}
+
+	if !strings.Contains(sdBefore.String(), acSID) {
+		_ = rawSbx.Close()
+		t.Fatalf("expected AppContainer SID %s in %q DACL before Close: %s", acSID, workDir, sdBefore.String())
+	}
+
+	if err := rawSbx.Close(); err != nil {
+		t.Fatalf("Close(): %v", err)
+	}
+
+	sdAfter, err := windows.GetNamedSecurityInfo(workDir, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		t.Fatalf("GetNamedSecurityInfo after close: %v", err)
+	}
+
+	if strings.Contains(sdAfter.String(), acSID) {
+		t.Fatalf("expected AppContainer SID %s to be revoked from %q DACL after Close: %s",
+			acSID, workDir, sdAfter.String())
+	}
+
+	name16, err := windows.UTF16PtrFromString(profileName)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	r0, _, _ := procDeleteAppContainerProfile.Call(uintptr(unsafe.Pointer(name16)))
+	if r0 == 0 {
+		t.Fatalf("expected AppContainer profile %q to already be deleted on Close()", profileName)
+	}
+}
+
+func TestWindowsAppContainerFailsClosedOnNonNTFS(t *testing.T) {
+	mgr := newWinACLManager(nil, func(string) (uint32, string, error) {
+		return 0, "FAT32", nil
+	})
+
+	err := mgr.validateNTFS(`E:\workspace`)
+	if !errors.Is(err, ErrNativeUnavailable) {
+		t.Fatalf("validateNTFS on FAT32 = %v, want ErrNativeUnavailable", err)
+	}
+
+	if rem := nativeAvailabilityRemediation(err); !strings.Contains(rem, "NTFS") {
+		t.Fatalf("nativeAvailabilityRemediation(%v) = %q, want NTFS guidance", err, rem)
+	}
+
+	workDir := t.TempDir()
+	s := &session{
+		id:          "non-ntfs-test",
+		mode:        ModeNative,
+		workDir:     workDir,
+		realWorkDir: workDir,
+	}
+
+	_, initErr := initNativeWindowsWithVolumeCheck(s, func(string) (uint32, string, error) {
+		return windows.FILE_UNICODE_ON_DISK, "exFAT", nil
+	})
+	if !errors.Is(initErr, ErrNativeUnavailable) {
+		t.Fatalf("initNativeWindowsWithVolumeCheck on exFAT = %v, want ErrNativeUnavailable", initErr)
+	}
+}

@@ -4,10 +4,47 @@ package sandbox
 
 import (
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"syscall"
 )
+
+func (p *sandboxProc) startPreparedExec(
+	inv *preparedInvocation,
+	stdin io.Reader,
+	stdout, stderr io.Writer,
+) (*sandboxProcess, error) {
+	bin := inv.resolvedBin
+	args := inv.args
+
+	if p.s.mode == ModeNative && !inv.unsandboxed {
+		var err error
+
+		bin, args, err = wrapNativeCommand(p.s, inv.targetDir, inv.resolvedBin, args, inv.readOnly)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	return p.startStdExecCmd(bin, args, inv, stdin, stdout, stderr)
+}
+
+func (p *sandboxProc) startPreparedStream(inv *preparedInvocation) (*sandboxProcess, error) {
+	bin := inv.resolvedBin
+	args := inv.args
+
+	if p.s.mode == ModeNative && !inv.unsandboxed {
+		var err error
+
+		bin, args, err = wrapNativeCommand(p.s, inv.targetDir, inv.resolvedBin, args, inv.readOnly)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	return p.startStdStreamCmd(bin, args, inv)
+}
 
 type procTree struct {
 	proc *os.Process

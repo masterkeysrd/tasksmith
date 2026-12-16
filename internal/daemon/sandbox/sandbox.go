@@ -82,6 +82,7 @@ type session struct {
 	fsCap          *sandboxFS
 	procCap        *sandboxProc
 	netCap         *sandboxNet
+	native         nativeSession
 	closed         atomic.Bool
 	watchersMu     sync.Mutex
 	watchers       map[*sandboxWatcher]struct{}
@@ -160,9 +161,15 @@ func New(cfg Config) (Sandbox, error) {
 	s.procCap = newSandboxProc(s)
 	s.netCap = newSandboxNet(s)
 
+	if mode == ModeNative {
+		if err := s.native.init(s); err != nil {
+			return nil, errors.Join(err, root.Close())
+		}
+	}
+
 	if mode == ModeNative && cfg.Network.Allowlist && !cfg.Network.Disabled {
 		if err := s.ensureNetProxyLocked(); err != nil {
-			return nil, errors.Join(err, root.Close())
+			return nil, errors.Join(err, s.native.close(), root.Close())
 		}
 	}
 
@@ -234,9 +241,16 @@ func (s *session) netProxyConfig(network NetworkPolicy) ProxyConfig {
 	}
 	// On Linux the child runs in a closed network namespace and can only reach
 	// the proxy through a Unix socket on the bind-mounted temp dir; macOS
-	// children connect straight to the loopback TCP listener.
+	// children connect straight to the loopback TCP listener. On Windows,
+	// AppContainer children connect via a DACL-scoped Named Pipe bridged by a
+	// per-command loopback relay.
 	if sock := s.netProxySocketPath(); sock != "" {
 		cfg.UnixSocket = sock
+	}
+
+	if pipeName, pipeSDDL := s.native.pipeConfig(); pipeName != "" {
+		cfg.PipeName = pipeName
+		cfg.PipeSDDL = pipeSDDL
 	}
 
 	return cfg
@@ -744,7 +758,9 @@ func (s *session) Close() error {
 	dir := s.detachTempLocked(true)
 	s.envMu.Unlock()
 
-	return errors.Join(procErr, rootErr, s.removeTempDir(dir))
+	nativeErr := s.native.close()
+
+	return errors.Join(procErr, rootErr, nativeErr, s.removeTempDir(dir))
 }
 
 func (s *session) detachTempLocked(closing bool) string {
