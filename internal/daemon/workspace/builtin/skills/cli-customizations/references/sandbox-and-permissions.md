@@ -8,12 +8,14 @@ to tools, so a file-tool edit fails by design.
 
 Backed by the daemon's `/v1/sandbox` API. Project-scope edits persist to
 `$XDG_DATA_HOME/tasksmith/workspaces/<hash>/sandbox.json`; Global-scope edits to
-`~/.config/tasksmith/sandbox.json`. Saving through `/sandbox` immediately live-refreshes open
+`~/.config/tasksmith/sandbox.json` (on Windows without `XDG_*` overrides, both scopes live under
+`%LOCALAPPDATA%\tasksmith\`). Saving through `/sandbox` immediately live-refreshes open
 sessions' runtime sandbox policies (filesystem paths, network posture and proxy allowlist/denylist,
 `allowUnsandboxed`, `autoAllowBash`, and `excludedCommands`) — a hand-edit to `sandbox.json` on
 disk instead needs `/workspace reload`. Only the `mode` backend (`native` vs `local`) is fixed per
 session at creation, so the currently active session keeps the backend shown on the status banner
-and `mode` changes apply to sessions created afterwards.
+and `mode` changes apply to sessions created afterwards. On Windows, `native` AppContainer isolation
+requires a local NTFS volume with `WRITE_DAC` and fails closed on FAT32, exFAT, or SMB shares.
 
 | Tab | Content |
 | --- | --- |

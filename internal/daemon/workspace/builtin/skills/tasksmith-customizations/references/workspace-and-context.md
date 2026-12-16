@@ -148,7 +148,7 @@ Document verified build, test, and architecture conventions here.
 
 ## User settings (`settings.json`)
 
-Daemon-wide user preferences live outside the repository in `$XDG_CONFIG_HOME/tasksmith/settings.json` (global) and `$XDG_DATA_HOME/tasksmith/workspaces/<hash>/settings.json` (project override, highest precedence), exposed through the daemon's `/v1/settings` API and client settings editors (note that `$XDG_CONFIG_HOME/tasksmith` and `$XDG_DATA_HOME/tasksmith` are kernel write-denied to file tools, so direct edits are made by the user or through client settings UIs):
+Daemon-wide user preferences live outside the repository in `$XDG_CONFIG_HOME/tasksmith/settings.json` (global; `~/.config/tasksmith/settings.json` on Unix, `%LOCALAPPDATA%\tasksmith\settings.json` on Windows) and `$XDG_DATA_HOME/tasksmith/workspaces/<hash>/settings.json` (project override, highest precedence; `%LOCALAPPDATA%\tasksmith\workspaces\<hash>\settings.json` on Windows), exposed through the daemon's `/v1/settings` API and client settings editors (note that `$XDG_CONFIG_HOME/tasksmith` and `$XDG_DATA_HOME/tasksmith` are kernel write-denied to file tools, so direct edits are made by the user or through client settings UIs):
 
 - `attribution.commit` / `attribution.pr`: optional git commit trailer and PR footer strings exposed to templates via `{{.Attribution.*}}`.
 - `shell.program`: optional shell executable preference for the `bash` tool (`"auto"`, `"pwsh"`, `"powershell"`, `"git-bash"`, or a custom executable name/path; defaults to `"auto"`, which probes `pwsh.exe` → `powershell.exe` → Git Bash on Windows while excluding WSL `System32\bash.exe`, and uses `sh -c` on Unix). Can be overridden via `TASKSMITH_SHELL`.

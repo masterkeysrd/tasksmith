@@ -130,7 +130,7 @@ Interactive tips render as a single left-bordered muted line above the composer 
 
 ## Settings Editor (`/settings` / `/config`)
 
-Interactive four-tab editor over global (`~/.config/tasksmith/settings.json`) and project (`$XDG_DATA_HOME/tasksmith/workspaces/<hash>/settings.json`) `settings.json` preferences, backed by `/v1/settings`. Changes live-refresh open sessions on the next turn and sync `cli.tips` immediately to the tip bar.
+Interactive four-tab editor over global (`~/.config/tasksmith/settings.json`; `%LOCALAPPDATA%\tasksmith\settings.json` on Windows) and project (`$XDG_DATA_HOME/tasksmith/workspaces/<hash>/settings.json`) `settings.json` preferences, backed by `/v1/settings`. Changes live-refresh open sessions on the next turn and sync `cli.tips` immediately to the tip bar.
 
 | Tab | Manages | Keys |
 | :--- | :--- | :--- |

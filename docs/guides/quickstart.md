@@ -5,7 +5,7 @@ You don't need to write a configuration file or start a server yourself.
 
 ## Before you start
 
-- Use a terminal on macOS or Linux.
+- Use a terminal on macOS, Linux, or Windows (Windows Terminal with PowerShell 7 / Windows PowerShell, or Git Bash).
 - Pick a local project you recognize. A directory with a `README.md` is enough for the examples below.
 - Have a provider account, an API key, or a running local model endpoint ready.
 - You only need Go if you choose the source installation below.
@@ -127,8 +127,10 @@ Adding a preset preserves existing model aliases. Both models remain selectable 
 ![How TaskSmith runs: clients connect over brain.sock to the local daemon, which coordinates the OS sandbox and model providers](../../assets/diagrams/how-tasksmith-runs.svg)
 
 The clients share one local daemon. It connects to providers, runs tools, and keeps
-the session journal. The CLI connects on `$XDG_RUNTIME_DIR/tasksmith/brain.sock`
-and starts a detached `tasksmith daemon serve` when needed. Closing the terminal UI
+the session journal. On Unix, the CLI connects on `$XDG_RUNTIME_DIR/tasksmith/brain.sock`;
+on Windows, it uses an owner-scoped Named Pipe (`\\.\pipe\tasksmith-...`) with its state,
+configuration, and lockfile stored under `%LOCALAPPDATA%\tasksmith\` unless `XDG_*` overrides
+are set. The client starts a detached `tasksmith daemon serve` when needed. Closing the terminal UI
 doesn't discard your session or stop background tasks managed by the daemon.
 To stop the daemon itself, run `tasksmith daemon stop`. It waits for shutdown to release
 its lock before reporting success. If it times out, follow the recovery guidance in the

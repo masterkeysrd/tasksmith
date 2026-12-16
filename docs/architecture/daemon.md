@@ -34,7 +34,7 @@ flowchart TD
         Sandboxes["Per-Session Sandboxes\n(FS / Proc / Net Jails)"]
     end
 
-    CLI1 & CLI2 -->|IPC over Unix Socket| Server
+    CLI1 & CLI2 -->|IPC over Unix Socket / Named Pipe| Server
     Server --> RuntimePool
     RuntimePool --> RuntimeInstance
     RuntimeInstance --> Gateways
@@ -46,7 +46,7 @@ flowchart TD
 ## 2. Core Architectural Design
 
 ### 1. Client-Daemon IPC & Multiplexed Event Stream
-TaskSmith operates as an on-demand, headless background process listening on a local Unix domain socket (`$XDG_RUNTIME_DIR/tasksmith/brain.sock`, or `~/.local/state/tasksmith/run/brain.sock` when `XDG_RUNTIME_DIR` is unset):
+TaskSmith operates as an on-demand, headless background process listening on a local IPC endpoint — a Unix domain socket (`$XDG_RUNTIME_DIR/tasksmith/brain.sock`, or `~/.local/state/tasksmith/run/brain.sock` when `XDG_RUNTIME_DIR` is unset) on Linux/macOS, or an owner-only SDDL-protected Windows Named Pipe (`\\.\pipe\tasksmith-...` via `go-winio`) on Windows. On Windows, `--socket` supports dual mode: explicit `\\.\pipe\...` pipe names are used verbatim, while filesystem paths are deterministically hashed to `\\.\pipe\tasksmith-<sha256[:16]>` with a sibling `.lock` file so scripts and SDK callers work identically across platforms:
 - **REST Endpoints**: CLI and external tools issue standard HTTP commands across `/v1/sessions`, `/v1/workspace`, `/v1/permissions`, `/v1/sandbox`, and `/v1/tasks`.
 - **Multiplexed SSE Event Bus**: Clients subscribe to a single Server-Sent Events stream (`GET /v1/events`) powered by an internal publish-subscribe message broker. Real-time token streams, tool start/finish events, interactive permission requests, and background task updates are broadcast concurrently to all connected interfaces without polling. Delivery is never silently dropped on either side: a broker subscriber that falls behind is disconnected so its client resubscribes and reloads its snapshot, and a client watcher whose consumer stalls applies backpressure to the shared connection instead of discarding events. The endpoint writes heartbeat comments every 15 seconds, and a client tears down any connection that stays silent past several intervals so a half-open stream reconnects and resyncs rather than freezing a live session.
 
@@ -87,7 +87,7 @@ The daemon provides detailed diagnostics without polluting user terminal outputs
 - Session turn failures and LLM error messages are enriched with vendor diagnostics for rapid troubleshooting.
 
 ### 7. Single-Instance Lifecycle & Startup Handoff
-Exactly one daemon serves a given socket. It takes an exclusive lock on `$XDG_RUNTIME_DIR/tasksmith/brain.lock` by default (fallback `~/.local/state/tasksmith/run/brain.lock`). A custom `--socket` path gets a paired lockfile with a `.lock` extension unless `--lock` overrides it. The lockfile is opened close-on-exec so child processes cannot inherit the lock. The daemon records its PID there for recovery diagnostics.
+Exactly one daemon serves a given IPC endpoint. It takes an exclusive lock (`flock` on Unix, `LockFileEx` on Windows) on `$XDG_RUNTIME_DIR/tasksmith/brain.lock` by default (fallback `~/.local/state/tasksmith/run/brain.lock` on Unix, `%LOCALAPPDATA%\tasksmith\run\brain.lock` on Windows). A custom `--socket` path gets a paired lockfile with a `.lock` extension unless `--lock` overrides it (explicit `\\.\pipe\<name>` endpoints place their lockfile in the runtime directory). The lockfile is opened close-on-exec so child processes cannot inherit the lock. The daemon records its PID there for recovery diagnostics.
 
 Shutdown runs in two phases so slow scratch cleanup never blocks startup of a replacement daemon. First, the daemon stops accepting HTTP connections (force-closing any that remain if graceful shutdown times out), removes the Unix socket, and stops live workspace runtimes (active turns, session subprocesses, file watchers, and MCP child processes), provider connections, and authentication concurrently. Queued metrics are then flushed and the global SQLite database is closed. Once shared state is safely closed, the daemon releases `brain.lock` and stops the shutdown watchdog so a replacement cannot race the old daemon's disk writes yet does not wait on ephemeral scratch-tree deletion. Finally, the exiting daemon removes its unique per-daemon sandbox scratch root sequentially before returning.
 

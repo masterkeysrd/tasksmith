@@ -42,7 +42,7 @@ Workspace and socket flags are inherited. Help is available on each command; `--
 | Flag | Short | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--workspace <path>` | `-w` | `.` (current directory) | Path to the target workspace root directory. Discovers `WORKSPACE.md` and `.agents/`. |
-| `--socket <path>` | | `$XDG_RUNTIME_DIR/tasksmith/brain.sock` | Explicit path to the Brain daemon Unix domain socket. When `XDG_RUNTIME_DIR` is unset, defaults to `~/.local/state/tasksmith/run/brain.sock`. |
+| `--socket <path>` | | `$XDG_RUNTIME_DIR/tasksmith/brain.sock` | Explicit path or endpoint for the Brain daemon IPC transport. On Unix, defaults to `$XDG_RUNTIME_DIR/tasksmith/brain.sock` (fallback `~/.local/state/tasksmith/run/brain.sock`). On Windows, accepts either an explicit Named Pipe (`\\.\pipe\...`) or any filesystem path (deterministically hashed to `\\.\pipe\tasksmith-<hash>` with a sibling `.lock` file), defaulting under `%LOCALAPPDATA%\tasksmith\run\`. |
 | `--version` | | | Print the client build version and exit. Uses the release stamp, then Go’s embedded module version, then `v0.0.0-dev`. |
 | `--help` | `-h` | | Print help and usage information for any command. |
 
@@ -94,12 +94,13 @@ Headless execution has its own reference page: [Headless Execution Reference](..
 
 | Variable | Default when unset | Use |
 | :--- | :--- | :--- |
-| `XDG_CONFIG_HOME` | `~/.config` | User configuration and appearance. |
-| `XDG_DATA_HOME` | `~/.local/share` | Workspace data, trust, and credentials. |
-| `XDG_STATE_HOME` | `~/.local/state` | Logs and fallback runtime state. |
-| `XDG_RUNTIME_DIR` | Runtime files under `$XDG_STATE_HOME/tasksmith/run/` | Socket and process lock. |
-| `XDG_CACHE_HOME` | `~/.cache` | Cache base directory. |
+| `XDG_CONFIG_HOME` | `~/.config` (Unix) / `%LOCALAPPDATA%` (Windows) | User configuration and appearance. |
+| `XDG_DATA_HOME` | `~/.local/share` (Unix) / `%LOCALAPPDATA%` (Windows) | Workspace data, trust, and credentials. |
+| `XDG_STATE_HOME` | `~/.local/state` (Unix) / `%LOCALAPPDATA%` (Windows) | Logs and fallback runtime state. |
+| `XDG_RUNTIME_DIR` | `$XDG_STATE_HOME/tasksmith/run/` (Unix) / `%LOCALAPPDATA%\tasksmith\run\` (Windows) | Socket / Named Pipe lockfiles and runtime state. |
+| `XDG_CACHE_HOME` | `~/.cache` (Unix) / `%TEMP%` (Windows) | Cache base directory. |
 | `TASKSMITH_APPNAME` | `tasksmith` | Application directory name under the XDG bases. |
+| `TASKSMITH_SHELL` | Unset (uses `settings.json` `shell.program`, defaulting to `auto`) | Overrides the shell executable or preset (`auto`, `pwsh`, `powershell`, `git-bash`, or custom path) for the `bash` tool. |
 | `NO_COLOR` | Unset | A nonempty value disables ANSI color in the REPL exit summary. |
 
 ## See Also
