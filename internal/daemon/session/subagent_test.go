@@ -100,16 +100,18 @@ func TestReclaimIdleSubagents(t *testing.T) {
 }
 
 func TestReclaimIdleSubagentsDuringRefresh(t *testing.T) {
+	childWorkDir := t.TempDir()
 	cfg := sessionConfig(t)
 	cfg.Catalog = quotaTestCatalog(t, cfg.Workspace)
 	parent := openSession(t, cfg)
 	cfg.Parent = parent
-	cfg.WorkDir = t.TempDir()
+	cfg.WorkDir = childWorkDir
 
 	sbx, err := sandbox.New(sandbox.Config{WorkDir: cfg.WorkDir, Mode: sandbox.ModeLocal})
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = sbx.Close() })
 	cfg.Sandbox = sbx
 
 	child, err := session.New(t.Context(), cfg)

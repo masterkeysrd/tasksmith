@@ -154,10 +154,10 @@ func TestLockPathForSocket(t *testing.T) {
 		socket string
 		want   string
 	}{
-		{"/run/tasksmith/brain.sock", "/run/tasksmith/brain.lock"},
-		{"relative/brain.sock", "relative/brain.lock"},
-		{"/run/tasksmith/custom.sock", "/run/tasksmith/custom.lock"},
-		{"/run/tasksmith/odd", "/run/tasksmith/odd.lock"},
+		{"/run/tasksmith/brain.sock", filepath.FromSlash("/run/tasksmith/brain.lock")},
+		{"relative/brain.sock", filepath.FromSlash("relative/brain.lock")},
+		{"/run/tasksmith/custom.sock", filepath.FromSlash("/run/tasksmith/custom.lock")},
+		{"/run/tasksmith/odd", filepath.FromSlash("/run/tasksmith/odd.lock")},
 		{`C:\Users\alice\brain.sock`, `C:\Users\alice\brain.lock`},
 	}
 	for _, tt := range tests {

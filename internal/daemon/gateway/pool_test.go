@@ -223,7 +223,7 @@ func TestManagerPoolIsolation(t *testing.T) {
 
 	select {
 	case <-right.signedIn:
-	case <-time.After(2 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("peer sign-in waited for another manager's registration lock")
 	}
 

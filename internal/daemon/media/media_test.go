@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/masterkeysrd/loom/message"
@@ -269,6 +270,10 @@ func TestBlobOperationsStayInStore(t *testing.T) {
 	}
 
 	if err := os.Symlink(outside, filepath.Join(s.Dir(), digest)); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("symlinks unsupported: %v", err)
+		}
+
 		t.Fatal(err)
 	}
 

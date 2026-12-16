@@ -11,6 +11,7 @@ import (
 	"github.com/masterkeysrd/loom/tool"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
+	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/sandbox"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/std"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/tasks"
@@ -110,6 +111,8 @@ func TestCustomToolAutoBackgroundsAtWaitWindow(t *testing.T) {
 	t.Cleanup(func() { customToolWait = previous })
 
 	dir := t.TempDir()
+	binDir := t.TempDir()
+	probePath := testutils.LinkTestExecutable(t, binDir, "probe")
 
 	sb, err := sandbox.New(sandbox.Config{Mode: sandbox.ModeLocal, WorkDir: dir})
 	if err != nil {
@@ -126,7 +129,7 @@ func TestCustomToolAutoBackgroundsAtWaitWindow(t *testing.T) {
 
 	ct := &customTool{
 		def:     toolDefinition("slow_tool"),
-		command: []string{"sh", "-c", "echo starting; sleep 30"},
+		command: []string{probePath, "--mode=sleep"},
 		runner:  stdLib,
 		tasks:   store,
 	}
@@ -170,7 +173,7 @@ func TestCustomToolAutoBackgroundsAtWaitWindow(t *testing.T) {
 		t.Fatalf("expected running backgrounded task, got %+v", snap)
 	}
 
-	if !strings.Contains(snap.Command, "sleep 30") {
+	if !strings.Contains(snap.Command, "--mode=sleep") {
 		t.Errorf("task command = %q, want the rendered argv", snap.Command)
 	}
 
@@ -203,6 +206,8 @@ func TestCustomToolAutoBackgroundsAtWaitWindow(t *testing.T) {
 // exit status and stderr-free output surface like the direct path.
 func TestCustomToolTaskPathDeliversStdinPayload(t *testing.T) {
 	dir := t.TempDir()
+	binDir := t.TempDir()
+	probePath := testutils.LinkTestExecutable(t, binDir, "probe")
 
 	sb, err := sandbox.New(sandbox.Config{Mode: sandbox.ModeLocal, WorkDir: dir})
 	if err != nil {
@@ -219,7 +224,7 @@ func TestCustomToolTaskPathDeliversStdinPayload(t *testing.T) {
 
 	ct := &customTool{
 		def:     toolDefinition("cat_tool"),
-		command: []string{"cat"},
+		command: []string{probePath, "--mode=cat"},
 		runner:  stdLib,
 		tasks:   store,
 	}
@@ -248,6 +253,8 @@ func TestCustomToolTaskPathDeliversStdinPayload(t *testing.T) {
 // path's contract.
 func TestCustomToolTaskPathExitCodeError(t *testing.T) {
 	dir := t.TempDir()
+	binDir := t.TempDir()
+	probePath := testutils.LinkTestExecutable(t, binDir, "probe")
 
 	sb, err := sandbox.New(sandbox.Config{Mode: sandbox.ModeLocal, WorkDir: dir})
 	if err != nil {
@@ -264,7 +271,7 @@ func TestCustomToolTaskPathExitCodeError(t *testing.T) {
 
 	ct := &customTool{
 		def:     toolDefinition("fail_tool"),
-		command: []string{"sh", "-c", "echo boom; exit 3"},
+		command: []string{probePath, "--mode=exit", "3", "boom"},
 		runner:  stdLib,
 		tasks:   store,
 	}

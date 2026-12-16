@@ -2257,7 +2257,7 @@ Deploying image {{.image}}:{{.tag}}
 		t.Errorf("expected rendered skill with default tag, got: %q", res.Content.Text())
 	}
 
-	if !strings.Contains(res.Content.Text(), "Base directory: .agents/skills") {
+	if !strings.Contains(res.Content.Text(), "Base directory: "+filepath.FromSlash(".agents/skills")) {
 		t.Errorf("expected base directory in output, got: %q", res.Content.Text())
 	}
 
@@ -2467,7 +2467,7 @@ Restricted agent instructions.
 		t.Errorf("expected instructions truncated at line 500")
 	}
 
-	if !strings.Contains(bigOut.Instructions, ".agents/skills/big-skill") ||
+	if !strings.Contains(bigOut.Instructions, filepath.FromSlash(".agents/skills/big-skill")) ||
 		!strings.Contains(bigOut.Instructions, "`ls`, `glob`, `grep`, and `view`") {
 		t.Errorf(
 			"expected continuation hint referencing .agents/skills/big-skill and ls/glob/grep/view, got: %q",
@@ -3270,7 +3270,7 @@ func TestBashToolDescriptionRendersAttribution(t *testing.T) {
 				t.Fatalf("builtin.New: %v", err)
 			}
 
-			desc := built[0].Definition().Description
+			desc := strings.ReplaceAll(built[0].Definition().Description, "\r\n", "\n")
 			if strings.Contains(desc, "<no value>") {
 				t.Fatalf("bash description contains <no value>:\n%s", desc)
 			}

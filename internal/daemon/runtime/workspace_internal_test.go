@@ -14,6 +14,7 @@ import (
 
 func TestSweepIdleShrinksMemoryWhenWorkspaceBecomesEmpty(t *testing.T) {
 	ctx := t.Context()
+	workDir := t.TempDir()
 	pool := gateway.NewPool()
 	m := NewManager(ManagerConfig{
 		GatewayPool:           pool,
@@ -28,7 +29,7 @@ func TestSweepIdleShrinksMemoryWhenWorkspaceBecomesEmpty(t *testing.T) {
 		}
 	})
 
-	rt, err := m.Open(ctx, t.TempDir())
+	rt, err := m.Open(ctx, workDir)
 	if err != nil {
 		t.Fatal(err)
 	}

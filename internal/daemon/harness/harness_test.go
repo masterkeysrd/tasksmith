@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -2380,6 +2381,11 @@ func TestToolSpillUsesHarnessSessionScope(t *testing.T) {
 	permissions.SetMode(api.ModeAuto)
 	const sessionID = "tool-spill-session"
 	const callID = "tool-spill-call"
+	spillCmd := "printf 'a long tool output'"
+	if runtime.GOOS == "windows" {
+		spillCmd = "Write-Host -NoNewline 'a long tool output'"
+	}
+
 	provider := &fakeProvider{
 		stepHandler: func(_ context.Context, _ *llm.Request, turn int) ([]message.AssistantChunk, error) {
 			if turn == 1 {
@@ -2388,7 +2394,7 @@ func TestToolSpillUsesHarnessSessionScope(t *testing.T) {
 						&message.ToolCall{
 							ID:   callID,
 							Name: "bash",
-							Args: map[string]any{"command": "printf 'a long tool output'"},
+							Args: map[string]any{"command": spillCmd},
 						},
 					}, Done: true},
 				}, nil
@@ -4404,7 +4410,13 @@ func TestAutoPermissionApprovalsFeedSessionPrecedentOnly(t *testing.T) {
 }
 
 func TestPerPartPermissionDecisionsGateExecutionAndPersistOnlyChosenRules(t *testing.T) {
-	const command = "touch one.txt && touch two.txt"
+	command := "touch one.txt && touch two.txt"
+	grantPattern := "bash(touch *)"
+
+	if runtime.GOOS == "windows" {
+		command = "New-Item -ItemType File one.txt; New-Item -ItemType File two.txt"
+		grantPattern = "bash(New-Item *)"
+	}
 
 	once := func(id string) api.PermissionPartDecision {
 		return api.PermissionPartDecision{PartID: id, Kind: api.DecisionAllowOnce}
@@ -4424,12 +4436,12 @@ func TestPerPartPermissionDecisionsGateExecutionAndPersistOnlyChosenRules(t *tes
 					Kind: api.DecisionAllowOnce,
 					Parts: []api.PermissionPartDecision{
 						once(req.Parts[0].ID),
-						{PartID: req.Parts[1].ID, Kind: api.DecisionAllowSession, GrantPattern: "bash(touch *)"},
+						{PartID: req.Parts[1].ID, Kind: api.DecisionAllowSession, GrantPattern: grantPattern},
 					},
 				}
 			},
 			wantExecuted: true,
-			wantAllow:    []string{"bash(touch *)"},
+			wantAllow:    []string{grantPattern},
 		},
 		{
 			name: "one rejected row rejects the call and persists nothing",

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -136,6 +137,10 @@ func TestCheckAccess(t *testing.T) {
 	}
 
 	if err := os.Symlink(outsideFile, filepath.Join(dir, "escape_link.txt")); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("symlinks unsupported: %v", err)
+		}
+
 		t.Fatal(err)
 	}
 

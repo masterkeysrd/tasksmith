@@ -114,6 +114,11 @@ func TestRegistryReplacementIsPrivateAndPreservesCorruption(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// On Windows, Go loads NTFS file IDs lazily on first os.SameFile call.
+	// Prime prior before replacement so os.SameFile(prior, after) compares
+	// the pre-replacement file ID against the newly renamed file.
+	_ = os.SameFile(prior, prior)
+
 	if err := store.SaveProviderToken("registry", tok, "second"); err != nil {
 		t.Fatal(err)
 	}
