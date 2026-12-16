@@ -20,9 +20,10 @@ const policyLabelCol = 22
 
 // SandboxConfigEditorStyles holds themed styles for [SandboxConfigEditor].
 type SandboxConfigEditorStyles struct {
-	Muted style.Style
-	Warn  style.Style
-	Wrap  style.Style
+	AlertBox style.Style
+	Muted    style.Style
+	Warn     style.Style
+	Wrap     style.Style
 }
 
 // NewSandboxConfigEditorStyles constructs [SandboxConfigEditorStyles] from the active theme scheme.
@@ -30,6 +31,11 @@ func NewSandboxConfigEditorStyles(s *theme.Scheme) SandboxConfigEditorStyles {
 	c := styles.NewCommon(s)
 
 	return SandboxConfigEditorStyles{
+		AlertBox: c.Column.
+			Width(style.Pct(100)).
+			MinWidth(style.Cells(0)).
+			MarginTop(1).
+			MarginBottom(1),
 		Muted: c.Muted.WhiteSpace(style.WhiteSpacePre),
 		Warn:  c.Warning.Bold(true).WhiteSpace(style.WhiteSpacePre),
 		Wrap:  c.Muted.OverflowWrap(style.OverflowWrapAnywhere),
@@ -271,11 +277,24 @@ func sandboxStatusBanner(
 			MinLabelWidth: 17,
 			Items:         []uicomponents.KVItem{{Label: "Active session", Value: session}, backend},
 		}),
-		kx.If(!avail.Available && avail.Error != "", func() kx.Node {
-			return term.Box(term.BoxProps{}, term.Span.Style(sheet.Muted, kx.Text("  error: "+avail.Error)))
-		}),
-		kx.If(!avail.Available && avail.Remediation != "", func() kx.Node {
-			return term.Box(term.BoxProps{}, term.Span.Style(sheet.Wrap, kx.Text("Fix: "+avail.Remediation)))
+		kx.If(!avail.Available && (avail.Error != "" || avail.Remediation != ""), func() kx.Node {
+			return term.Box.Style(
+				sheet.AlertBox,
+				uicomponents.Alert.Props(
+					uicomponents.AlertProps{
+						Tone: uicomponents.ToneWarning,
+					},
+					kx.If(avail.Error != "", func() kx.Node {
+						return term.Box(term.BoxProps{}, term.Span.Style(sheet.Muted, kx.Text("error: "+avail.Error)))
+					}),
+					kx.If(avail.Remediation != "", func() kx.Node {
+						return term.Box(
+							term.BoxProps{},
+							term.Span.Style(sheet.Wrap, kx.Text("Fix: "+avail.Remediation)),
+						)
+					}),
+				),
+			)
 		}),
 		uicomponents.KVList.Props(uicomponents.KVListProps{
 			MinLabelWidth: 17,
