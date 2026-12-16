@@ -78,6 +78,10 @@ func nativeAvailabilityRemediation(err error) string {
 	}
 
 	msg := strings.ToLower(err.Error())
+	if strings.Contains(msg, "host setup") || strings.Contains(msg, "traverse capability") {
+		return winHostSetupRemediation
+	}
+
 	if strings.Contains(msg, "file_persistent_acls") ||
 		strings.Contains(msg, "ntfs") ||
 		strings.Contains(msg, "acl") ||
@@ -129,6 +133,19 @@ func checkNativeAvailable() error {
 
 	if !derived.IsValid() {
 		return fmt.Errorf("%w: appcontainer probe returned invalid SID", ErrNativeUnavailable)
+	}
+
+	setupStatus, setupErr := checkHostSetup()
+	if setupErr != nil {
+		return fmt.Errorf("%w: windows host setup probe failed: %v", ErrNativeUnavailable, setupErr)
+	}
+
+	if !setupStatus.Ready {
+		return fmt.Errorf(
+			"%w: Windows AppContainer host setup required: missing traverse capability ACE on %s",
+			ErrNativeUnavailable,
+			strings.Join(setupStatus.MissingPaths, ", "),
+		)
 	}
 
 	return nil
@@ -249,6 +266,7 @@ func hresultError(r0 uintptr) error {
 
 type winNativeState struct {
 	ac       *winAppContainer
+	capSID   *windows.SID
 	acl      *winACLManager
 	pipeName string
 	pipeSDDL string
@@ -269,6 +287,11 @@ func initNativeWindowsWithVolumeCheck(
 	acl := newWinACLManager(nil, volumeFlagsFn)
 	if err := acl.validateInitVolumes(s.workDir, s.realWorkDir, s.Filesystem()); err != nil {
 		return nil, err
+	}
+
+	capSID, err := deriveTraverseCapabilitySID()
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrNativeUnavailable, err)
 	}
 
 	profileName := appContainerProfileName(s.id, s.realWorkDir)
@@ -292,6 +315,7 @@ func initNativeWindowsWithVolumeCheck(
 
 	return &winNativeState{
 		ac:       ac,
+		capSID:   capSID,
 		acl:      acl,
 		pipeName: pipeName,
 		pipeSDDL: pipeSDDL,
@@ -325,7 +349,7 @@ func (w *winNativeState) prepareCommand(
 	resolvedBin string,
 	args []string,
 	cmdReadOnly bool,
-) (launchBin string, launchArgs []string, sid *windows.SID, err error) {
+) (launchBin string, launchArgs []string, sid, capSID *windows.SID, err error) {
 	p := s.fsPolicy.Load()
 
 	policy := FilesystemPolicy{}
@@ -337,7 +361,7 @@ func (w *winNativeState) prepareCommand(
 	allowlist := network.Allowlist && !network.Disabled
 
 	if allowlist && proxyPort == 0 {
-		return "", nil, nil, fmt.Errorf(
+		return "", nil, nil, nil, fmt.Errorf(
 			"%w: network allowlist is active but the sandbox network proxy is not running",
 			ErrProxyUnavailable,
 		)
@@ -352,7 +376,7 @@ func (w *winNativeState) prepareCommand(
 	if needsRelay {
 		self, exeErr := os.Executable()
 		if exeErr != nil {
-			return "", nil, nil, fmt.Errorf("sandbox: locate TaskSmith binary for network relay: %w", exeErr)
+			return "", nil, nil, nil, fmt.Errorf("sandbox: locate TaskSmith binary for network relay: %w", exeErr)
 		}
 
 		relayBinDir = filepath.Dir(self)
@@ -376,10 +400,10 @@ func (w *winNativeState) prepareCommand(
 		RelayBinDir:    relayBinDir,
 	})
 	if aclErr != nil {
-		return "", nil, nil, aclErr
+		return "", nil, nil, nil, aclErr
 	}
 
-	return launchBin, launchArgs, w.ac.sid, nil
+	return launchBin, launchArgs, w.ac.sid, w.capSID, nil
 }
 
 func sanitizePipeSuffix(id string) string {
@@ -424,10 +448,11 @@ type winACLInput struct {
 }
 
 type winACESpec struct {
-	denyMask  uint32
-	allowMask uint32
-	isDir     bool
-	bestEffRX bool
+	denyMask        uint32
+	allowMask       uint32
+	isDir           bool
+	bestEffRX       bool
+	bestEffTraverse bool
 }
 
 type winSavedACE struct {
@@ -599,8 +624,17 @@ func (m *winACLManager) applyForCommand(input winACLInput) error {
 	sortPathsDeepestFirst(toRevoke)
 
 	for _, p := range toRevoke {
+		prevSpec := m.applied[p]
 		origACEs, unprotect := m.protectedOrigACE[p]
-		if err := revokeSIDFromPath(p, m.sid, unprotect, origACEs); err != nil && !isWindowsNotExist(err) {
+
+		var err error
+		if prevSpec.bestEffTraverse {
+			err = setNonInheritingACEOnObject(p, m.sid, 0)
+		} else {
+			err = revokeSIDFromPath(p, m.sid, unprotect, origACEs)
+		}
+
+		if err != nil && !isWindowsNotExist(err) {
 			log.Warn("sandbox: revoke stale AppContainer ACE failed", log.String("path", p), log.Err(err))
 		}
 
@@ -620,6 +654,20 @@ func (m *winACLManager) applyForCommand(input winACLInput) error {
 	for _, p := range paths {
 		spec := desired[p]
 		if prev, ok := m.applied[p]; ok && prev == spec {
+			continue
+		}
+
+		if spec.bestEffTraverse {
+			if err := setNonInheritingACEOnObject(p, m.sid, spec.allowMask); err != nil {
+				if errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+					continue
+				}
+
+				return fmt.Errorf("%w: apply NTFS traverse ACE on %q: %v", ErrNativeUnavailable, p, err)
+			}
+
+			m.applied[p] = spec
+
 			continue
 		}
 
@@ -762,6 +810,41 @@ func (m *winACLManager) buildDesiredSpecs(input winACLInput) map[string]winACESp
 	applyDeny(input.Filesystem.DeniedReadPaths, winFileDenyReadMask)
 	applyDeny(input.Filesystem.DeniedWritePaths, winFileDenyWriteMask)
 
+	// Grant O(1) non-inheritable traverse + directory metadata on strict
+	// user-owned ancestors of granted roots so PowerShell and Git can normalize
+	// paths leading to WorkDir/TempDir/ExtraWritePaths without exposing child
+	// files. Machine roots (C:\, C:\Users) are covered by the fixed capability
+	// SID installed by `tasksmith sandbox setup`.
+	hostRoots := make(map[string]struct{})
+	for _, p := range windowsHostSetupPaths() {
+		hostRoots[strings.ToLower(p)] = struct{}{}
+	}
+
+	for _, root := range grantedRoots {
+		cur := filepath.Dir(root)
+		for cur != "" && cur != "." {
+			norm := fsutils.NormalizePath(cur)
+			if norm == "" {
+				break
+			}
+
+			_, isHostRoot := hostRoots[strings.ToLower(norm)]
+			if _, exists := desired[norm]; !exists && !isHostRoot && !isWindowsSystemOwnedDir(norm) {
+				desired[norm] = winACESpec{
+					allowMask:       winFileTraverseCapMask,
+					bestEffTraverse: true,
+				}
+			}
+
+			parent := filepath.Dir(cur)
+			if parent == cur {
+				break
+			}
+
+			cur = parent
+		}
+	}
+
 	return desired
 }
 
@@ -780,8 +863,17 @@ func (m *winACLManager) revokeAll() error {
 	var errs []error
 
 	for _, p := range paths {
+		prevSpec := m.applied[p]
 		origACEs, unprotect := m.protectedOrigACE[p]
-		if err := revokeSIDFromPath(p, m.sid, unprotect, origACEs); err != nil && !isWindowsNotExist(err) {
+
+		var err error
+		if prevSpec.bestEffTraverse {
+			err = setNonInheritingACEOnObject(p, m.sid, 0)
+		} else {
+			err = revokeSIDFromPath(p, m.sid, unprotect, origACEs)
+		}
+
+		if err != nil && !isWindowsNotExist(err) {
 			log.Warn("sandbox: revoke AppContainer NTFS ACE failed", log.String("path", p), log.Err(err))
 			errs = append(errs, fmt.Errorf("revoke ACE on %q: %w", p, err))
 		}

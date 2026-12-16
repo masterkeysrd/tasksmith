@@ -156,6 +156,35 @@ func TestWindowsAppContainerFileIsolation(t *testing.T) {
 			t.Fatalf("expected write in ReadOnly mode to fail under AppContainer, but it succeeded")
 		}
 	})
+
+	t.Run("powershell resolves WorkDir and deletes workspace file", func(t *testing.T) {
+		delTarget := filepath.Join(workDir, "ps-delete.txt")
+		if err := os.WriteFile(delTarget, []byte("bye"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		ps := filepath.Join(os.Getenv("SystemRoot"), `System32\WindowsPowerShell\v1.0\powershell.exe`)
+
+		res, err := sbx.Proc().Exec(t.Context(), Command{
+			Name: ps,
+			Args: []string{"-NoProfile", "-NonInteractive", "-Command", "(Get-Location).Path; rm ps-delete.txt"},
+		})
+		if err != nil {
+			t.Fatalf("powershell exec failed: %v", err)
+		}
+
+		if res.ExitCode != 0 {
+			t.Fatalf("powershell exited %d: stdout=%q stderr=%q", res.ExitCode, res.Stdout, res.Stderr)
+		}
+
+		if !strings.Contains(strings.ToLower(string(res.Stdout)), strings.ToLower(workDir)) {
+			t.Fatalf("Get-Location = %q, want %q", string(res.Stdout), workDir)
+		}
+
+		if _, statErr := os.Stat(delTarget); !os.IsNotExist(statErr) {
+			t.Fatalf("expected ps-delete.txt removed, statErr=%v", statErr)
+		}
+	})
 }
 
 func TestWindowsAppContainerOfflineBlocksNetwork(t *testing.T) {
@@ -379,5 +408,72 @@ func TestWindowsAppContainerFailsClosedOnNonNTFS(t *testing.T) {
 	})
 	if !errors.Is(initErr, ErrNativeUnavailable) {
 		t.Fatalf("initNativeWindowsWithVolumeCheck on exFAT = %v, want ErrNativeUnavailable", initErr)
+	}
+}
+
+func TestWindowsTraverseCapabilitySIDDerivation(t *testing.T) {
+	first, err := deriveTraverseCapabilitySID()
+	if err != nil {
+		t.Fatalf("deriveTraverseCapabilitySID: %v", err)
+	}
+
+	second, err := deriveTraverseCapabilitySID()
+	if err != nil {
+		t.Fatalf("deriveTraverseCapabilitySID second call: %v", err)
+	}
+
+	if !first.IsValid() || !first.Equals(second) {
+		t.Fatalf("capability SID not deterministic: first=%v second=%v", first, second)
+	}
+
+	if !strings.HasPrefix(first.String(), "S-1-15-3-") {
+		t.Fatalf("capability SID = %q, want S-1-15-3-* AppAuthority prefix", first.String())
+	}
+}
+
+func TestWindowsNonInheritingACEOnObjectAndPathHasSID(t *testing.T) {
+	capSID, err := deriveTraverseCapabilitySID()
+	if err != nil {
+		t.Fatalf("deriveTraverseCapabilitySID: %v", err)
+	}
+
+	parent := t.TempDir()
+	child := filepath.Join(parent, "secret.txt")
+
+	if err := os.WriteFile(child, []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if has, err := pathHasSID(parent, capSID); err != nil || has {
+		t.Fatalf("fresh dir unexpectedly has capability SID: has=%v err=%v", has, err)
+	}
+
+	if err := setNonInheritingACEOnObject(parent, capSID, winFileTraverseCapMask); err != nil {
+		t.Fatalf("setNonInheritingACEOnObject apply: %v", err)
+	}
+
+	if has, err := pathHasSID(parent, capSID); err != nil || !has {
+		t.Fatalf("parent missing capability SID after apply: has=%v err=%v", has, err)
+	}
+
+	if has, err := pathHasSID(child, capSID); err != nil || has {
+		t.Fatalf("non-inheriting ACE unexpectedly propagated to child: has=%v err=%v", has, err)
+	}
+
+	if err := setNonInheritingACEOnObject(parent, capSID, 0); err != nil {
+		t.Fatalf("setNonInheritingACEOnObject revoke: %v", err)
+	}
+
+	if has, err := pathHasSID(parent, capSID); err != nil || has {
+		t.Fatalf("parent still has capability SID after revoke: has=%v err=%v", has, err)
+	}
+}
+
+func TestWindowsHostSetupRemediation(t *testing.T) {
+	setupErr := errors.New("Windows AppContainer host setup required (missing traverse capability ACE on C:\\)")
+
+	rem := nativeAvailabilityRemediation(setupErr)
+	if !strings.Contains(rem, "tasksmith sandbox setup") {
+		t.Fatalf("nativeAvailabilityRemediation = %q, want 'tasksmith sandbox setup' guidance", rem)
 	}
 }
