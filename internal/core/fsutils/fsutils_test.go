@@ -21,6 +21,13 @@ func TestReadRegularFile(t *testing.T) {
 	if _, err := ReadRegularFile(filepath.Join(dir, "missing")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("missing file: %v", err)
 	}
+
+	dangling := filepath.Join(dir, "dangling")
+	if err := os.Symlink(filepath.Join(dir, "does-not-exist"), dangling); err == nil {
+		if _, err := ReadRegularFile(dangling); err == nil || errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("dangling symlink error = %v, want non-ErrNotExist error", err)
+		}
+	}
 }
 
 func TestWriteJSONAtomic(t *testing.T) {

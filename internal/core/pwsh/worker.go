@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -17,6 +18,7 @@ import (
 	"time"
 	"unicode/utf16"
 
+	"github.com/masterkeysrd/tasksmith/internal/core/buffer"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 )
 
@@ -45,13 +47,16 @@ type WorkerConfig struct {
 	Args         []string
 }
 
+const maxWorkerStderrBytes = 64 * 1024
+
 type workerProc struct {
-	cmd     *exec.Cmd
-	stdin   io.WriteCloser
-	stdout  *bufio.Reader
-	stderr  bytes.Buffer
-	done    chan struct{}
-	exitErr error
+	cmd        *exec.Cmd
+	stdin      io.WriteCloser
+	stdoutFile *os.File
+	stdout     *bufio.Reader
+	stderr     *buffer.SyncRing
+	done       chan struct{}
+	exitErr    error
 }
 
 type workerRequest struct {
@@ -301,24 +306,33 @@ func (w *Worker) ensureStartedLocked(ctx context.Context) (*workerProc, error) {
 		return nil, fmt.Errorf("pwsh: worker stdin pipe: %w", err)
 	}
 
-	stdoutPipe, err := cmd.StdoutPipe()
+	stdoutR, stdoutW, err := os.Pipe()
 	if err != nil {
 		_ = stdin.Close()
 		return nil, fmt.Errorf("pwsh: worker stdout pipe: %w", err)
 	}
 
+	cmd.Stdout = stdoutW
+
 	proc := &workerProc{
-		cmd:    cmd,
-		stdin:  stdin,
-		stdout: bufio.NewReaderSize(stdoutPipe, 64*1024),
-		done:   make(chan struct{}),
+		cmd:        cmd,
+		stdin:      stdin,
+		stdoutFile: stdoutR,
+		stdout:     bufio.NewReaderSize(stdoutR, 64*1024),
+		stderr:     buffer.NewSyncRing(maxWorkerStderrBytes),
+		done:       make(chan struct{}),
 	}
-	cmd.Stderr = &proc.stderr
+	cmd.Stderr = proc.stderr
 
 	if err := cmd.Start(); err != nil {
+		_ = stdoutW.Close()
+		_ = stdoutR.Close()
 		_ = stdin.Close()
+
 		return nil, fmt.Errorf("pwsh: start ast worker %q: %w", bin, err)
 	}
+
+	_ = stdoutW.Close()
 
 	go func() {
 		proc.exitErr = cmd.Wait()
@@ -332,8 +346,8 @@ func (w *Worker) ensureStartedLocked(ctx context.Context) (*workerProc, error) {
 
 	line, err := w.readLineWithTimeout(startCtx, proc)
 	if err != nil {
-		stderrMsg := strings.TrimSpace(proc.stderr.String())
 		w.stopProcLocked()
+		stderrMsg := strings.TrimSpace(proc.stderr.String())
 
 		if stderrMsg != "" {
 			return nil, fmt.Errorf("pwsh: worker startup failed: %w (%s)", err, stderrMsg)
@@ -474,8 +488,14 @@ func (w *Worker) stopProcLocked() {
 }
 
 func (w *Worker) cleanupProcHandlesLocked() {
-	if w.proc != nil && w.proc.stdin != nil {
-		_ = w.proc.stdin.Close()
+	if w.proc != nil {
+		if w.proc.stdin != nil {
+			_ = w.proc.stdin.Close()
+		}
+
+		if w.proc.stdoutFile != nil {
+			_ = w.proc.stdoutFile.Close()
+		}
 	}
 
 	w.proc = nil

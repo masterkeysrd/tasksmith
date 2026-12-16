@@ -67,9 +67,16 @@ func TestClaudeRuntimeIsolatesEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	gotLines := strings.Split(string(out), "\n")
+	if len(gotLines) > 0 && gotLines[0] != "" {
+		if resolved, resolveErr := filepath.EvalSymlinks(gotLines[0]); resolveErr == nil {
+			gotLines[0] = resolved
+		}
+	}
+
 	want := strings.Join([]string{workingDir, argument, "", "", "", profileDir, "test'locale", ""}, "\n")
-	if string(out) != want {
-		t.Fatalf("Claude fixture output = %q, want %q", out, want)
+	if got := strings.Join(gotLines, "\n"); got != want {
+		t.Fatalf("Claude fixture output = %q, want %q", got, want)
 	}
 }
 
