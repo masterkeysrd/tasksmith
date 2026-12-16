@@ -310,6 +310,36 @@ func TestSandboxConfigEditorUnavailableRemediation(t *testing.T) {
 		!strings.Contains(joined, "kernel.apparmor_restrict_unprivileged_userns=0") {
 		t.Fatalf("expected full remediation command visible after wrapping:\n%s", out)
 	}
+
+	if !strings.Contains(out, "┃ error:") {
+		t.Fatalf("expected unavailable remediation rendered inside Alert callout:\n%s", out)
+	}
+
+	rawOut := testutils.SurfaceTextKeepBlanks(app.Backend)
+	rawLines := strings.Split(rawOut, "\n")
+	hostIdx, alertStart, alertEnd, trustIdx := -1, -1, -1, -1
+
+	for i, line := range rawLines {
+		trimmed := strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(trimmed, "Host backend:"):
+			hostIdx = i
+		case strings.HasPrefix(trimmed, "┃"):
+			if alertStart < 0 {
+				alertStart = i
+			}
+
+			alertEnd = i
+		case strings.HasPrefix(trimmed, "Workspace trust:"):
+			trustIdx = i
+		}
+	}
+
+	if hostIdx < 0 || alertStart < 0 || trustIdx < 0 ||
+		alertStart-hostIdx < 2 || strings.TrimSpace(rawLines[alertStart-1]) != "" ||
+		trustIdx-alertEnd < 2 || strings.TrimSpace(rawLines[alertEnd+1]) != "" {
+		t.Fatalf("expected blank lines before and after unavailable Alert:\n%s", rawOut)
+	}
 }
 
 func TestSandboxConfigEditorTrustBanner(t *testing.T) {

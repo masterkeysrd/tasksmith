@@ -139,14 +139,14 @@ func TestHeaderDefaults(t *testing.T) {
 func TestHeaderWithWarnings(t *testing.T) {
 	st := testStore(t)
 
-	env := testutils.NewEnv(t, 80, 24)
+	env := testutils.NewEnv(t, 90, 24)
 	text := env.Render(controller.Provider(st, Header.Props(HeaderProps{
 		Version:   "0.2.0",
 		Model:     "Claude 3.7 Sonnet",
 		Thinking:  "high",
 		Workspace: "/workspace/project",
 		Warnings: []string{
-			"Agent configuration missing tools",
+			"Kernel sandboxing unavailable\nUsing local isolation. Run 'tasksmith sandbox setup' as Administrator.",
 			"Workspace config overrides default model",
 		}})))
 
@@ -154,17 +154,22 @@ func TestHeaderWithWarnings(t *testing.T) {
 		"TaskSmith v0.2.0",
 		"Claude 3.7 Sonnet with high effort",
 		"/workspace/project",
-		"⚠ Agent configuration missing tools",
-		"⚠ Workspace config overrides default model",
+		"┃ Kernel sandboxing unavailable",
+		"┃ Using local isolation. Run 'tasksmith sandbox setup' as Administrator.",
+		"┃ Workspace config overrides default model",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("header output missing %q, got:\n%s", want, text)
 		}
 	}
 
+	if strings.Contains(text, "⚠") {
+		t.Errorf("header warnings should not include warning emoji, got:\n%s", text)
+	}
+
 	bannerIdx := strings.Index(text, "TaskSmith v0.2.0")
-	warn1Idx := strings.Index(text, "⚠ Agent configuration missing tools")
-	warn2Idx := strings.Index(text, "⚠ Workspace config overrides default model")
+	warn1Idx := strings.Index(text, "Kernel sandboxing unavailable")
+	warn2Idx := strings.Index(text, "Workspace config overrides default model")
 
 	if warn1Idx <= bannerIdx {
 		t.Errorf("expected warning 1 to appear after banner (banner=%d, warn1=%d)", bannerIdx, warn1Idx)
@@ -178,30 +183,30 @@ func TestHeaderWithWarnings(t *testing.T) {
 	if frame == nil {
 		t.Fatal("expected rendered surface")
 	}
+
 	scheme := theme.Get()
-	expectedFg := scheme.Color.Text.Warning
-	var foundIcon bool
+
+	var foundBorder bool
 	for y := 0; y < frame.Height; y++ {
-		for x := 0; x < frame.Width; x++ {
-			c := frame.CellAt(x, y)
-			if c.Content == "⚠" {
-				foundIcon = true
+		c := frame.CellAt(0, y)
+		if c.Content == "┃" {
+			foundBorder = true
 
-				if c.Fg != expectedFg {
-					t.Errorf("expected warning icon color %v, got %v", expectedFg, c.Fg)
-				}
-
-				break
+			if c.Fg != scheme.Color.Border.Warning {
+				t.Errorf("expected alert border color %v, got %v", scheme.Color.Border.Warning, c.Fg)
 			}
-		}
 
-		if foundIcon {
+			textCell := frame.CellAt(2, y)
+			if textCell.Fg == scheme.Color.Text.Warning {
+				t.Errorf("expected neutral alert text color, got warning fg %v", textCell.Fg)
+			}
+
 			break
 		}
 	}
 
-	if !foundIcon {
-		t.Errorf("warning icon '⚠' not found in surface")
+	if !foundBorder {
+		t.Errorf("expected warning Alert left border '┃' in header:\n%s", text)
 	}
 }
 

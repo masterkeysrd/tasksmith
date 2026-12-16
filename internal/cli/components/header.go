@@ -11,7 +11,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/core/strutils"
-	"github.com/masterkeysrd/tasksmith/internal/ui/components/icon"
+	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -34,6 +34,7 @@ func (sheet *HeaderStyles) sandboxBannerSuffix(mode api.SandboxMode) (string, st
 
 type HeaderStyles struct {
 	Title, Meta, Workspace, Local, Warning style.Style
+	WarningTitle, WarningMessage           style.Style
 	Row, Column, Banner, Stack, Warnings   style.Style
 }
 
@@ -46,19 +47,26 @@ func NewHeaderStyles(s *theme.Scheme) *HeaderStyles {
 		Title: style.S().
 			Bold(true).
 			Foreground(s.Color.Agent.Brand),
-		Meta:      common.Secondary.WhiteSpace(style.WhiteSpacePre),
-		Workspace: common.Secondary,
-		Local:     common.Muted.WhiteSpace(style.WhiteSpacePre),
-		Warning:   common.Warning.WhiteSpace(style.WhiteSpacePre),
-		Row:       row,
-		Column:    column,
+		Meta:           common.Secondary.WhiteSpace(style.WhiteSpacePre),
+		Workspace:      common.Secondary,
+		Local:          common.Muted.WhiteSpace(style.WhiteSpacePre),
+		Warning:        common.Warning.WhiteSpace(style.WhiteSpacePre),
+		WarningTitle:   common.Primary.Bold(true),
+		WarningMessage: common.Secondary,
+		Row:            row,
+		Column:         column,
 		Banner: row.
 			MarginTop(1).
 			MarginBottom(1),
 		Stack: column.
+			Width(style.Pct(100)).
+			MinWidth(style.Cells(0)).
 			MarginTop(1).
 			MarginBottom(1),
-		Warnings: column.MarginTop(1),
+		Warnings: column.
+			Width(style.Pct(100)).
+			MinWidth(style.Cells(0)).
+			MarginTop(1),
 	}
 }
 
@@ -142,18 +150,36 @@ var Header = kx.FC("Header", func(props HeaderProps) kx.Node {
 		return term.Box.Style(sheet.Banner, bannerContent...)
 	}
 
-	warningNodes := make([]kx.Node, 0, len(props.Warnings))
-	for _, w := range props.Warnings {
-		warningNodes = append(warningNodes, term.Box.Style(
-			sheet.Row,
-			term.Span.Style(sheet.Warning, icon.Warning, kx.Text(" "+w)),
-		))
-	}
-
 	return term.Box.Style(
 		sheet.Stack,
 		term.Box.Style(sheet.Row, bannerContent...),
-		term.Box.Style(sheet.Warnings, warningNodes...),
+		term.Box.Style(
+			sheet.Warnings,
+			kx.Map(props.Warnings, func(w string, i int) kx.Node {
+				marginBottom := 0
+				if i < len(props.Warnings)-1 {
+					marginBottom = 1
+				}
+
+				title, message, hasBody := strings.Cut(w, "\n")
+				if !hasBody {
+					return uicomponents.Alert.Props(uicomponents.AlertProps{
+						Tone:         uicomponents.ToneWarning,
+						Message:      w,
+						MarginBottom: marginBottom,
+					})
+				}
+
+				return uicomponents.Alert.Props(
+					uicomponents.AlertProps{
+						Tone:         uicomponents.ToneWarning,
+						MarginBottom: marginBottom,
+					},
+					term.Span.Style(sheet.WarningTitle, kx.Text(title)),
+					term.Span.Style(sheet.WarningMessage, kx.Text(message)),
+				)
+			}),
+		),
 	)
 })
 
