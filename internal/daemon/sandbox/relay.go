@@ -73,11 +73,9 @@ func RelayServe(ctx context.Context, unixSocket string, port, readyFD int) error
 			continue
 		}
 
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			relayConn(ctx, conn, unixSocket)
-		}()
+		})
 	}
 	wg.Wait()
 

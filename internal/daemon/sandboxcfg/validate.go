@@ -12,27 +12,37 @@ import (
 )
 
 // ResolveUserPath canonicalizes one user-authored path from sandbox.json for
-// the given scope: "~" and "~/..." expand to the user's home directory, and
-// project scope additionally resolves relative paths against the workspace
-// root. Global scope rejects relative paths other than "~/..." because a
-// user-wide configuration file has no meaningful anchor directory to resolve
-// them against.
+// the given scope: "~", "~/...", and "~\\..." expand to the user's home
+// directory, and project scope additionally resolves relative paths against the
+// workspace root. Global scope rejects relative paths other than home-prefixed
+// ones because a user-wide configuration file has no meaningful anchor directory
+// to resolve them against.
 func ResolveUserPath(scope api.PermissionScope, raw, workDir string) (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil || strings.TrimSpace(home) == "" {
+		home = ""
+	}
+
+	return resolveUserPath(scope, raw, workDir, home)
+}
+
+func resolveUserPath(scope api.PermissionScope, raw, workDir, home string) (string, error) {
 	p := strings.TrimSpace(raw)
 	if p == "" {
 		return "", fmt.Errorf("%w: path must not be empty", ErrInvalidValue)
 	}
 
-	if strings.HasPrefix(p, "~") && p != "~" && !strings.HasPrefix(p, "~/") {
-		return "", fmt.Errorf("%w: path %q must be \"~\" or start with \"~/\"", ErrInvalidValue, raw)
+	isHomePrefix := p == "~" || strings.HasPrefix(p, "~/") || strings.HasPrefix(p, `~\`)
+	if strings.HasPrefix(p, "~") && !isHomePrefix {
+		return "", fmt.Errorf("%w: path %q must be \"~\", \"~/...\", or \"~\\...\"", ErrInvalidValue, raw)
 	}
 
-	home, err := os.UserHomeDir()
-	if err != nil || strings.TrimSpace(home) == "" {
-		if strings.HasPrefix(p, "~") {
-			return "", fmt.Errorf("%w: user home directory is unavailable to expand %q", ErrInvalidValue, raw)
-		}
-		home = ""
+	if strings.HasPrefix(p, "~") && strings.TrimSpace(home) == "" {
+		return "", fmt.Errorf("%w: user home directory is unavailable to expand %q", ErrInvalidValue, raw)
+	}
+
+	if strings.HasPrefix(p, `~\`) {
+		p = "~/" + p[2:]
 	}
 
 	expanded := fsutils.ExpandAndCleanPath(p, "", home)
@@ -48,12 +58,16 @@ func ResolveUserPath(scope api.PermissionScope, raw, workDir string) (string, er
 		if strings.TrimSpace(workDir) == "" {
 			return "", fmt.Errorf("%w: relative path %q requires a workspace root", ErrInvalidValue, raw)
 		}
+
 		expanded = filepath.Join(workDir, expanded)
 	}
+
 	// Anchor on the kernel's canonical vnode path so overlap detection against
 	// the built-in floors (which are canonicalized the same way) is exact even
 	// behind symlinked parents (e.g. /var -> /private/var on macOS).
-	return fsutils.ResolveDeepestExisting(expanded), nil
+	resolved := fsutils.ResolveDeepestExisting(expanded)
+
+	return fsutils.NormalizePath(resolved), nil
 }
 
 // Validate checks a scope's settings before persistence: modes must be known

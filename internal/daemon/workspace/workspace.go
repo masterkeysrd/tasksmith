@@ -10,13 +10,16 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
 	"sync"
 
+	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/env"
 	"github.com/masterkeysrd/tasksmith/internal/core/fsutils"
+	"github.com/masterkeysrd/tasksmith/internal/core/shell"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 	"github.com/masterkeysrd/tasksmith/internal/version"
 	"github.com/masterkeysrd/warp"
@@ -166,6 +169,7 @@ type Workspace struct {
 	runtimeEnv    RuntimeEnv
 	attribution   Attribution
 	prompts       EffectivePrompts
+	shellPref     string
 	catalog       *Catalog
 	mcp           MCPService
 }
@@ -237,6 +241,7 @@ func (w *Workspace) PrepareReload(ctx context.Context) (*Workspace, func(), erro
 		w.runtimeEnv = next.runtimeEnv
 		w.attribution = next.attribution
 		w.prompts = next.prompts
+		w.shellPref = next.shellPref
 		w.catalog = next.catalog
 		w.mcp = next.mcp
 	}
@@ -311,10 +316,17 @@ func (w *Workspace) Reload(ctx context.Context) error {
 		return err
 	}
 
+	shellPref, shellErr := LoadEffectiveShell(rootDir)
+	if shellErr != nil {
+		slog.Warn("workspace: unable to load shell settings; defaulting to auto", "error", shellErr)
+		shellPref = api.DefaultShell
+	}
+
 	runtimeEnv := ProbeRuntimeEnv(ctx, ProbeEnvOptions{
-		WorkDir:       w.cwd,
-		SubprocessEnv: subEnv,
-		Restricted:    w.opts.restricted,
+		WorkDir:         w.cwd,
+		SubprocessEnv:   subEnv,
+		ShellPreference: shellPref,
+		Restricted:      w.opts.restricted,
 	})
 
 	attribution, attrErr := LoadEffectiveAttribution(rootDir)
@@ -335,6 +347,7 @@ func (w *Workspace) Reload(ctx context.Context) error {
 	w.runtimeEnv = runtimeEnv
 	w.attribution = attribution
 	w.prompts = prompts
+	w.shellPref = shellPref
 	w.catalog = newCatalogWithEnv(reg, w.cwd, rootDir, &runtimeEnv, &attribution, &prompts)
 	// The catalog is freshly built, so it carries no resource probe; re-install it
 	// against the runtime this workspace already has attached. The caller holds the
@@ -732,8 +745,55 @@ func (w *Workspace) Prompts() EffectivePrompts {
 	return prompts
 }
 
-// RefreshSettings reloads effective attribution and prompt preferences from
-// disk and publishes them onto the workspace snapshot and its active catalog.
+// ShellPreference returns the effective shell preference for this workspace
+// merged from global and per-workspace settings.json files, falling back to
+// the cached reload snapshot on read error.
+func (w *Workspace) ShellPreference() string {
+	rootDir := w.RootDir()
+
+	pref, err := LoadEffectiveShell(rootDir)
+	if err != nil {
+		slog.Warn("workspace: load shell settings", "root", rootDir, "error", err)
+
+		w.mu.RLock()
+		cached := w.shellPref
+		w.mu.RUnlock()
+
+		if cached != "" {
+			return cached
+		}
+
+		return api.DefaultShell
+	}
+
+	return pref
+}
+
+// ResolveShell resolves the active shell executable, arguments, and flavor for
+// this workspace using TASKSMITH_SHELL > settings.json shell > "auto".
+func (w *Workspace) ResolveShell() (shell.ResolvedShell, error) {
+	pref := w.ShellPreference()
+
+	w.mu.RLock()
+	envMap := maps.Clone(w.subprocessEnv)
+	w.mu.RUnlock()
+
+	return shell.Resolve(shell.ResolverConfig{
+		Preference: pref,
+		Getenv: func(key string) string {
+			if key == "TASKSMITH_SHELL" {
+				if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+					return v
+				}
+			}
+
+			return shell.LookupEnv(envMap, key, runtime.GOOS)
+		},
+	})
+}
+
+// RefreshSettings reloads effective attribution, prompt, and shell preferences
+// from disk and publishes them onto the workspace snapshot and its active catalog.
 func (w *Workspace) RefreshSettings() {
 	rootDir := w.RootDir()
 
@@ -747,6 +807,11 @@ func (w *Workspace) RefreshSettings() {
 		slog.Warn("workspace: reload prompt settings", "root", rootDir, "error", promptsErr)
 	}
 
+	shellPref, shellErr := LoadEffectiveShell(rootDir)
+	if shellErr != nil {
+		slog.Warn("workspace: reload shell settings", "root", rootDir, "error", shellErr)
+	}
+
 	w.mu.Lock()
 	if attrErr == nil {
 		w.attribution = attribution
@@ -756,6 +821,24 @@ func (w *Workspace) RefreshSettings() {
 		w.prompts = prompts
 	}
 
+	if shellErr == nil {
+		w.shellPref = shellPref
+		envMap := w.subprocessEnv
+		getenv := func(key string) string {
+			if key == "TASKSMITH_SHELL" {
+				if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+					return v
+				}
+			}
+
+			return shell.LookupEnv(envMap, key, runtime.GOOS)
+		}
+		shellDisplay, shellFlavor := resolveRuntimeShell(shellPref, runtime.GOOS, getenv, nil)
+		w.runtimeEnv.Shell = shellDisplay
+		w.runtimeEnv.ShellFlavor = shellFlavor
+	}
+
+	updatedEnv := w.runtimeEnv
 	cat := w.catalog
 	w.mu.Unlock()
 
@@ -766,6 +849,10 @@ func (w *Workspace) RefreshSettings() {
 
 		if promptsErr == nil {
 			cat.SetPrompts(prompts)
+		}
+
+		if shellErr == nil {
+			cat.SetRuntimeEnv(updatedEnv)
 		}
 	}
 }

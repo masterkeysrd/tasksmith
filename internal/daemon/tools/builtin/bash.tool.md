@@ -17,7 +17,7 @@ spec:
     properties:
       command:
         type: string
-        description: Shell command string passed to sh -c.
+        description: Shell command string to execute.
       description:
         type: string
         description: Clear, concise description of what this command does (recommend 3-6 words for UI display).
@@ -60,7 +60,12 @@ spec:
       - duration_ms
 ---
 
-Execute shell commands via `sh -c` inside the workspace sandbox (capturing combined `stdout` and `stderr`).
+{{- if and .Environment (eq .Environment.ShellFlavor "powershell") -}}
+Execute PowerShell commands{{if .Environment.Shell}} via `{{.Environment.Shell}}` (`-NoProfile -NonInteractive -Command`){{end}} inside the workspace sandbox (capturing combined `stdout` and `stderr`).
+Use PowerShell syntax (`;`, `-and`, `'...'` literal strings) rather than POSIX `sh` syntax or `&&` in Windows PowerShell 5.1.
+{{- else -}}
+Execute shell commands via `sh -c`{{if and .Environment .Environment.Shell}} (`{{.Environment.Shell}}`){{end}} inside the workspace sandbox (capturing combined `stdout` and `stderr`).
+{{- end}}
 
 <usage_and_execution>
 - **Prefer dedicated tools**: Use `grep` and `glob` instead of `grep` or `find`; `view` and `ls` instead of `cat`, `head`, `tail`, or `ls`; and `write`, `edit`, and `remove` instead of `sed`, `awk`, `echo >`, or `rm`.

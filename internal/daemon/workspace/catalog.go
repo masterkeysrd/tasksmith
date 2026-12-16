@@ -9,6 +9,7 @@ import (
 
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/memdb"
+	"github.com/masterkeysrd/tasksmith/internal/core/shell"
 	"github.com/masterkeysrd/warp"
 )
 
@@ -19,6 +20,7 @@ type View interface {
 	PortablePath(string) string
 	IsRestricted() bool
 	SubprocessEnv() map[string]string
+	ResolveShell() (shell.ResolvedShell, error)
 }
 
 // AgentSnapshot pairs an API Agent presentation with its defining warp.Agent
@@ -237,10 +239,11 @@ func (c *Catalog) RuntimeEnv() RuntimeEnv {
 	}
 
 	return RuntimeEnv{
-		Date: time.Now().Format("2006-01-02"),
-		OS:   runtime.GOOS,
-		Arch: runtime.GOARCH,
-		CWD:  c.cwd,
+		Date:        time.Now().Format("2006-01-02"),
+		OS:          runtime.GOOS,
+		Arch:        runtime.GOARCH,
+		ShellFlavor: string(shell.InferFlavor(api.DefaultShell, runtime.GOOS)),
+		CWD:         c.cwd,
 	}
 }
 

@@ -15,6 +15,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/core/fsutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/core/ripgrep"
+	"github.com/masterkeysrd/tasksmith/internal/core/shell"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/sandbox"
 )
 
@@ -81,6 +82,10 @@ type Config struct {
 	// [DefaultSearchEndpoint], e.g. for a self-hosted search mirror. Empty uses
 	// the default.
 	SearchEndpoint string
+	// Shell optionally resolves the shell executable, arguments, and flavor used
+	// by [Std.Bash]. When nil, a default [shell.Resolver] resolves
+	// TASKSMITH_SHELL or "auto".
+	Shell func() (shell.ResolvedShell, error)
 }
 
 // Validate ensures that all required dependencies (Sandbox, Tracker, and Logger)
@@ -119,12 +124,37 @@ type Std struct {
 	// searchEndpoint is the default search endpoint used when a request does
 	// not override it.
 	searchEndpoint string
+	resolveShell   func() (shell.ResolvedShell, error)
 }
 
 // New validates cfg and constructs a new [Std] operations library instance.
 func New(cfg Config) (*Std, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
+	}
+
+	resolveShell := cfg.Shell
+	if resolveShell == nil {
+		sb := cfg.Sandbox
+		resolveShell = func() (shell.ResolvedShell, error) {
+			sbEnv := sb.Env()
+
+			return shell.Resolve(shell.ResolverConfig{
+				Getenv: func(key string) string {
+					if key == "TASKSMITH_SHELL" {
+						if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+							return v
+						}
+					}
+
+					if v := shell.LookupEnv(sbEnv, key, ""); v != "" {
+						return v
+					}
+
+					return os.Getenv(key)
+				},
+			})
+		}
 	}
 
 	return &Std{
@@ -149,6 +179,7 @@ func New(cfg Config) (*Std, error) {
 		),
 		searchClient:   &http.Client{Timeout: DefaultSearchTimeout},
 		searchEndpoint: resolveSearchEndpoint(cfg.SearchEndpoint),
+		resolveShell:   resolveShell,
 	}, nil
 }
 

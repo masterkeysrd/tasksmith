@@ -20,6 +20,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/core/hash"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/core/ripgrep"
+	"github.com/masterkeysrd/tasksmith/internal/core/shell"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/media"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/sandbox"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/scope"
@@ -1659,5 +1660,59 @@ func TestReadMediaRejectsSizeBeforePayload(t *testing.T) {
 		if _, err := readMedia(reader, modality, size); !errors.Is(err, media.ErrTooLarge) {
 			t.Fatalf("%s: %v", modality, err)
 		}
+	}
+}
+
+func TestStdBashUsesCustomShellAndPropagatesResolverError(t *testing.T) {
+	ctx := t.Context()
+	workDir := t.TempDir()
+
+	sb, err := sandbox.New(sandbox.Config{WorkDir: workDir})
+	if err != nil {
+		t.Fatalf("sandbox.New: %v", err)
+	}
+	t.Cleanup(func() { _ = sb.Close() })
+
+	// 1. Custom resolver injects shell and arguments.
+	stdOK, err := New(Config{
+		Sandbox: sb,
+		Tracker: NewMemoryTracker(),
+		Logger:  log.Default(),
+		Shell: func() (shell.ResolvedShell, error) {
+			return shell.ResolvedShell{
+				Preference: "sh",
+				Name:       "sh",
+				Path:       "/bin/sh",
+				Args:       []string{"-c"},
+				Flavor:     shell.ShellFlavorPOSIX,
+			}, nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("std.New: %v", err)
+	}
+
+	res, err := stdOK.Bash(ctx, BashRequest{Command: "printf 'shell-ok'"})
+	if err != nil || res.Stdout != "shell-ok" {
+		t.Fatalf("stdOK.Bash = (%+v, %v), want shell-ok", res, err)
+	}
+
+	// 2. Resolver failure propagates cleanly instead of silently falling back.
+	wantErr := errors.New("configured shell missing")
+
+	stdFail, err := New(Config{
+		Sandbox: sb,
+		Tracker: NewMemoryTracker(),
+		Logger:  log.Default(),
+		Shell: func() (shell.ResolvedShell, error) {
+			return shell.ResolvedShell{}, wantErr
+		},
+	})
+	if err != nil {
+		t.Fatalf("std.New (fail): %v", err)
+	}
+
+	if _, err := stdFail.Bash(ctx, BashRequest{Command: "echo hi"}); !errors.Is(err, wantErr) {
+		t.Fatalf("stdFail.Bash error = %v, want %v", err, wantErr)
 	}
 }

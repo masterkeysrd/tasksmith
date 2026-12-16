@@ -1189,12 +1189,14 @@ func TestWorkspaceRouterSettingsEndpoints(t *testing.T) {
 					Features: map[string]bool{"mermaid": true, "math": true},
 					Append:   []string{},
 				},
-				CLI: &api.CLISettings{Tips: &tips},
+				CLI:   &api.CLISettings{Tips: &tips},
+				Shell: &api.ShellSettings{Program: new(api.DefaultShell)},
 			},
 			Defaults: api.SettingsDefaults{
 				CommitAttribution: api.DefaultCommitAttribution,
 				PRAttribution:     api.DefaultPRAttribution,
 				TipsDefault:       true,
+				ShellDefault:      api.DefaultShell,
 			},
 			Paths: api.SettingsPaths{
 				Global:  "~/.config/tasksmith/settings.json",
@@ -1225,7 +1227,7 @@ func TestWorkspaceRouterSettingsEndpoints(t *testing.T) {
 
 	// PATCH /v1/settings with explicit set and null reset
 	patchBody := `{"scope":"project","attribution":{"commit":null,"pr":"Custom PR"},` +
-		`"prompts":{"features":{"mermaid":false},"append":["Keep concise."]}}`
+		`"prompts":{"features":{"mermaid":false},"append":["Keep concise."]},"shell":{"program":"pwsh"}}`
 	req = httptest.NewRequest(http.MethodPatch, "/v1/settings", strings.NewReader(patchBody))
 	req.Header.Set(api.HeaderCWD, "/ws")
 	rec = httptest.NewRecorder()
@@ -1247,6 +1249,13 @@ func TestWorkspaceRouterSettingsEndpoints(t *testing.T) {
 		mock.updateSettingsReq.Attribution.PR.Value == nil ||
 		*mock.updateSettingsReq.Attribution.PR.Value != "Custom PR" {
 		t.Fatalf("expected pr set, got %+v", mock.updateSettingsReq.Attribution.PR)
+	}
+
+	if mock.updateSettingsReq.Shell == nil ||
+		!mock.updateSettingsReq.Shell.Program.Set ||
+		mock.updateSettingsReq.Shell.Program.Value == nil ||
+		*mock.updateSettingsReq.Shell.Program.Value != "pwsh" {
+		t.Fatalf("expected shell.program set to pwsh, got %+v", mock.updateSettingsReq.Shell)
 	}
 
 	// PATCH with invalid JSON maps to 400.

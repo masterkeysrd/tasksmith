@@ -21,6 +21,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/core/memdb"
+	"github.com/masterkeysrd/tasksmith/internal/core/shell"
 	"github.com/masterkeysrd/tasksmith/internal/core/sqlite"
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/broker"
@@ -690,6 +691,10 @@ func (stateWorkspace) CWD() string                      { return "/workspace" }
 func (stateWorkspace) IsRestricted() bool               { return false }
 func (stateWorkspace) SubprocessEnv() map[string]string { return nil }
 func (stateWorkspace) PortablePath(path string) string  { return path }
+
+func (stateWorkspace) ResolveShell() (shell.ResolvedShell, error) {
+	return shell.Resolve(shell.ResolverConfig{})
+}
 
 type stateSessionPermissions struct {
 	grants   api.Permissions

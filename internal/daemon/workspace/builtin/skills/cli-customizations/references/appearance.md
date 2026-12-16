@@ -134,7 +134,7 @@ Interactive four-tab editor over global (`~/.config/tasksmith/settings.json`) an
 
 | Tab | Manages | Keys |
 | :--- | :--- | :--- |
-| `1 General` | `attribution.commit`, `attribution.pr`, and global-only `cli.tips` | `Space`/`Enter`/`t` toggle, `e` inline edit attribution, `r`/`x`/`Backspace`/`Delete` reset/inherit, `s` switch scope (`Project` ↔ `Global`) |
+| `1 General` | `attribution.commit`, `attribution.pr`, global-only `cli.tips`, and `shell.program` | `Space`/`Enter`/`t` toggle or cycle `shell.program` presets (`auto`/`pwsh`/`powershell`/`git-bash` on Windows, `auto`/`bash`/`sh` on Unix), `e` inline edit attribution or custom `shell.program` path, `r`/`x`/`Backspace`/`Delete` reset/inherit, `s` switch scope (`Project` ↔ `Global`) |
 | `2 Prompts` | Dynamic built-in `prompts.features` (`mermaid`, `math`, etc.) | `Space`/`Enter`/`t` toggle, `r`/`x`/`Backspace`/`Delete` reset/inherit, `s` switch scope |
 | `3 Instructions (<n>)` | `prompts.append` instruction lines (with global preview in Project scope) | `a` add, `e` edit, `d`/`Backspace`/`Delete` delete, `r`/`x` reset all, `s` switch scope |
 | `4 Effective` | Read-only scrollable merged view + file paths | `↑`/`↓`/`PgUp`/`PgDn`/`Space`/`g`/`G` scroll |

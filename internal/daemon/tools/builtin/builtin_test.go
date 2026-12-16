@@ -3039,6 +3039,29 @@ func TestBuiltinToolsRenderEnvAndLimits(t *testing.T) {
 		})
 	}
 
+	// Verify bash.tool.md renders PowerShell guidance when ShellFlavor == "powershell".
+	pwshBuilt, err := builtin.New(builtin.Config{
+		Std:          stdLib,
+		Sandbox:      sb,
+		Guard:        guard,
+		Workspace:    ws,
+		AllowedTools: []string{builtin.ToolBash},
+		RenderGlobals: workspace.RenderGlobals(workspace.RuntimeEnv{
+			Shell:       `C:\Program Files\PowerShell\7\pwsh.exe`,
+			ShellFlavor: "powershell",
+		}, limits),
+	})
+	if err != nil || len(pwshBuilt) != 1 {
+		t.Fatalf("builtin.New (powershell): %v", err)
+	}
+
+	pwshDesc := pwshBuilt[0].Definition().Description
+	if !strings.Contains(pwshDesc, "Execute PowerShell commands") ||
+		!strings.Contains(pwshDesc, `pwsh.exe`) ||
+		strings.Contains(pwshDesc, "via `sh -c`") {
+		t.Fatalf("unexpected powershell bash description:\n%s", pwshDesc)
+	}
+
 	// Verify load_skill and load_rule receive RenderGlobals (.Env and .Limits).
 	skillsDir := filepath.Join(dir, ".agents", "skills", "env-skill")
 	if err := os.MkdirAll(skillsDir, 0o755); err != nil {
