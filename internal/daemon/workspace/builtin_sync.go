@@ -143,8 +143,8 @@ func syncBuiltinDir(dir string, source fs.FS, manifest builtinManifest) (retErr 
 	for name, entry := range manifest.Files {
 		info, statErr := root.Lstat(name)
 
-		modeOK := runtime.GOOS == "windows" || uint32(info.Mode().Perm()) == entry.Mode
-		valid := statErr == nil && info.Mode().IsRegular() && info.Size() == entry.Size && modeOK
+		valid := statErr == nil && info.Mode().IsRegular() && info.Size() == entry.Size &&
+			(runtime.GOOS == "windows" || uint32(info.Mode().Perm()) == entry.Mode)
 		if valid {
 			data, readErr := root.ReadFile(name)
 			valid = readErr == nil && hashBuiltin(data) == entry.Hash

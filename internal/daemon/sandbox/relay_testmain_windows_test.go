@@ -125,6 +125,7 @@ func runWinSandboxTestHelper(action string, args []string) int {
 		}
 
 		proxyFn := http.ProxyFromEnvironment
+
 		if rawProxy := os.Getenv("HTTP_PROXY"); rawProxy != "" {
 			if parsed, err := url.Parse(rawProxy); err == nil {
 				proxyFn = http.ProxyURL(parsed)

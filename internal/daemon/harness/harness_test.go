@@ -2381,6 +2381,7 @@ func TestToolSpillUsesHarnessSessionScope(t *testing.T) {
 	permissions.SetMode(api.ModeAuto)
 	const sessionID = "tool-spill-session"
 	const callID = "tool-spill-call"
+
 	spillCmd := "printf 'a long tool output'"
 	if runtime.GOOS == "windows" {
 		spillCmd = "Write-Host -NoNewline 'a long tool output'"
