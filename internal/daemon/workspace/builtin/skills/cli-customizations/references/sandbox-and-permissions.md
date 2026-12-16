@@ -15,7 +15,10 @@ sessions' runtime sandbox policies (filesystem paths, network posture and proxy 
 disk instead needs `/workspace reload`. Only the `mode` backend (`native` vs `local`) is fixed per
 session at creation, so the currently active session keeps the backend shown on the status banner
 and `mode` changes apply to sessions created afterwards. On Windows, `native` AppContainer isolation
-requires a local NTFS volume with `WRITE_DAC` and fails closed on FAT32, exFAT, or SMB shares.
+requires a local NTFS volume with `WRITE_DAC` and one-time host preparation via `tasksmith sandbox setup`
+(from an elevated Administrator terminal; `tasksmith sandbox status` inspects readiness and
+`tasksmith sandbox teardown` removes the two machine-level capability ACEs). Before host setup is run,
+default sessions fall back cleanly to `local`, and FAT32, exFAT, or SMB volumes fail closed.
 
 | Tab | Content |
 | --- | --- |

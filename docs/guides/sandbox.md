@@ -8,7 +8,7 @@ Choose a sandbox backend, constrain where commands can write, and approve networ
 | --- | --- | --- |
 | `native` on macOS | Root-confined file tools and policy-aware network tools | Seatbelt kernel profile |
 | `native` on Linux | Same | Bubblewrap (`bwrap`) with usable kernel namespaces |
-| `native` on Windows | Same | Windows AppContainer + Job Objects (requires a local NTFS volume with `WRITE_DAC`) |
+| `native` on Windows | Same | Windows AppContainer + Job Objects (requires a local NTFS volume with `WRITE_DAC` and one-time `tasksmith sandbox setup` from an elevated terminal) |
 | `local` | Same in-process checks | Host process groups / Job Objects and a working directory; **no kernel filesystem or network confinement for arbitrary commands** |
 
 Start a new session from your shell:
