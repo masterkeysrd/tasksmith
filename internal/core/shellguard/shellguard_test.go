@@ -783,7 +783,7 @@ func TestCommandAwareArgumentTargetExtraction(t *testing.T) {
 		{
 			name:           "git branch with slash name is safe",
 			command:        `git branch /etc/passwd`,
-			expectedAction: api.ActionRead,
+			expectedAction: api.ActionWrite,
 			expectedSafety: api.SafetySafe,
 		},
 		{
@@ -1809,7 +1809,7 @@ func TestStaticHeredocDevNullHomeAndUnknownTargets(t *testing.T) {
 		},
 		{
 			name:       "unknown command with non-path loop variable stays safe",
-			command:    `for id in 101 102; do gh run view $id --log-failed; done`,
+			command:    `for id in 101 102; do mycli run view $id --log-failed; done`,
 			wantAction: api.ActionUnknown,
 			wantSafety: api.SafetySafe,
 		},
@@ -2675,6 +2675,17 @@ func TestExtractScriptPaths(t *testing.T) {
 			want: nil,
 		},
 		{
+			name: "windows installed binaries are not local scripts",
+			cmd: `'C:\Program Files\Git\usr\bin\gpg.exe' --list-secret-keys && ` +
+				`'C:\Windows\System32\OpenSSH\ssh-add.exe' -l`,
+			want: nil,
+		},
+		{
+			name: "windows installed python still extracts script arg",
+			cmd:  `'C:\Program Files\Python312\python.exe' tools/gen.py`,
+			want: []string{"tools/gen.py"},
+		},
+		{
 			name: "system python binary still extracts script arg",
 			cmd:  `/usr/bin/python3 tools/gen.py`,
 			want: []string{"tools/gen.py"},
@@ -2706,6 +2717,125 @@ func TestExtractScriptPaths(t *testing.T) {
 			got := shellguard.ExtractScriptPaths(tc.cmd)
 			if !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("ExtractScriptPaths(%q) = %#v, want %#v", tc.cmd, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestGitSubcommandClassificationAndTargets(t *testing.T) {
+	wsDir := t.TempDir()
+	g := shellguard.New(shellguard.Config{WorkspaceDir: wsDir})
+	sensFile := sgTestSensitiveFile()
+
+	cases := []struct {
+		cmd        string
+		wantAction api.ActionType
+		wantSafety api.SafetyLevel
+		wantPath   string
+	}{
+		{"git remote -v", api.ActionRead, api.SafetySafe, wsDir},
+		{"git remote get-url origin", api.ActionRead, api.SafetySafe, wsDir},
+		{"git remote set-url origin git@github.com:org/repo.git", api.ActionWrite, api.SafetySafe, wsDir},
+		{"git remote add upstream https://example.com/repo.git", api.ActionWrite, api.SafetySafe, wsDir},
+		{"git remote rename origin old", api.ActionWrite, api.SafetySafe, wsDir},
+		{"git remote remove origin", api.ActionDelete, api.SafetyUnsafe, wsDir},
+		{"git remote rm origin", api.ActionDelete, api.SafetyUnsafe, wsDir},
+		{"git remote prune origin", api.ActionDelete, api.SafetyUnsafe, wsDir},
+		{"git remote update", api.ActionNet, api.SafetyUnknown, wsDir},
+		{"git config --show-origin --get core.autocrlf", api.ActionRead, api.SafetySafe, wsDir},
+		{"git config --get-regexp 'gpg|commit'", api.ActionRead, api.SafetySafe, wsDir},
+		{"git config --list", api.ActionRead, api.SafetySafe, wsDir},
+		{"git config --global --get user.name", api.ActionRead, api.SafetySafe, wsDir},
+		{"git config core.autocrlf true", api.ActionWrite, api.SafetySafe, wsDir},
+		{"git config --global gpg.program /usr/bin/gpg", api.ActionWrite, api.SafetyUnsafe, wsDir},
+		{"git config --system core.editor vim", api.ActionWrite, api.SafetyUnsafe, wsDir},
+		{"git config --global --unset user.signingkey", api.ActionWrite, api.SafetyUnsafe, wsDir},
+		{"git config --global --add safe.directory '*'", api.ActionWrite, api.SafetyUnsafe, wsDir},
+		{"git check-attr --all api/doc.go", api.ActionRead, api.SafetySafe, filepath.Join(wsDir, "api", "doc.go")},
+		{"git branch", api.ActionRead, api.SafetySafe, wsDir},
+		{"git branch -a", api.ActionRead, api.SafetySafe, wsDir},
+		{"git branch --list 'feat/*'", api.ActionRead, api.SafetySafe, wsDir},
+		{"git branch --show-current", api.ActionRead, api.SafetySafe, wsDir},
+		{"git branch --contains HEAD", api.ActionRead, api.SafetySafe, wsDir},
+		{"git branch new-feature", api.ActionWrite, api.SafetySafe, wsDir},
+		{"git branch -m old new", api.ActionWrite, api.SafetySafe, wsDir},
+		{"git tag", api.ActionRead, api.SafetySafe, wsDir},
+		{"git tag -l 'v*'", api.ActionRead, api.SafetySafe, wsDir},
+		{"git tag -v v1.0.0", api.ActionRead, api.SafetySafe, wsDir},
+		{"git tag v1.0.0", api.ActionWrite, api.SafetySafe, wsDir},
+		{"git tag -a v1.0.0 -m release", api.ActionWrite, api.SafetySafe, wsDir},
+		{"git diff 09a2b6be..HEAD -- internal/", api.ActionRead, api.SafetySafe, filepath.Join(wsDir, "internal")},
+		{"git diff 09a2b6be..HEAD", api.ActionRead, api.SafetySafe, wsDir},
+		{"git diff --no-index " + sensFile + " /dev/null", api.ActionRead, api.SafetyUnsafe, ""},
+		{"git commit -F -", api.ActionWrite, api.SafetySafe, wsDir},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.cmd, func(t *testing.T) {
+			ops, err := g.Analyze(tc.cmd)
+			if err != nil {
+				t.Fatalf("Analyze(%q) error: %v", tc.cmd, err)
+			}
+
+			if len(ops) != 1 {
+				t.Fatalf("Analyze(%q) returned %d ops, want 1: %+v", tc.cmd, len(ops), ops)
+			}
+
+			if ops[0].Action != tc.wantAction || ops[0].Safety != tc.wantSafety {
+				t.Fatalf("Analyze(%q) = (%s, %s), want (%s, %s)",
+					tc.cmd, ops[0].Action, ops[0].Safety, tc.wantAction, tc.wantSafety)
+			}
+
+			if tc.wantPath != "" && ops[0].Path != tc.wantPath {
+				t.Fatalf("Analyze(%q) path = %q, want %q", tc.cmd, ops[0].Path, tc.wantPath)
+			}
+		})
+	}
+}
+
+func TestUnknownDynamicArgsAndWindowsAdminTools(t *testing.T) {
+	wsDir := t.TempDir()
+	g := shellguard.New(shellguard.Config{WorkspaceDir: wsDir})
+
+	cases := []struct {
+		cmd        string
+		wantAction api.ActionType
+		wantSafety api.SafetyLevel
+	}{
+		{"customtool \"$HOME\"", api.ActionUnknown, api.SafetyUnsafe},
+		{"customtool \"$OUT_DIR/file\"", api.ActionUnknown, api.SafetyUnknown},
+		{"customtool --verbose", api.ActionUnknown, api.SafetySafe},
+		{"icacls README.md", api.ActionRead, api.SafetySafe},
+		{"icacls $TARGET", api.ActionRead, api.SafetyUnknown},
+		{"icacls README.md /remove '*S-1-15-2-1'", api.ActionWrite, api.SafetyUnsafe},
+		{"icacls $USERPROFILE /remove '*S-1-15-2-1'", api.ActionWrite, api.SafetyUnsafe},
+		{"icacls README.md /grant:r 'Users:(RX)'", api.ActionWrite, api.SafetyUnsafe},
+		{"icacls README.md /save acl.txt", api.ActionWrite, api.SafetySafe},
+		{"reg query HKLM\\Software", api.ActionRead, api.SafetyUnsafe},
+		{"reg add HKCU\\Software\\Test", api.ActionWrite, api.SafetyUnsafe},
+		{"reg delete HKCU\\Software\\Test /f", api.ActionDelete, api.SafetyUnsafe},
+		{"takeown /f file.txt", api.ActionExec, api.SafetyUnsafe},
+		{"schtasks /create /tn evil /tr calc.exe", api.ActionExec, api.SafetyUnsafe},
+		{"netsh advfirewall set allprofiles state off", api.ActionExec, api.SafetyUnsafe},
+		{"taskkill /f /im notepad.exe", api.ActionDelete, api.SafetyUnsafe},
+		{"gh run list --branch feature/windows --limit 5", api.ActionNet, api.SafetyUnknown},
+		{"gh pr create --body-file " + sgTestSensitiveFile(), api.ActionNet, api.SafetyUnsafe},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.cmd, func(t *testing.T) {
+			ops, err := g.Analyze(tc.cmd)
+			if err != nil {
+				t.Fatalf("Analyze(%q) error: %v", tc.cmd, err)
+			}
+
+			if len(ops) != 1 {
+				t.Fatalf("Analyze(%q) returned %d ops, want 1: %+v", tc.cmd, len(ops), ops)
+			}
+
+			if ops[0].Action != tc.wantAction || ops[0].Safety != tc.wantSafety {
+				t.Fatalf("Analyze(%q) = (%s, %s), want (%s, %s)",
+					tc.cmd, ops[0].Action, ops[0].Safety, tc.wantAction, tc.wantSafety)
 			}
 		})
 	}

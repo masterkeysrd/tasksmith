@@ -26,6 +26,7 @@ type ParsedCommand struct {
 	Args              []string // Arguments, e.g. ["commit", "-m", "hello"]
 	ArgsIsDynamic     []bool   // Indicates if the corresponding argument contains variables/subshells
 	ArgsUnquotedGlob  []bool   // Indicates if the corresponding argument contained unquoted glob chars
+	argsIsArrayCont   []bool   // Indicates the arg is a subsequent element of a comma-separated array literal
 	argsTmpDir        []tmpDirArg
 	execIsDynamic     bool
 	forceUnsafe       bool
@@ -73,9 +74,12 @@ const (
 	TargetsNone                   // Positional args are never paths (echo, printf, sleep, etc.)
 	// First positional arg is pattern/script/mode; rest are paths (grep, rg, sed, chmod, chown, jq, yq)
 	TargetsSkipFirst
-	TargetsLast           // Only the last positional arg is the destination path (cp)
-	TargetsFirst          // Only the first positional arg is a path (sqlite3, set-content)
-	TargetsAfterDashDash  // Only positional args after "--" are paths (git ref commands)
+	TargetsLast          // Only the last positional arg is the destination path (cp)
+	TargetsFirst         // Only the first positional arg is a path (sqlite3, set-content)
+	TargetsAfterDashDash // Only positional args after "--" are paths (git ref commands)
+	// When "--" is present, only args after "--" are paths; otherwise positional
+	// args except git revision ranges (a..b) are paths (git diff).
+	TargetsAfterDashDashOrPaths
 	TargetsPredicateStop  // Positional args before the first "-" predicate/operator are paths (find)
 	TargetsTestPredicates // File predicate targets for test / [
 	// Source paths checked as ActionRead and destination (-Destination or last positional) as ActionWrite
@@ -97,6 +101,7 @@ type CommandRule struct {
 	DefaultSafety   api.SafetyLevel // Optional minimum safety floor (e.g., SafetyUnsafe for iex/start-process)
 	TargetMode      TargetMode
 	CaseInsensitive bool     // Match flags and subcommands case-insensitively
+	SlashFlags      bool     // Treat leading "/" tokens as Windows-style flags (e.g. icacls /remove)
 	SwitchFlags     []string // Boolean/switch flags that consume zero following arguments
 	ValueFlags      []string // Flags that consume the next arg as a non-path value (e.g. "-m", "-e", "-n")
 	// Flags that consume the next arg as a path target (e.g. "-C", "-f", "--file")
@@ -108,10 +113,14 @@ type CommandRule struct {
 
 // ArgRule defines conditional classification based on command arguments.
 type ArgRule struct {
-	Category    api.ActionType
-	Subcommands []string // Matches if the subcommand matches any of these
-	ContainsAny []string // Matches if args contain any of these flags/words
-	ContainsAll []string // Matches if args contain all of these flags/words
+	Category           api.ActionType
+	Safety             api.SafetyLevel // Optional minimum safety floor when this rule matches
+	Subcommands        []string        // Matches if the subcommand matches any of these
+	SubActions         []string        // Matches the positional arg immediately after Subcommand
+	HasExtraPositional bool            // Matches if at least one positional arg follows Subcommand
+	ContainsAny        []string        // Matches if args contain any of these flags/words
+	ContainsAll        []string        // Matches if args contain all of these flags/words
+	NotContainsAny     []string        // Fails to match if args contain any of these flags/words
 }
 
 // TargetArg represents an extracted target file or directory argument.
@@ -119,6 +128,7 @@ type TargetArg struct {
 	Path           string
 	IsDynamic      bool
 	isTmpDir       bool
+	isArrayCont    bool
 	actionOverride api.ActionType
 }
 

@@ -74,6 +74,11 @@ var pwshAliases = map[string]string{
 	"man":     "get-help",
 	"gps":     "get-process",
 	"ps":      "get-process",
+	"gdr":     "get-psdrive",
+	"gsv":     "get-service",
+	"gal":     "get-alias",
+	"gmo":     "get-module",
+	"gm":      "get-member",
 	"foreach": "foreach-object",
 	"%":       "foreach-object",
 	"sc":      "set-content",
@@ -155,6 +160,7 @@ type pwshArgToken struct {
 	isSplat      bool
 	isDynamic    bool
 	unquotedGlob bool
+	isArrayCont  bool
 }
 
 func (g *Guard) parseChain(commandStr string) (CommandChain, error) {
@@ -186,33 +192,100 @@ func (g *Guard) parsePowerShellChain(commandStr string, depth int) (CommandChain
 	return g.lowerPowerShellScript(script, commandStr, depth)
 }
 
+var pwshSafeEnvVars = map[string]bool{
+	"GOOS":                    true,
+	"GOARCH":                  true,
+	"CGO_ENABLED":             true,
+	"GOARM":                   true,
+	"GOAMD64":                 true,
+	"GO386":                   true,
+	"GOMAXPROCS":              true,
+	"GODEBUG":                 true,
+	"GOEXPERIMENT":            true,
+	"RUST_BACKTRACE":          true,
+	"RUST_LOG":                true,
+	"CARGO_TERM_COLOR":        true,
+	"CI":                      true,
+	"NO_COLOR":                true,
+	"FORCE_COLOR":             true,
+	"CLICOLOR":                true,
+	"CLICOLOR_FORCE":          true,
+	"COLORTERM":               true,
+	"TERM":                    true,
+	"TZ":                      true,
+	"LANG":                    true,
+	"LC_ALL":                  true,
+	"LC_CTYPE":                true,
+	"PAGER":                   true,
+	"GIT_PAGER":               true,
+	"GIT_TERMINAL_PROMPT":     true,
+	"NODE_ENV":                true,
+	"DEBUG":                   true,
+	"VERBOSE":                 true,
+	"PYTHONDONTWRITEBYTECODE": true,
+	"PYTHONUNBUFFERED":        true,
+}
+
+func scriptHasUnsafeEnvWrite(script *pwsh.Script) bool {
+	if !script.HasEnvWrite {
+		return false
+	}
+
+	if len(script.EnvWrites) == 0 {
+		return true
+	}
+
+	for _, name := range script.EnvWrites {
+		if !pwshSafeEnvVars[strings.ToUpper(strings.TrimSpace(name))] {
+			return true
+		}
+	}
+
+	return false
+}
+
+func scriptTaintsTmpDir(script *pwsh.Script) bool {
+	for _, name := range script.EnvWrites {
+		switch strings.ToUpper(strings.TrimSpace(name)) {
+		case "TMPDIR", "TEMP", "TMP":
+			return true
+		}
+	}
+
+	return false
+}
+
 func (g *Guard) lowerPowerShellScript(
 	script *pwsh.Script,
 	rawScript string,
 	depth int,
 ) (CommandChain, error) {
+	unsafeEnvWrite := scriptHasUnsafeEnvWrite(script)
+	taintsTmp := scriptTaintsTmpDir(script)
+
 	chain := CommandChain{
 		IsCompound: script.HasControlFlow || script.HasScriptBlockExec,
 		Opaque: script.HasDotNetCall ||
 			script.HasDynamicCall ||
 			script.HasScriptBlockExec ||
-			script.HasEnvWrite,
+			unsafeEnvWrite,
 	}
 
 	scriptUnsafe := script.HasDotNetCall ||
 		script.HasDynamicCall ||
 		script.HasScriptBlockExec ||
-		script.HasEnvWrite
+		unsafeEnvWrite
 
 	if len(script.Commands) == 0 {
 		if scriptUnsafe || script.HasSubExpression || script.HasAssignment {
 			pcmd := ParsedCommand{
-				Raw:         rawScript,
-				HasCmdSubst: script.HasSubExpression,
-				forceUnsafe: scriptUnsafe,
-				opaque:      scriptUnsafe || script.HasSubExpression || script.HasAssignment,
+				Raw:          rawScript,
+				HasCmdSubst:  script.HasSubExpression,
+				forceUnsafe:  scriptUnsafe,
+				opaque:       scriptUnsafe || script.HasSubExpression || script.HasAssignment,
+				taintsTmpDir: taintsTmp,
 			}
-			if script.HasEnvWrite {
+			if unsafeEnvWrite {
 				pcmd.Redirects = []Redirect{{Op: ">", Fd: 1, Target: "env:", IsDynamic: false}}
 			}
 
@@ -232,8 +305,12 @@ func (g *Guard) lowerPowerShellScript(
 
 	for i := range script.Commands {
 		psCmd := &script.Commands[i]
-		pcmd := g.lowerPowerShellCommand(psCmd, script, depth)
+		pcmd := g.lowerPowerShellCommand(psCmd, script, unsafeEnvWrite, depth)
+
 		pcmd.precedingOperator = prevOp
+		if taintsTmp {
+			pcmd.taintsTmpDir = true
+		}
 
 		if pcmd.opaque {
 			chain.Opaque = true
@@ -268,6 +345,7 @@ func (g *Guard) lowerPowerShellScript(
 func (g *Guard) lowerPowerShellCommand(
 	cmd *pwsh.Command,
 	script *pwsh.Script,
+	unsafeEnvWrite bool,
 	depth int,
 ) ParsedCommand {
 	redirs := lowerPowerShellRedirections(cmd.Redirections)
@@ -276,7 +354,7 @@ func (g *Guard) lowerPowerShellCommand(
 		unsafe := script.HasDotNetCall ||
 			script.HasDynamicCall ||
 			script.HasScriptBlockExec ||
-			script.HasEnvWrite
+			unsafeEnvWrite
 
 		return ParsedCommand{
 			Raw:         cmd.Raw,
@@ -295,7 +373,7 @@ func (g *Guard) lowerPowerShellCommand(
 	}
 
 	if cmd.HasDynamicName || cmd.HasSplatting {
-		args, argsDyn, argsGlob := lowerPowerShellArgArrays(argTokens, false)
+		args, argsDyn, argsGlob, argsArrCont := lowerPowerShellArgArrays(argTokens, false)
 
 		return ParsedCommand{
 			Executable:        cmd.Name,
@@ -303,6 +381,7 @@ func (g *Guard) lowerPowerShellCommand(
 			Args:              args,
 			ArgsIsDynamic:     argsDyn,
 			ArgsUnquotedGlob:  argsGlob,
+			argsIsArrayCont:   argsArrCont,
 			Redirects:         redirs,
 			execIsDynamic:     true,
 			forceUnsafe:       true,
@@ -337,7 +416,7 @@ func (g *Guard) lowerPowerShellCommand(
 			script.HasDotNetCall ||
 			script.HasDynamicCall ||
 			script.HasScriptBlockExec ||
-			script.HasEnvWrite
+			unsafeEnvWrite
 
 		return ParsedCommand{
 			Executable:        locExec,
@@ -352,12 +431,38 @@ func (g *Guard) lowerPowerShellCommand(
 		}
 	}
 
-	args, argsDyn, argsGlob := lowerPowerShellArgArrays(argTokens, isCmdlet)
+	// Remove-Item Env:GOOS, Env:GOARCH ... is PowerShell's process-local unset.
+	// Lower pure allowlisted Env: removals into "unset" rather than treating
+	// Env:GOOS as a workspace filesystem deletion; unsafe/mixed/wildcard
+	// removals remain fail-closed as remove-item (delete/unsafe).
+	if normExec == "remove-item" {
+		if envNames, ok := extractSafeEnvRemovals(argTokens); ok {
+			unsafeUnset := script.HasDotNetCall ||
+				script.HasDynamicCall ||
+				script.HasScriptBlockExec ||
+				unsafeEnvWrite ||
+				pwshRedirectionUnsafe(cmd.Redirections)
+
+			return ParsedCommand{
+				Executable:        "unset",
+				DisplayExecutable: displayExec,
+				Args:              envNames,
+				ArgsIsDynamic:     make([]bool, len(envNames)),
+				Redirects:         redirs,
+				forceUnsafe:       unsafeUnset,
+				opaque:            unsafeUnset,
+				HasCmdSubst:       script.HasSubExpression,
+				Raw:               cmd.Raw,
+			}
+		}
+	}
+
+	args, argsDyn, argsGlob, argsArrCont := lowerPowerShellArgArrays(argTokens, isCmdlet)
 
 	forceUnsafe := script.HasDotNetCall ||
 		script.HasDynamicCall ||
 		script.HasScriptBlockExec ||
-		script.HasEnvWrite ||
+		unsafeEnvWrite ||
 		pwshHasUnsafeProviderOrEnv(cmd, pwshEnvMutatingCmdlets[normExec]) ||
 		pwshRedirectionUnsafe(cmd.Redirections)
 
@@ -369,6 +474,7 @@ func (g *Guard) lowerPowerShellCommand(
 		Args:              args,
 		ArgsIsDynamic:     argsDyn,
 		ArgsUnquotedGlob:  argsGlob,
+		argsIsArrayCont:   argsArrCont,
 		Redirects:         redirs,
 		forceUnsafe:       forceUnsafe,
 		opaque:            opaque,
@@ -485,12 +591,18 @@ func lowerLocationArgs(locExec string, argTokens []pwshArgToken) ([]string, []bo
 	return args, argsDyn
 }
 
-func lowerPowerShellArgArrays(argTokens []pwshArgToken, canonicalizeParams bool) ([]string, []bool, []bool) {
+func lowerPowerShellArgArrays(
+	argTokens []pwshArgToken,
+	canonicalizeParams bool,
+) ([]string, []bool, []bool, []bool) {
 	args := make([]string, len(argTokens))
 	argsDyn := make([]bool, len(argTokens))
 	argsGlob := make([]bool, len(argTokens))
+	argsArrCont := make([]bool, len(argTokens))
 
 	for i, tok := range argTokens {
+		argsArrCont[i] = tok.isArrayCont
+
 		if tok.isDynamic {
 			args[i] = tok.text
 			argsDyn[i] = true
@@ -507,7 +619,7 @@ func lowerPowerShellArgArrays(argTokens []pwshArgToken, canonicalizeParams bool)
 		argsGlob[i] = tok.unquotedGlob
 	}
 
-	return args, argsDyn, argsGlob
+	return args, argsDyn, argsGlob, argsArrCont
 }
 
 func lowerPowerShellRedirections(redirs []pwsh.Redirection) []Redirect {
@@ -690,6 +802,7 @@ func expandPowerShellElements(elems []pwsh.Element) []pwshArgToken {
 			isSplat:      el.IsSplat,
 			isDynamic:    el.IsDynamic || !el.IsLiteral,
 			unquotedGlob: unquoted && strings.ContainsAny(el.Value, "*?["),
+			isArrayCont:  el.IsArrayCont,
 		})
 	}
 
@@ -771,6 +884,62 @@ func isPowerShellNonFSProvider(s string) bool {
 func isPowerShellEnvProvider(s string) bool {
 	trimmed := strings.ToLower(strings.TrimSpace(s))
 	return strings.HasPrefix(trimmed, "env:")
+}
+
+func extractSafeEnvRemovals(argTokens []pwshArgToken) ([]string, bool) {
+	if len(argTokens) == 0 {
+		return nil, false
+	}
+
+	var names []string
+
+	for i := 0; i < len(argTokens); i++ {
+		tok := argTokens[i]
+		if tok.isParameter {
+			pname := strings.ToLower(strings.TrimPrefix(tok.value, "-"))
+			switch {
+			case isPwshParamPrefix(pname, "path", "p", "pa", "pat"),
+				isPwshParamPrefix(pname, "literalpath", "lp", "lit"):
+				continue
+			case pname == "erroraction" || pname == "ea" || pname == "warningaction" || pname == "wa":
+				if i+1 < len(argTokens) && !argTokens[i+1].isParameter {
+					i++
+				}
+
+				continue
+			case pname == "force" || pname == "whatif" || pname == "confirm":
+				continue
+			default:
+				return nil, false
+			}
+		}
+
+		if tok.isDynamic || !tok.isLiteral || tok.unquotedGlob {
+			return nil, false
+		}
+
+		val := strings.TrimSpace(tok.value)
+		if !isPowerShellEnvProvider(val) {
+			return nil, false
+		}
+
+		varName := strings.TrimSpace(val[len("env:"):])
+		if varName == "" || strings.ContainsAny(varName, `*?[]/\`) {
+			return nil, false
+		}
+
+		if !pwshSafeEnvVars[strings.ToUpper(varName)] {
+			return nil, false
+		}
+
+		names = append(names, varName)
+	}
+
+	if len(names) == 0 {
+		return nil, false
+	}
+
+	return names, true
 }
 
 func isPwshEncodedCommandParam(raw string) bool {

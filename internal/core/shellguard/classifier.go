@@ -36,7 +36,7 @@ func DefaultPolicy() Policy {
 	for _, exec := range []string{
 		"pwd", "echo", "printf", "which", "true", "false", "sleep",
 		"whoami", "uname", "date", "env", "printenv", "type",
-		"dirname", "basename",
+		"dirname", "basename", "unset",
 	} {
 		p.Rules[exec] = CommandRule{
 			DefaultCategory: api.ActionRead,
@@ -201,12 +201,14 @@ func DefaultPolicy() Policy {
 			"--author", "--date", "--cleanup", "--format", "--pretty", "--encoding",
 			"-n", "--max-count", "--skip", "--depth", "--shallow-since", "--shallow-exclude",
 			"-s", "--strategy", "-X", "--strategy-option", "--grep", "--committer",
-			"-b", "-B", "--orphan",
+			"-b", "-B", "--orphan", "--contains", "--no-contains", "--merged",
+			"--no-merged", "--points-at", "--sort", "-U", "--unified",
 		},
 		SubcommandModes: map[string]TargetMode{
 			"archive":      TargetsAfterDashDash,
 			"format-patch": TargetsAfterDashDash,
 			"clone":        TargetsSkipFirst,
+			"diff":         TargetsAfterDashDashOrPaths,
 			"grep":         TargetsSkipFirst,
 			"branch":       TargetsAfterDashDash,
 			"tag":          TargetsAfterDashDash,
@@ -272,8 +274,74 @@ func DefaultPolicy() Policy {
 				ContainsAny: []string{"--force", "-f", "--force-with-lease"},
 			},
 			{
+				Category:    api.ActionDelete,
+				Subcommands: []string{"remote"},
+				SubActions:  []string{"remove", "rm", "prune"},
+			},
+			{
+				Category:    api.ActionNet,
+				Subcommands: []string{"remote"},
+				SubActions:  []string{"update"},
+			},
+			{
+				Category:    api.ActionWrite,
+				Subcommands: []string{"remote"},
+				SubActions:  []string{"add", "rename", "set-url", "set-head", "set-branches"},
+			},
+			{
 				Category:    api.ActionNet,
 				Subcommands: []string{"clone", "fetch", "pull", "push"},
+			},
+			{
+				Category:    api.ActionRead,
+				Subcommands: []string{"config"},
+				ContainsAny: []string{
+					"--get", "--get-all", "--get-regexp", "--get-urlmatch",
+					"--list", "-l", "--get-color", "--get-colorbool",
+				},
+				NotContainsAny: []string{
+					"--unset", "--unset-all", "--replace-all", "--add",
+					"--remove-section", "--rename-section", "-e", "--edit",
+				},
+			},
+			{
+				Category:    api.ActionWrite,
+				Safety:      api.SafetyUnsafe,
+				Subcommands: []string{"config"},
+				ContainsAny: []string{"--global", "--system"},
+			},
+			{
+				Category:    api.ActionWrite,
+				Subcommands: []string{"branch"},
+				ContainsAny: []string{
+					"-m", "-M", "--move", "-c", "-C", "--copy",
+					"-u", "--set-upstream-to", "--unset-upstream", "--edit-description",
+				},
+			},
+			{
+				Category:    api.ActionRead,
+				Subcommands: []string{"branch"},
+				ContainsAny: []string{"-l", "--list", "--show-current"},
+			},
+			{
+				Category:           api.ActionWrite,
+				Subcommands:        []string{"branch"},
+				HasExtraPositional: true,
+			},
+			{
+				Category:    api.ActionRead,
+				Subcommands: []string{"tag"},
+				ContainsAny: []string{"-l", "--list", "-v", "--verify"},
+			},
+			{
+				Category:    api.ActionWrite,
+				Subcommands: []string{"tag"},
+				ContainsAny: []string{"-a", "--annotate", "-s", "--sign", "-f", "--force", "-m", "--message"},
+			},
+			{
+				Category:           api.ActionWrite,
+				Subcommands:        []string{"tag"},
+				HasExtraPositional: true,
 			},
 			{
 				Category: api.ActionRead,
@@ -281,7 +349,7 @@ func DefaultPolicy() Policy {
 					"status", "diff", "log", "show", "branch", "rev-parse", "ls-files",
 					"remote", "tag", "ls-tree", "cat-file", "blame", "shortlog",
 					"describe", "merge-base", "rev-list", "show-ref", "for-each-ref",
-					"name-rev", "check-ignore", "grep",
+					"name-rev", "check-ignore", "check-attr", "grep",
 				},
 			},
 		},
@@ -342,6 +410,19 @@ func DefaultPolicy() Policy {
 				ContainsAny: []string{"-w", "--w", "-cpuprofile", "--cpuprofile"},
 			},
 		},
+	}
+
+	p.Rules["gh"] = CommandRule{
+		DefaultCategory: api.ActionNet,
+		TargetMode:      TargetsNone,
+		ValueFlags: []string{
+			"-R", "--repo", "-b", "--branch", "-w", "--workflow",
+			"--jq", "-q", "-t", "--template", "--json", "-L", "--limit",
+			"--base", "--head", "--title", "--body", "--state", "--author",
+			"--assignee", "--label", "--milestone", "--search",
+			"-f", "-F", "--raw-field", "--field", "-H", "--header", "-X", "--method",
+		},
+		PathFlags: []string{"--body-file", "--input", "--output", "-o"},
 	}
 
 	registerPowerShellPolicyRules(&p)
@@ -712,6 +793,7 @@ func (g *Guard) determineOperation(cmd ParsedCommand, state *trackerState) Opera
 
 	// Determine Action
 	var action api.ActionType
+	var ruleSafety api.SafetyLevel
 	var substCmds []ParsedCommand
 
 	hasEval := effectiveExec == "eval"
@@ -746,7 +828,7 @@ func (g *Guard) determineOperation(cmd ParsedCommand, state *trackerState) Opera
 	case hasRule && effectiveExec == "sqlite3":
 		action = classifySqlite3(rule, effectiveCmd)
 	case hasRule:
-		action = matchRule(rule, effectiveArgs)
+		action, ruleSafety = matchRule(rule, effectiveArgs)
 	default:
 		action = g.policy.DefaultCategory
 	}
@@ -827,6 +909,10 @@ func (g *Guard) determineOperation(cmd ParsedCommand, state *trackerState) Opera
 	minSafety := api.SafetySafe
 	if hasRule && rule.DefaultSafety != "" {
 		minSafety = rule.DefaultSafety
+	}
+
+	if ruleSafety != "" && ruleSafety.Severity() > minSafety.Severity() {
+		minSafety = ruleSafety
 	}
 
 	if cmd.forceUnsafe {
@@ -1190,9 +1276,14 @@ func extractTargets(rule CommandRule, hasRule bool, cmd ParsedCommand) []TargetA
 	args := curr.Args
 	argsDyn := curr.ArgsIsDynamic
 	argsTmp := curr.argsTmpDir
+	argsArrCont := curr.argsIsArrayCont
 
 	isDyn := func(i int) bool {
 		return i >= 0 && i < len(argsDyn) && argsDyn[i]
+	}
+
+	isArrCont := func(i int) bool {
+		return i >= 0 && i < len(argsArrCont) && argsArrCont[i]
 	}
 
 	tmpAt := func(i int) tmpDirArg {
@@ -1205,10 +1296,10 @@ func extractTargets(rule CommandRule, hasRule bool, cmd ParsedCommand) []TargetA
 
 	targetAt := func(i int) TargetArg {
 		if tmp := tmpAt(i); tmp.whole != "" {
-			return TargetArg{Path: tmp.whole, IsDynamic: isDyn(i), isTmpDir: true}
+			return TargetArg{Path: tmp.whole, IsDynamic: isDyn(i), isTmpDir: true, isArrayCont: isArrCont(i)}
 		}
 
-		return TargetArg{Path: args[i], IsDynamic: isDyn(i)}
+		return TargetArg{Path: args[i], IsDynamic: isDyn(i), isArrayCont: isArrCont(i)}
 	}
 
 	if len(args) == 0 {
@@ -1265,15 +1356,34 @@ func extractTargets(rule CommandRule, hasRule bool, cmd ParsedCommand) []TargetA
 				rule.PathFlags, args, i, isDyn, tmpAt, rule.CaseInsensitive,
 			)
 			if ok {
-				if rule.TargetMode == TargetsReadSourcesWriteDest && strings.EqualFold(arg, "-Destination") {
-					matchedPath.actionOverride = api.ActionWrite
-					destTargets = append(destTargets, matchedPath)
-				} else {
-					if rule.TargetMode == TargetsReadSourcesWriteDest {
-						matchedPath.actionOverride = api.ActionRead
+				addFlagTarget := func(t TargetArg) {
+					if t.Path == "" {
+						return
 					}
 
-					targets = append(targets, matchedPath)
+					if rule.TargetMode == TargetsReadSourcesWriteDest && strings.EqualFold(arg, "-Destination") {
+						t.actionOverride = api.ActionWrite
+						destTargets = append(destTargets, t)
+
+						return
+					}
+
+					if rule.TargetMode == TargetsReadSourcesWriteDest {
+						t.actionOverride = api.ActionRead
+					}
+
+					targets = append(targets, t)
+				}
+
+				addFlagTarget(matchedPath)
+
+				if nextIdx > i {
+					for nextIdx+1 < len(args) && isArrCont(nextIdx+1) {
+						nextIdx++
+						if args[nextIdx] != "-" || isDyn(nextIdx) {
+							addFlagTarget(targetAt(nextIdx))
+						}
+					}
 				}
 
 				if isPatternOrScriptFlag(arg, rule.CaseInsensitive) {
@@ -1288,13 +1398,30 @@ func extractTargets(rule CommandRule, hasRule bool, cmd ParsedCommand) []TargetA
 				subPathFlags, args, i, isDyn, tmpAt, rule.CaseInsensitive,
 			)
 			if ok {
-				targets = append(targets, matchedPath)
+				if matchedPath.Path != "" {
+					targets = append(targets, matchedPath)
+				}
+
+				if nextIdx > i {
+					for nextIdx+1 < len(args) && isArrCont(nextIdx+1) {
+						nextIdx++
+						if args[nextIdx] != "-" || isDyn(nextIdx) {
+							targets = append(targets, targetAt(nextIdx))
+						}
+					}
+				}
 				i = nextIdx
 
 				continue
 			}
 
 			if nextIdx, ok := matchValueFlag(rule.ValueFlags, args, i, rule.CaseInsensitive); ok {
+				if nextIdx > i {
+					for nextIdx+1 < len(args) && isArrCont(nextIdx+1) {
+						nextIdx++
+					}
+				}
+
 				if isPatternOrScriptFlag(arg, rule.CaseInsensitive) {
 					hasExplicitPatternOrScript = true
 				}
@@ -1312,7 +1439,7 @@ func extractTargets(rule CommandRule, hasRule bool, cmd ParsedCommand) []TargetA
 				continue
 			}
 
-			if strings.HasPrefix(arg, "-") {
+			if strings.HasPrefix(arg, "-") || (rule.SlashFlags && strings.HasPrefix(arg, "/")) {
 				continue
 			}
 		}
@@ -1345,15 +1472,39 @@ func extractTargets(rule CommandRule, hasRule bool, cmd ParsedCommand) []TargetA
 		return slices.Concat(targets, destTargets)
 	case TargetsAfterDashDash:
 		return append(targets, afterDash...)
+	case TargetsAfterDashDashOrPaths:
+		if endOfFlags {
+			return append(targets, afterDash...)
+		}
+
+		out := slices.Concat(targets, destTargets)
+
+		for _, t := range beforeDash {
+			if isGitRevisionRange(t.Path) {
+				continue
+			}
+
+			out = append(out, t)
+		}
+
+		return out
 	case TargetsSkipFirst:
 		if !hasExplicitPatternOrScript && len(positional) > 0 {
-			return append(targets, positional[1:]...)
+			skip := 1
+			for skip < len(positional) && positional[skip].isArrayCont {
+				skip++
+			}
+
+			return append(targets, positional[skip:]...)
 		}
 
 		return append(targets, positional...)
 	case TargetsFirst:
 		if len(positional) > 0 {
-			return append(targets, positional[0])
+			targets = append(targets, positional[0])
+			for k := 1; k < len(positional) && positional[k].isArrayCont; k++ {
+				targets = append(targets, positional[k])
+			}
 		}
 
 		return targets
@@ -1430,7 +1581,48 @@ func looksLikePathTarget(t TargetArg) bool {
 		return false
 	}
 
+	if t.IsDynamic && isKnownPathEnvRef(p) {
+		return true
+	}
+
 	return hasPathSep(p) || strings.HasPrefix(p, ".") || strings.HasPrefix(p, "~")
+}
+
+var knownPathEnvVars = map[string]bool{
+	"HOME":            true,
+	"USERPROFILE":     true,
+	"APPDATA":         true,
+	"LOCALAPPDATA":    true,
+	"TEMP":            true,
+	"TMP":             true,
+	"TMPDIR":          true,
+	"SYSTEMROOT":      true,
+	"WINDIR":          true,
+	"SYSTEMDRIVE":     true,
+	"PROGRAMFILES":    true,
+	"PROGRAMDATA":     true,
+	"PUBLIC":          true,
+	"XDG_CONFIG_HOME": true,
+	"XDG_DATA_HOME":   true,
+	"XDG_STATE_HOME":  true,
+	"XDG_CACHE_HOME":  true,
+	"XDG_RUNTIME_DIR": true,
+}
+
+func isKnownPathEnvRef(raw string) bool {
+	s := strings.Trim(strings.TrimSpace(raw), `"'`)
+	if !strings.HasPrefix(s, "$") {
+		return false
+	}
+
+	s = strings.TrimPrefix(s, "$")
+	s = strings.TrimPrefix(s, "{")
+	s = strings.TrimSuffix(s, "}")
+
+	upper := strings.ToUpper(s)
+	upper = strings.TrimPrefix(upper, "ENV:")
+
+	return knownPathEnvVars[upper]
 }
 
 func matchPathFlag(
@@ -1445,6 +1637,10 @@ func matchPathFlag(
 	for _, pf := range pathFlags {
 		if flagEqual(arg, pf, caseInsensitive) {
 			if idx+1 < len(args) {
+				if args[idx+1] == "-" && !isDyn(idx+1) {
+					return TargetArg{}, idx + 1, true
+				}
+
 				if tmp := tmpAt(idx + 1); tmp.whole != "" {
 					return TargetArg{Path: tmp.whole, IsDynamic: isDyn(idx + 1), isTmpDir: true}, idx + 1, true
 				}
@@ -1621,34 +1817,58 @@ func (g *Guard) IsInReadDirs(targetPath string) bool {
 	return false
 }
 
-// matchRule evaluates a CommandRule against the given arguments.
-func matchRule(rule CommandRule, args []string) api.ActionType {
-	subcmd := findSubcommand(rule, args)
+// matchRule evaluates a CommandRule against the given arguments and returns the
+// matched ActionType along with any rule-specific minimum SafetyLevel.
+func matchRule(rule CommandRule, args []string) (api.ActionType, api.SafetyLevel) {
+	subcmd, subAction, hasExtraPositional := findSubcommandAndPositionals(rule, args)
 	for _, argRule := range rule.ArgRules {
-		if matchesArgRule(subcmd, args, argRule) {
-			return argRule.Category
+		if matchesArgRule(subcmd, subAction, hasExtraPositional, args, argRule, rule.CaseInsensitive) {
+			return argRule.Category, argRule.Safety
 		}
 	}
 
-	return rule.DefaultCategory
+	return rule.DefaultCategory, ""
 }
 
 // matchesArgRule checks if args satisfy an ArgRule's conditions.
-func matchesArgRule(subcmd string, args []string, argRule ArgRule) bool {
+func matchesArgRule(
+	subcmd string,
+	subAction string,
+	hasExtraPositional bool,
+	args []string,
+	argRule ArgRule,
+	caseInsensitive bool,
+) bool {
 	if len(argRule.Subcommands) > 0 {
-		if subcmd == "" || !slices.Contains(argRule.Subcommands, subcmd) {
+		if subcmd == "" || !containsToken(argRule.Subcommands, subcmd, caseInsensitive) {
 			return false
 		}
 	}
 
+	if len(argRule.SubActions) > 0 {
+		if subAction == "" || !containsToken(argRule.SubActions, subAction, caseInsensitive) {
+			return false
+		}
+	}
+
+	if argRule.HasExtraPositional && !hasExtraPositional {
+		return false
+	}
+
 	if len(argRule.ContainsAny) > 0 {
-		if !containsAny(args, argRule.ContainsAny) {
+		if !containsAny(args, argRule.ContainsAny, caseInsensitive) {
 			return false
 		}
 	}
 
 	if len(argRule.ContainsAll) > 0 {
-		if !containsAll(args, argRule.ContainsAll) {
+		if !containsAll(args, argRule.ContainsAll, caseInsensitive) {
+			return false
+		}
+	}
+
+	if len(argRule.NotContainsAny) > 0 {
+		if containsAny(args, argRule.NotContainsAny, caseInsensitive) {
 			return false
 		}
 	}
@@ -1657,33 +1877,84 @@ func matchesArgRule(subcmd string, args []string, argRule ArgRule) bool {
 }
 
 func findSubcommand(rule CommandRule, args []string) string {
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		if slices.Contains(rule.PathFlags, arg) || slices.Contains(rule.ValueFlags, arg) {
-			i++
-			continue
-		}
-
-		if strings.HasPrefix(arg, "-") {
-			continue
-		}
-
-		return arg
-	}
-
-	return ""
+	subcmd, _, _ := findSubcommandAndPositionals(rule, args)
+	return subcmd
 }
 
-func containsAny(args []string, targets []string) bool {
+func findSubcommandAndPositionals(rule CommandRule, args []string) (subcmd, subAction string, hasExtraPositional bool) {
+	var pos []string
+
+	endOfFlags := false
+
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if !endOfFlags {
+			if arg == "--" {
+				endOfFlags = true
+				continue
+			}
+
+			if containsToken(rule.PathFlags, arg, rule.CaseInsensitive) ||
+				containsToken(rule.ValueFlags, arg, rule.CaseInsensitive) {
+				i++
+				continue
+			}
+
+			if strings.HasPrefix(arg, "-") || (rule.SlashFlags && strings.HasPrefix(arg, "/")) {
+				continue
+			}
+		}
+
+		pos = append(pos, arg)
+	}
+
+	if len(pos) > 0 {
+		subcmd = pos[0]
+	}
+
+	if len(pos) > 1 {
+		subAction = pos[1]
+		hasExtraPositional = true
+	}
+
+	return subcmd, subAction, hasExtraPositional
+}
+
+func isGitRevisionRange(arg string) bool {
+	if arg == "" || hasPathSep(arg) || strings.HasPrefix(arg, ".") {
+		return false
+	}
+
+	return strings.Contains(arg, "..")
+}
+
+func containsToken(list []string, target string, caseInsensitive bool) bool {
+	if !caseInsensitive {
+		return slices.Contains(list, target)
+	}
+
+	for _, item := range list {
+		if strings.EqualFold(item, target) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func containsAny(args []string, targets []string, caseInsensitive bool) bool {
 	for _, target := range targets {
-		if slices.Contains(args, target) {
+		if containsToken(args, target, caseInsensitive) {
 			return true
 		}
 
-		if strings.HasPrefix(target, "-") {
+		if strings.HasPrefix(target, "-") || strings.HasPrefix(target, "/") {
 			prefix := target + "="
+			colonPrefix := target + ":"
+
 			for _, arg := range args {
-				if strings.HasPrefix(arg, prefix) {
+				if hasPrefixCase(arg, prefix, caseInsensitive) ||
+					(strings.HasPrefix(target, "/") && hasPrefixCase(arg, colonPrefix, caseInsensitive)) {
 					return true
 				}
 			}
@@ -1701,14 +1972,22 @@ func containsAny(args []string, targets []string) bool {
 	return false
 }
 
-func containsAll(args []string, targets []string) bool {
+func containsAll(args []string, targets []string, caseInsensitive bool) bool {
 	for _, target := range targets {
-		if !slices.Contains(args, target) {
+		if !containsToken(args, target, caseInsensitive) {
 			return false
 		}
 	}
 
 	return true
+}
+
+func hasPrefixCase(s, prefix string, caseInsensitive bool) bool {
+	if !caseInsensitive {
+		return strings.HasPrefix(s, prefix)
+	}
+
+	return len(s) >= len(prefix) && strings.EqualFold(s[:len(prefix)], prefix)
 }
 
 // TouchesProtectedPath parses cmdStr and reports whether any command
@@ -1760,7 +2039,9 @@ func chainTouchesProtectedPath(chain CommandChain, wsRoot, homeDir string) bool 
 
 func commandTouchesProtectedPath(cmd ParsedCommand, wsClean, homeDir string) bool {
 	for curr := &cmd; curr != nil; curr = curr.SubCommand {
-		if curr.Executable != "" && tokenTouchesProtectedPath(curr.Executable, wsClean, homeDir) {
+		if curr.Executable != "" &&
+			!isSystemBinaryPath(curr.Executable) &&
+			tokenTouchesProtectedPath(curr.Executable, wsClean, homeDir) {
 			return true
 		}
 
@@ -2049,13 +2330,41 @@ func resolveChainScriptPath(cand, cwd string, cwdKnown bool) string {
 }
 
 func isSystemBinaryPath(execName string) bool {
-	if !filepath.IsAbs(execName) && !strings.HasPrefix(execName, "/") {
+	slash := strings.ReplaceAll(strings.TrimSpace(execName), `\`, "/")
+	if slash == "" {
 		return false
 	}
 
-	dir := filepath.ToSlash(filepath.Dir(filepath.Clean(execName)))
+	if len(slash) >= 3 && isDriveLetter(slash[0]) && slash[1] == ':' && slash[2] == '/' {
+		rest := strings.ToLower(path.Clean(slash[2:]))
+		for _, prefix := range windowsSystemBinaryPrefixes {
+			if strings.HasPrefix(rest, prefix) {
+				return true
+			}
+		}
+
+		return false
+	}
+
+	if !filepath.IsAbs(execName) && !strings.HasPrefix(slash, "/") {
+		return false
+	}
+
+	dir := path.Dir(path.Clean(slash))
 
 	return slices.Contains(systemBinaryDirs, dir)
+}
+
+var windowsSystemBinaryPrefixes = []string{
+	"/windows/system32/",
+	"/windows/syswow64/",
+	"/windows/systemapps/",
+	"/program files/",
+	"/program files (x86)/",
+}
+
+func isDriveLetter(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
 }
 
 func isShortFlagBundleWith(arg string, target byte) bool {

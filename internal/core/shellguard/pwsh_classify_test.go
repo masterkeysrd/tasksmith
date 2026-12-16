@@ -784,3 +784,355 @@ func TestPowerShellScriptGrantPathsAndExcluded(t *testing.T) {
 		t.Fatal("expected MatchExcludedCommand to reject file redirect")
 	}
 }
+
+func TestPowerShellKnownPathEnvAndAdminTools(t *testing.T) {
+	wsDir := t.TempDir()
+
+	fake := &fakePowerShellParser{
+		scripts: map[string]*pwsh.Script{
+			`customtool "$env:USERPROFILE"`: {
+				Commands: []pwsh.Command{
+					newCmd("customtool", newDyn(`"$env:USERPROFILE"`)),
+				},
+			},
+			`icacls "$env:USERPROFILE" /remove "*S-1-15-2-1"`: {
+				Commands: []pwsh.Command{
+					newCmd("icacls", newDyn(`"$env:USERPROFILE"`), newLit("/remove"), newLit("*S-1-15-2-1")),
+				},
+			},
+			`icacls "$env:USERPROFILE"`: {
+				Commands: []pwsh.Command{
+					newCmd("icacls", newDyn(`"$env:USERPROFILE"`)),
+				},
+			},
+		},
+	}
+
+	g := shellguard.New(shellguard.Config{
+		WorkspaceDir:     wsDir,
+		ShellFlavor:      shell.ShellFlavorPowerShell,
+		PowerShellParser: fake,
+	})
+
+	cases := []struct {
+		cmd        string
+		wantAction api.ActionType
+		wantSafety api.SafetyLevel
+	}{
+		{`customtool "$env:USERPROFILE"`, api.ActionUnknown, api.SafetyUnknown},
+		{`icacls "$env:USERPROFILE" /remove "*S-1-15-2-1"`, api.ActionWrite, api.SafetyUnsafe},
+		{`icacls "$env:USERPROFILE"`, api.ActionRead, api.SafetyUnknown},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.cmd, func(t *testing.T) {
+			ops, err := g.Analyze(tc.cmd)
+			if err != nil {
+				t.Fatalf("Analyze(%q) error: %v", tc.cmd, err)
+			}
+
+			if len(ops) != 1 || ops[0].Action != tc.wantAction || ops[0].Safety != tc.wantSafety {
+				t.Fatalf("Analyze(%q) = %+v, want (%s, %s)", tc.cmd, ops, tc.wantAction, tc.wantSafety)
+			}
+		})
+	}
+}
+
+func TestPowerShellArrayLiteralTargetsAndValueFlags(t *testing.T) {
+	root := t.TempDir()
+	wsDir := filepath.Join(root, "workspace")
+	outsideFile := filepath.Join(root, "outside", "pwn.txt")
+
+	contLit := func(val string) pwsh.Element {
+		e := newLit(val)
+		e.IsArrayCont = true
+
+		return e
+	}
+
+	fake := &fakePowerShellParser{
+		scripts: map[string]*pwsh.Script{
+			`Select-String -Pattern "foo" -Context 0,2`: {
+				Commands: []pwsh.Command{
+					newCmd(
+						"Select-String",
+						newParam("-Pattern"),
+						newLit("foo"),
+						newParam("-Context"),
+						newLit("0"),
+						contLit("2"),
+					),
+				},
+			},
+			`Set-Content -Path a.txt,b.txt,` + outsideFile + ` -Value hi`: {
+				Commands: []pwsh.Command{
+					newCmd(
+						"Set-Content",
+						newParam("-Path"),
+						newLit("a.txt"),
+						contLit("b.txt"),
+						contLit(outsideFile),
+						newParam("-Value"),
+						newLit("hi"),
+					),
+				},
+			},
+			`Set-Content a.txt,` + outsideFile + ` -Value hi`: {
+				Commands: []pwsh.Command{
+					newCmd(
+						"Set-Content",
+						newLit("a.txt"),
+						contLit(outsideFile),
+						newParam("-Value"),
+						newLit("hi"),
+					),
+				},
+			},
+		},
+	}
+
+	g := shellguard.New(shellguard.Config{
+		WorkspaceDir:     wsDir,
+		ShellFlavor:      shell.ShellFlavorPowerShell,
+		PowerShellParser: fake,
+	})
+
+	ops, err := g.Analyze(`Select-String -Pattern "foo" -Context 0,2`)
+	if err != nil || len(ops) != 1 || ops[0].Action != api.ActionRead || ops[0].Safety != api.SafetySafe ||
+		ops[0].Path != wsDir {
+		t.Fatalf("Select-String -Context 0,2 = %+v, err=%v (want path=%q)", ops, err, wsDir)
+	}
+
+	ops, err = g.Analyze(`Set-Content -Path a.txt,b.txt,` + outsideFile + ` -Value hi`)
+	if err != nil || len(ops) != 1 || ops[0].Action != api.ActionWrite || ops[0].Safety != api.SafetyUnsafe {
+		t.Fatalf("Set-Content -Path array outside = %+v, err=%v", ops, err)
+	}
+
+	ops, err = g.Analyze(`Set-Content a.txt,` + outsideFile + ` -Value hi`)
+	if err != nil || len(ops) != 1 || ops[0].Action != api.ActionWrite || ops[0].Safety != api.SafetyUnsafe {
+		t.Fatalf("Set-Content positional array outside = %+v, err=%v", ops, err)
+	}
+}
+
+func TestPowerShellGranularEnvWritesAndRemovals(t *testing.T) {
+	wsDir := t.TempDir()
+
+	contLit := func(val string) pwsh.Element {
+		e := newLit(val)
+		e.IsArrayCont = true
+
+		return e
+	}
+
+	fake := &fakePowerShellParser{
+		scripts: map[string]*pwsh.Script{
+			`$env:GOOS = "linux"; $env:GOARCH = "amd64"; go vet ./...`: {
+				HasAssignment: true,
+				HasEnvWrite:   true,
+				EnvWrites:     []string{"GOOS", "GOARCH"},
+				Commands: []pwsh.Command{
+					newCmd("go", newLit("vet"), newLit("./...")),
+				},
+			},
+			`$env:PATH = "C:\evil"; go vet ./...`: {
+				HasAssignment: true,
+				HasEnvWrite:   true,
+				EnvWrites:     []string{"PATH"},
+				Commands: []pwsh.Command{
+					newCmd("go", newLit("vet"), newLit("./...")),
+				},
+			},
+			`Remove-Item Env:GOOS, Env:GOARCH -ErrorAction SilentlyContinue; go test ./...`: {
+				Commands: []pwsh.Command{
+					{
+						Name:         "Remove-Item",
+						NextOperator: ";",
+						Elements: []pwsh.Element{
+							newLit("Remove-Item"),
+							newLit("Env:GOOS"),
+							contLit("Env:GOARCH"),
+							newParam("-ErrorAction"),
+							newLit("SilentlyContinue"),
+						},
+					},
+					newCmd("go", newLit("test"), newLit("./...")),
+				},
+			},
+			`Remove-Item Env:PATH -ErrorAction SilentlyContinue`: {
+				Commands: []pwsh.Command{
+					newCmd("Remove-Item", newLit("Env:PATH"), newParam("-ErrorAction"), newLit("SilentlyContinue")),
+				},
+			},
+		},
+	}
+
+	g := shellguard.New(shellguard.Config{
+		WorkspaceDir:     wsDir,
+		ShellFlavor:      shell.ShellFlavorPowerShell,
+		PowerShellParser: fake,
+	})
+
+	ops, err := g.Analyze(`$env:GOOS = "linux"; $env:GOARCH = "amd64"; go vet ./...`)
+	if err != nil || len(ops) != 1 || ops[0].Action != api.ActionRead || ops[0].Safety != api.SafetySafe {
+		t.Fatalf("safe GOOS/GOARCH env write = %+v, err=%v", ops, err)
+	}
+
+	if parsed := g.ParseScript(`$env:GOOS = "linux"; $env:GOARCH = "amd64"; go vet ./...`); parsed.Opaque {
+		t.Fatalf("expected non-opaque script for safe GOOS/GOARCH env write, got %+v", parsed)
+	}
+
+	ops, err = g.Analyze(`$env:PATH = "C:\evil"; go vet ./...`)
+	if err != nil || len(ops) != 1 || ops[0].Safety != api.SafetyUnsafe {
+		t.Fatalf("unsafe PATH env write = %+v, err=%v", ops, err)
+	}
+
+	if parsed := g.ParseScript(`$env:PATH = "C:\evil"; go vet ./...`); !parsed.Opaque {
+		t.Fatalf("expected opaque script for PATH env write, got %+v", parsed)
+	}
+
+	removeEnvCmd := `Remove-Item Env:GOOS, Env:GOARCH -ErrorAction SilentlyContinue; go test ./...`
+
+	ops, err = g.Analyze(removeEnvCmd)
+	if err != nil || len(ops) != 1 || ops[0].Action != api.ActionExec || ops[0].Safety != api.SafetySafe {
+		t.Fatalf("safe Remove-Item Env:GOOS = %+v, err=%v", ops, err)
+	}
+
+	if parsed := g.ParseScript(removeEnvCmd); parsed.Opaque {
+		t.Fatalf("expected non-opaque script for safe Remove-Item Env:GOOS, got %+v", parsed)
+	}
+
+	ops, err = g.Analyze(`Remove-Item Env:PATH -ErrorAction SilentlyContinue`)
+	if err != nil || len(ops) != 1 || ops[0].Action != api.ActionDelete || ops[0].Safety != api.SafetyUnsafe {
+		t.Fatalf("unsafe Remove-Item Env:PATH = %+v, err=%v", ops, err)
+	}
+}
+
+func TestPowerShellAdditionalReadCmdletsAndJoinPath(t *testing.T) {
+	wsDir := t.TempDir()
+
+	fake := &fakePowerShellParser{
+		scripts: map[string]*pwsh.Script{
+			`Get-Location; Get-PSDrive`: {
+				Commands: []pwsh.Command{
+					{
+						Name:         "Get-Location",
+						NextOperator: ";",
+						Elements:     []pwsh.Element{newLit("Get-Location")},
+					},
+					newCmd("Get-PSDrive"),
+				},
+			},
+			`Get-Service ssh-agent`: {
+				Commands: []pwsh.Command{
+					newCmd("Get-Service", newLit("ssh-agent")),
+				},
+			},
+			`Join-Path (go env GOPATH) "bin"`: {
+				Commands: []pwsh.Command{
+					newCmd("Join-Path", newDyn("(go env GOPATH)"), newLit("bin")),
+				},
+			},
+			`Write-Output NO_GH; Select-Object FullName; Format-Table Name`: {
+				Commands: []pwsh.Command{
+					{
+						Name:         "Write-Output",
+						NextOperator: ";",
+						Elements:     []pwsh.Element{newLit("Write-Output"), newLit("NO_GH")},
+					},
+					{
+						Name:         "Select-Object",
+						NextOperator: ";",
+						Elements:     []pwsh.Element{newLit("Select-Object"), newLit("FullName")},
+					},
+					newCmd("Format-Table", newLit("Name")),
+				},
+			},
+		},
+	}
+
+	g := shellguard.New(shellguard.Config{
+		WorkspaceDir:     wsDir,
+		ShellFlavor:      shell.ShellFlavorPowerShell,
+		PowerShellParser: fake,
+	})
+
+	for _, cmd := range []string{
+		`Get-Location; Get-PSDrive`,
+		`Get-Service ssh-agent`,
+		`Join-Path (go env GOPATH) "bin"`,
+	} {
+		t.Run(cmd, func(t *testing.T) {
+			ops, err := g.Analyze(cmd)
+			if err != nil {
+				t.Fatalf("Analyze(%q) error: %v", cmd, err)
+			}
+
+			if len(ops) != 1 || ops[0].Action != api.ActionRead || ops[0].Safety != api.SafetySafe {
+				t.Fatalf("Analyze(%q) = %+v, want (read, safe)", cmd, ops)
+			}
+		})
+	}
+
+	parsed := g.ParseScript(`Write-Output NO_GH; Select-Object FullName; Format-Table Name`)
+	for _, p := range parsed.Particles {
+		if p.Grant.Subcommand != "" {
+			t.Fatalf("expected empty Subcommand for PowerShell cmdlet particle %+v", p)
+		}
+	}
+}
+
+func TestPowerShellWindowsSystemBinariesScriptAndProtectedPaths(t *testing.T) {
+	wsDir := t.TempDir()
+
+	fake := &fakePowerShellParser{
+		scripts: map[string]*pwsh.Script{
+			`& "C:\Program Files\Git\usr\bin\gpg.exe" --list-secret-keys`: {
+				Commands: []pwsh.Command{{
+					Operator: "&",
+					Name:     `C:\Program Files\Git\usr\bin\gpg.exe`,
+					Elements: []pwsh.Element{
+						newLit(`C:\Program Files\Git\usr\bin\gpg.exe`),
+						newLit("--list-secret-keys"),
+					},
+				}},
+			},
+			`& "C:\Windows\System32\OpenSSH\ssh-add.exe" -l`: {
+				Commands: []pwsh.Command{{
+					Operator: "&",
+					Name:     `C:\Windows\System32\OpenSSH\ssh-add.exe`,
+					Elements: []pwsh.Element{
+						newLit(`C:\Windows\System32\OpenSSH\ssh-add.exe`),
+						newParam("-l"),
+					},
+				}},
+			},
+			`Get-Content C:\Windows\System32\drivers\etc\hosts`: {
+				Commands: []pwsh.Command{
+					newCmd("Get-Content", newLit(`C:\Windows\System32\drivers\etc\hosts`)),
+				},
+			},
+		},
+	}
+
+	g := shellguard.New(shellguard.Config{
+		WorkspaceDir:     wsDir,
+		ShellFlavor:      shell.ShellFlavorPowerShell,
+		PowerShellParser: fake,
+	})
+
+	if got := g.ExtractScriptPaths(`& "C:\Program Files\Git\usr\bin\gpg.exe" --list-secret-keys`); len(got) != 0 {
+		t.Fatalf("expected no script paths for Program Files binary, got %#v", got)
+	}
+
+	if got := g.ExtractScriptPaths(`& "C:\Windows\System32\OpenSSH\ssh-add.exe" -l`); len(got) != 0 {
+		t.Fatalf("expected no script paths for System32 binary, got %#v", got)
+	}
+
+	if g.TouchesProtectedPath(`& "C:\Windows\System32\OpenSSH\ssh-add.exe" -l`) {
+		t.Fatal("expected invoking System32 binary not to trigger TouchesProtectedPath")
+	}
+
+	if g.TouchesProtectedPath(`& "C:\Program Files\Git\usr\bin\gpg.exe" --list-secret-keys`) {
+		t.Fatal("expected invoking Program Files binary not to trigger TouchesProtectedPath")
+	}
+}

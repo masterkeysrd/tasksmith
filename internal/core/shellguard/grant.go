@@ -293,7 +293,7 @@ func grantCommandFrom(cmd *ParsedCommand) (GrantCommand, bool) {
 		AllowBare:  !grantInterpreters[strings.ToLower(path.Base(cmd.Executable))],
 	}
 
-	if len(cmd.Args) > 0 {
+	if len(cmd.Args) > 0 && !isPowerShellCmdletGrant(cmd) {
 		first := cmd.Args[0]
 		dynamic := len(cmd.ArgsIsDynamic) > 0 && cmd.ArgsIsDynamic[0]
 
@@ -307,6 +307,20 @@ func grantCommandFrom(cmd *ParsedCommand) (GrantCommand, bool) {
 	}
 
 	return out, true
+}
+
+// isPowerShellCmdletGrant reports whether cmd is a PowerShell Verb-Noun cmdlet
+// whose first positional argument is always a parameter value rather than a
+// subcommand (e.g. Write-Output "NO_GH", Select-Object FullName, Format-Table Name).
+func isPowerShellCmdletGrant(cmd *ParsedCommand) bool {
+	norm := strings.ToLower(path.Base(strings.ReplaceAll(cmd.Executable, `\`, "/")))
+	if !strings.Contains(norm, "-") {
+		return false
+	}
+
+	rule, ok := defaultPolicy.Rules[norm]
+
+	return ok && rule.CaseInsensitive && len(rule.SubcommandModes) == 0
 }
 
 // appearsAsWord reports whether word occurs in script as a whole shell word.
