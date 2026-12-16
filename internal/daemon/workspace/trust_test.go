@@ -3,6 +3,7 @@ package workspace_test
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -74,6 +75,10 @@ func TestTrustRejectsNonRegularWorkspaceManifest(t *testing.T) {
 	}
 
 	if err := os.Symlink(os.DevNull, filepath.Join(dir, "WORKSPACE.md")); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("symlinks unsupported: %v", err)
+		}
+
 		t.Fatal(err)
 	}
 
@@ -133,6 +138,10 @@ func TestTrustTracksEffectiveExecutableSet(t *testing.T) {
 	checkChanged()
 
 	if err := os.Symlink("missing", filepath.Join(tools, "broken.tool.md")); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("symlinks unsupported: %v", err)
+		}
+
 		t.Fatal(err)
 	}
 
