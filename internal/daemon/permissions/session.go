@@ -9,6 +9,7 @@ import (
 
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/fsutils"
+	"github.com/masterkeysrd/tasksmith/internal/core/shellguard"
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/tools"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
@@ -576,6 +577,16 @@ func (s *sessionManager) Evaluate(plan *tools.Plan) (tools.AccessDecision, *api.
 		// rule so the regular sandboxed namespace is never widened.
 		grantToolName = UnsandboxedToolName(plan.ToolName)
 	}
+
+	grantPatterns := DeriveGrantRules(grantToolName, plan.Action, plan.Target)
+	if isShellTool(grantToolName) && (plan.ShellScript != nil || plan.ShellFlavor != "") {
+		if cmd, ok := shellguard.PrimaryGrantCommandFromScript(matcher.script, plan.Target); ok {
+			grantPatterns = grantRulesFor(grantToolName, cmd)
+		} else {
+			grantPatterns = nil
+		}
+	}
+
 	req := &api.PermissionRequest{
 		ID:            uuid.NewString(),
 		ToolCallID:    plan.ToolCallID,
@@ -585,7 +596,7 @@ func (s *sessionManager) Evaluate(plan *tools.Plan) (tools.AccessDecision, *api.
 		Target:        plan.Target,
 		Summary:       plan.Summary,
 		Diff:          plan.Diff,
-		GrantPatterns: DeriveGrantRules(grantToolName, plan.Action, plan.Target),
+		GrantPatterns: grantPatterns,
 		Unsandboxed:   plan.Unsandboxed,
 		BypassSandbox: plan.BypassSandbox,
 	}

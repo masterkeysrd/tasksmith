@@ -125,7 +125,11 @@ func newPlanMatcher(plan *tools.Plan) *planMatcher {
 
 	if plan != nil && plan.ToolName == shellToolName {
 		m.shell = true
-		m.script = shellguard.ParseScript(plan.Target)
+		if plan.ShellScript != nil {
+			m.script = *plan.ShellScript
+		} else {
+			m.script = shellguard.ParseScriptForShell(plan.ShellFlavor, "", plan.Target)
+		}
 	}
 
 	return m

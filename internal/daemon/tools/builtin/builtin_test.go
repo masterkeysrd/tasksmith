@@ -17,6 +17,8 @@ import (
 	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
+	"github.com/masterkeysrd/tasksmith/internal/core/pwsh"
+	"github.com/masterkeysrd/tasksmith/internal/core/shell"
 	"github.com/masterkeysrd/tasksmith/internal/core/shellguard"
 	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
@@ -3396,5 +3398,168 @@ func TestBashTmpDirGatedOnNativeSandboxAndSandboxedExec(t *testing.T) {
 
 	if plan.Safety != api.SafetyUnknown {
 		t.Fatalf("ModeLocal $TMPDIR Safety = %s, want unknown", plan.Safety)
+	}
+}
+
+type fakeBuiltinPwshParser struct {
+	scripts map[string]*pwsh.Script
+	err     error
+}
+
+func (f fakeBuiltinPwshParser) Parse(_ context.Context, script string) (*pwsh.Script, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+
+	if s, ok := f.scripts[script]; ok {
+		return s, nil
+	}
+
+	return &pwsh.Script{ParseErrors: 1}, nil
+}
+
+func TestBashToolPreparePowerShellFlavor(t *testing.T) {
+	ctx := t.Context()
+
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.MkdirAll(filepath.Join(dir, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	ws, err := workspace.Open(ctx, dir, workspace.WithBuiltinFS(builtin.FS()))
+	if err != nil {
+		t.Fatalf("workspace.Open: %v", err)
+	}
+
+	sb, err := sandbox.New(sandbox.Config{
+		WorkDir: dir,
+		Mode:    sandbox.ModeLocal,
+	})
+	if err != nil {
+		t.Fatalf("sandbox.New: %v", err)
+	}
+
+	t.Cleanup(func() { _ = sb.Close() })
+
+	stdLib, err := std.New(std.Config{
+		Sandbox: sb,
+		Tracker: std.NewMemoryTracker(),
+		Logger:  log.Default(),
+	})
+	if err != nil {
+		t.Fatalf("std.New: %v", err)
+	}
+
+	taskStore := tasks.New(tasks.Config{OutputsDir: filepath.Join(dir, ".task-logs")})
+	t.Cleanup(func() { _ = taskStore.Close() })
+
+	sp, err := tools.NewSpiller(tools.SpillerConfig{BaseDir: filepath.Join(dir, ".spill")})
+	if err != nil {
+		t.Fatalf("tools.NewSpiller: %v", err)
+	}
+
+	parser := fakeBuiltinPwshParser{
+		scripts: map[string]*pwsh.Script{
+			"Get-Content README.md": {
+				Commands: []pwsh.Command{{
+					Name: "Get-Content",
+					Elements: []pwsh.Element{
+						{Text: "Get-Content", Value: "Get-Content", IsLiteral: true},
+						{Text: "README.md", Value: "README.md", IsLiteral: true},
+					},
+				}},
+			},
+			"./scripts/check.ps1": {
+				Commands: []pwsh.Command{{
+					Name: "./scripts/check.ps1",
+					Elements: []pwsh.Element{
+						{Text: "./scripts/check.ps1", Value: "./scripts/check.ps1", IsLiteral: true},
+					},
+				}},
+			},
+		},
+	}
+
+	guard := shellguard.New(shellguard.Config{
+		WorkspaceDir:     dir,
+		ShellFlavor:      shell.ShellFlavorPowerShell,
+		PowerShellParser: parser,
+	})
+
+	builtinTools, err := builtin.New(builtin.Config{
+		Tasks:        taskStore,
+		Std:          stdLib,
+		Sandbox:      sb,
+		Guard:        guard,
+		Workspace:    ws,
+		AllowedTools: []string{builtin.ToolBash},
+	})
+	if err != nil {
+		t.Fatalf("builtin.New: %v", err)
+	}
+
+	c, err := tools.NewContainer(withExecDeps(t, tools.Config{
+		Tools:        builtinTools,
+		Sandbox:      sb,
+		Workspace:    ws,
+		Logger:       log.Default(),
+		Spiller:      sp,
+		AllowedTools: []string{builtin.ToolBash},
+	}))
+	if err != nil {
+		t.Fatalf("tools.NewContainer: %v", err)
+	}
+
+	plan, err := c.Prepare(ctx, &message.ToolCall{
+		ID:   "call-pwsh-read-in-dir",
+		Name: builtin.ToolBash,
+		Args: map[string]any{
+			"command": "Get-Content README.md",
+			"dir":     "sub",
+		},
+	})
+	if err != nil {
+		t.Fatalf("Prepare(Get-Content): %v", err)
+	}
+
+	if plan.ShellFlavor != shell.ShellFlavorPowerShell || plan.Action != api.ActionRead ||
+		plan.Safety != api.SafetySafe || !plan.ReadOnly {
+		t.Fatalf("unexpected PowerShell read plan: %+v", plan)
+	}
+
+	scriptPlan, err := c.Prepare(ctx, &message.ToolCall{
+		ID:   "call-pwsh-script",
+		Name: builtin.ToolBash,
+		Args: map[string]any{
+			"command": "./scripts/check.ps1",
+			"dir":     "sub",
+		},
+	})
+	if err != nil {
+		t.Fatalf("Prepare(script): %v", err)
+	}
+
+	wantScript := filepath.Join("sub", "scripts", "check.ps1")
+	if len(scriptPlan.ScriptPaths) != 1 || scriptPlan.ScriptPaths[0] != wantScript {
+		t.Fatalf("ScriptPaths = %#v, want [%s]", scriptPlan.ScriptPaths, wantScript)
+	}
+
+	errPlan, err := c.Prepare(ctx, &message.ToolCall{
+		ID:   "call-pwsh-parse-err",
+		Name: builtin.ToolBash,
+		Args: map[string]any{
+			"command": "Get-Content 'unterminated",
+		},
+	})
+	if err != nil {
+		t.Fatalf("Prepare(parse error): %v", err)
+	}
+
+	if errPlan.Action != api.ActionExec || errPlan.Safety != api.SafetyUnsafe || errPlan.ReadOnly {
+		t.Fatalf("expected fail-closed unsafe exec plan on parse error, got %+v", errPlan)
 	}
 }
