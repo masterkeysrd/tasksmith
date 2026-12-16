@@ -9,6 +9,15 @@ import (
 	"testing"
 )
 
+func testFileURI(p string) string {
+	slash := filepath.ToSlash(p)
+	if !strings.HasPrefix(slash, "/") {
+		slash = "/" + slash
+	}
+
+	return (&url.URL{Scheme: "file", Path: slash}).String()
+}
+
 func TestResolvePastedImages(t *testing.T) {
 	dir := t.TempDir()
 
@@ -32,7 +41,7 @@ func TestResolvePastedImages(t *testing.T) {
 
 	t.Run("non-image uri-list suppresses Finder icon image", func(t *testing.T) {
 		cands := ResolvePastedImages(map[string][]byte{
-			"text/uri-list": []byte((&url.URL{Scheme: "file", Path: txtPath}).String()),
+			"text/uri-list": []byte(testFileURI(txtPath)),
 			"image/png":     finderIcon,
 			"text/plain":    []byte("readme.txt"),
 		}, "readme.txt")
@@ -43,7 +52,7 @@ func TestResolvePastedImages(t *testing.T) {
 
 	t.Run("image uri-list reads disk bytes instead of Finder icon", func(t *testing.T) {
 		cands := ResolvePastedImages(map[string][]byte{
-			"text/uri-list": []byte((&url.URL{Scheme: "file", Path: imgOnePath}).String()),
+			"text/uri-list": []byte(testFileURI(imgOnePath)),
 			"image/png":     finderIcon,
 		}, "one photo.png")
 		if len(cands) != 1 || cands[0].DisplayName != "one photo.png" || !bytes.Equal(cands[0].Data, imgOneBytes) {
@@ -55,7 +64,7 @@ func TestResolvePastedImages(t *testing.T) {
 		dropped := strings.ReplaceAll(imgOnePath, " ", `\ `) + " " + imgTwoPath
 
 		cands := ResolvePastedImages(map[string][]byte{
-			"text/uri-list": []byte((&url.URL{Scheme: "file", Path: txtPath}).String()),
+			"text/uri-list": []byte(testFileURI(txtPath)),
 			"image/png":     finderIcon,
 		}, dropped)
 		if len(cands) != 2 {
