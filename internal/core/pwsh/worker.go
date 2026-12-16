@@ -3,6 +3,7 @@ package pwsh
 import (
 	"bufio"
 	"bytes"
+	"compress/flate"
 	"context"
 	_ "embed"
 	"encoding/base64"
@@ -24,7 +25,7 @@ import (
 )
 
 const (
-	defaultStartTimeout = 5 * time.Second
+	defaultStartTimeout = 15 * time.Second
 	defaultParseTimeout = 3 * time.Second
 	defaultMaxScript    = 256 * 1024
 	defaultMaxResponse  = 2 * 1024 * 1024
@@ -308,6 +309,15 @@ func (w *Worker) ensureStartedLocked(ctx context.Context) (*workerProc, error) {
 		"POWERSHELL_TELEMETRY_OPTOUT=1",
 		"POWERSHELL_UPDATECHECK=Off",
 	)
+
+	if useBootstrap {
+		payload, encErr := encodedWorkerPayload()
+		if encErr != nil {
+			return nil, fmt.Errorf("pwsh: encode ast worker script: %w", encErr)
+		}
+
+		cmd.Env = append(cmd.Env, workerScriptEnvVar+"="+payload)
+	}
 	prepareWorkerCmd(cmd)
 
 	stdin, err := cmd.StdinPipe()
@@ -352,19 +362,6 @@ func (w *Worker) ensureStartedLocked(ctx context.Context) (*workerProc, error) {
 
 	startCtx, cancel := withBoundedTimeout(ctx, w.startTimeout)
 	defer cancel()
-
-	if useBootstrap {
-		if err := writeWithTimeout(startCtx, proc, encodeBootstrapPayload(workerScript)); err != nil {
-			w.stopProcLocked()
-			stderrMsg := strings.TrimSpace(proc.stderr.String())
-
-			if stderrMsg != "" {
-				return nil, fmt.Errorf("pwsh: worker bootstrap failed: %w (%s)", err, stderrMsg)
-			}
-
-			return nil, fmt.Errorf("pwsh: worker bootstrap failed: %w", err)
-		}
-	}
 
 	line, err := w.readLineWithTimeout(startCtx, proc)
 	if err != nil {
@@ -565,15 +562,42 @@ func encodeUTF16LE(script string) string {
 	return base64.StdEncoding.EncodeToString(raw)
 }
 
-func encodeBootstrapPayload(script string) []byte {
-	trimmed := strings.TrimPrefix(script, "\xef\xbb\xbf")
-	encoded := base64.StdEncoding.EncodeToString([]byte(trimmed))
+const workerScriptEnvVar = "TASKSMITH_PWSH_WORKER"
 
-	out := make([]byte, len(encoded)+1)
-	copy(out, encoded)
-	out[len(encoded)] = '\n'
+var (
+	encodedWorkerOnce sync.Once
+	encodedWorkerData string
+	encodedWorkerErr  error
+)
 
-	return out
+func encodedWorkerPayload() (string, error) {
+	encodedWorkerOnce.Do(func() {
+		trimmed := strings.TrimPrefix(workerScript, "\xef\xbb\xbf")
+
+		var buf bytes.Buffer
+
+		w, err := flate.NewWriter(&buf, flate.BestCompression)
+		if err != nil {
+			encodedWorkerErr = err
+			return
+		}
+
+		if _, err := io.WriteString(w, trimmed); err != nil {
+			_ = w.Close()
+			encodedWorkerErr = err
+
+			return
+		}
+
+		if err := w.Close(); err != nil {
+			encodedWorkerErr = err
+			return
+		}
+
+		encodedWorkerData = base64.StdEncoding.EncodeToString(buf.Bytes())
+	})
+
+	return encodedWorkerData, encodedWorkerErr
 }
 
 //go:embed worker.ps1
@@ -581,9 +605,15 @@ var workerScript string
 
 // workerBootstrap is passed via -EncodedCommand so the command line stays tiny
 // (well under Windows' 32,767-character CreateProcess limit) regardless of how
-// large worker.ps1 grows. It reads the UTF-8 Base64 worker.ps1 payload from
-// stdin line 1 and invokes it before the worker's NDJSON request loop starts.
+// large worker.ps1 grows. It decodes the DEFLATE+Base64 worker.ps1 payload from
+// TASKSMITH_PWSH_WORKER without touching stdin before the ready banner, avoiding
+// stdin contention with PowerShell 7 on Unix.
 const workerBootstrap = `$ErrorActionPreference='Stop';` +
-	`[Console]::InputEncoding=New-Object Text.UTF8Encoding($false);` +
-	`$b=[Console]::In.ReadLine();` +
-	`if($b){&([scriptblock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b))))}`
+	`$b=$env:TASKSMITH_PWSH_WORKER;` +
+	`[Environment]::SetEnvironmentVariable('TASKSMITH_PWSH_WORKER',$null);` +
+	`$ms=[IO.MemoryStream]::new([Convert]::FromBase64String($b));` +
+	`$ds=[IO.Compression.DeflateStream]::new($ms,[IO.Compression.CompressionMode]::Decompress);` +
+	`$sr=[IO.StreamReader]::new($ds,[Text.Encoding]::UTF8);` +
+	`$s=$sr.ReadToEnd();` +
+	`$sr.Dispose();$ds.Dispose();$ms.Dispose();` +
+	`&([scriptblock]::Create($s))`
