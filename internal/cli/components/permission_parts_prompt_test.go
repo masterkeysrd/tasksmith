@@ -456,8 +456,12 @@ func TestPermissionPartsPromptFullCommandViewer(t *testing.T) {
 	app := mountPartsPrompt(t, req, &got)
 
 	compact := app.Text()
-	if !strings.Contains(compact, "press p to view full command") || !strings.Contains(compact, "p View command") {
-		t.Fatalf("missing per-part command affordance:\n%s", compact)
+	if strings.Contains(compact, "press p to view full command") {
+		t.Fatalf("unexpected redundant press-p line:\n%s", compact)
+	}
+
+	if !strings.Contains(compact, "p View command") {
+		t.Fatalf("missing per-part command keyboard hint:\n%s", compact)
 	}
 
 	viewed := app.Type("p")
@@ -480,5 +484,26 @@ func TestPermissionPartsPromptTruncatesLongCommands(t *testing.T) {
 	out := mountPartsPrompt(t, req, &got).Text()
 	if strings.Contains(out, strings.Repeat("feature/", 40)) || !strings.Contains(out, "git push origin feature/") {
 		t.Fatalf("long commands must be compacted, got:\n%s", out)
+	}
+}
+
+func TestPermissionPartsPromptUnsandboxedWarningAboveActions(t *testing.T) {
+	req := perPartRequest()
+	req.Unsandboxed = true
+
+	var got []api.PermissionDecision
+
+	out := mountPartsPrompt(t, req, &got).Text()
+	commandIdx := strings.Index(out, "Needs approval:")
+	warningIdx := strings.Index(out, "󰀦 UNSANDBOXED")
+	allowIdx := strings.Index(out, "Yes, allow once")
+	keyboardIdx := strings.Index(out, "Keyboard:")
+
+	if commandIdx < 0 || warningIdx < 0 || allowIdx < 0 || keyboardIdx < 0 {
+		t.Fatalf("missing expected per-part unsandboxed sections:\n%s", out)
+	}
+
+	if commandIdx >= warningIdx || warningIdx >= allowIdx || allowIdx >= keyboardIdx {
+		t.Fatalf("per-part unsandboxed warning must sit between command and actions above Keyboard:\n%s", out)
 	}
 }

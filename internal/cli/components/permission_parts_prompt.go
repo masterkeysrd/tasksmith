@@ -174,17 +174,13 @@ var PermissionPartsPrompt = kx.FC("PermissionPartsPrompt", func(props Permission
 			ToolName: props.Request.ToolName,
 			Command:  currentPart.Command,
 		}),
-		kx.If(props.Request.ToolName == "bash", func() kx.Node {
-			return term.Box.Style(sheet.Row,
-				term.Span.Style(sheet.Hint, kx.Text("press p to view full command")),
-			)
-		}),
 		kx.If(repeatHint != "", func() kx.Node {
 			return term.Box.Style(sheet.Row, term.Span.Style(sheet.Hint, kx.Text(repeatHint)))
 		}),
 		kx.If(reviewReason != "", func() kx.Node {
 			return term.Box.Style(sheet.Row, term.Span.Style(sheet.Muted, kx.Text(reviewReason)))
 		}),
+		PermissionUnsandboxedWarning.Props(PermissionUnsandboxedWarningProps{Request: props.Request}),
 		trail.Newline(1),
 		components.ActionMenu.Props(components.ActionMenuProps{
 			Items:           menuItems,
@@ -248,7 +244,6 @@ var PermissionPartsPrompt = kx.FC("PermissionPartsPrompt", func(props Permission
 				props.Request.ToolName == "bash",
 			),
 		}),
-		PermissionUnsandboxedWarning.Props(PermissionUnsandboxedWarningProps{Request: props.Request}),
 	)
 })
 
@@ -287,33 +282,49 @@ var PermissionPartHighlight = kx.FC("PermissionPartHighlight", func(props Permis
 
 // PermissionPartLineProps defines the properties for one read-only command line in a breakdown.
 type PermissionPartLineProps struct {
-	Part api.PermissionPart
+	ToolName string
+	Part     api.PermissionPart
 }
 
 // PermissionPartLine renders one read-only command of a compound request breakdown.
 var PermissionPartLine = kx.FC("PermissionPartLine", func(props PermissionPartLineProps) kx.Node {
 	sheet := styles.Use(NewPermissionPartsStyles)
+	scheme := theme.UseTheme()
 	part := props.Part
 
 	marker := "• "
 	markerStyle := sheet.Marker
 	commandStyle := sheet.Command
-	note := "  needs approval"
+	baseColor := scheme.Color.Text.Primary
+	note := ""
 
 	if part.Covered {
 		marker = "✓ "
 		markerStyle = sheet.Covered
 		commandStyle = sheet.CommandDim
-		note = "  covered by an existing rule"
+		baseColor = scheme.Color.Text.Secondary
+		note = "  allowed"
 	}
+
+	cmdText := compactSingleLine(format.ShortenHomeInText(part.Command), maxPartCommandRunes)
 
 	return term.Box.Style(
 		sheet.Line,
 		term.Span.Style(markerStyle, kx.Text(marker)),
-		term.Span.Style(commandStyle,
-			kx.Text(compactSingleLine(format.ShortenHomeInText(part.Command), maxPartCommandRunes)),
+		kx.IfElseFn(props.ToolName == "bash",
+			func() kx.Node {
+				return term.Span.Style(
+					sheet.Shell,
+					components.HighlightShellSpans(cmdText, scheme, baseColor)...,
+				)
+			},
+			func() kx.Node {
+				return term.Span.Style(commandStyle, kx.Text(cmdText))
+			},
 		),
-		term.Span.Style(sheet.Note, kx.Text(note)),
+		kx.If(note != "", func() kx.Node {
+			return term.Span.Style(sheet.Note, kx.Text(note))
+		}),
 	)
 })
 

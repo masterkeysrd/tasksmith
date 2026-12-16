@@ -12,6 +12,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
+	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
 func TestPermissionPromptRendering(t *testing.T) {
@@ -449,8 +450,19 @@ func TestPermissionPromptUnsandboxedDescriptionAndWarningOrder(t *testing.T) {
 		t.Fatalf("transport warning leaked into the description:\n%s", out)
 	}
 
-	if denyIndex := strings.Index(out, "No, deny"); denyIndex < 0 || denyIndex >= warningIndex {
-		t.Fatalf("warning is not below the actions:\n%s", out)
+	allowIndex := strings.Index(out, "Yes, allow once")
+	keyboardIndex := strings.Index(out, "Keyboard:")
+
+	if allowIndex < 0 || keyboardIndex < 0 {
+		t.Fatalf("missing actions or keyboard footer:\n%s", out)
+	}
+
+	if warningIndex >= allowIndex {
+		t.Fatalf("unsandboxed warning should appear above the actions:\n%s", out)
+	}
+
+	if allowIndex >= keyboardIndex {
+		t.Fatalf("keyboard hint should remain the bottom footer:\n%s", out)
 	}
 }
 
@@ -470,8 +482,12 @@ func TestPermissionPromptFullCommandViewer(t *testing.T) {
 	})), 100, 30)
 
 	compact := app.Text()
-	if !strings.Contains(compact, "press p to view full command") || !strings.Contains(compact, "p View command") {
-		t.Fatalf("missing full-command affordance:\n%s", compact)
+	if strings.Contains(compact, "press p to view full command") {
+		t.Fatalf("unexpected redundant press-p line:\n%s", compact)
+	}
+
+	if !strings.Contains(compact, "p View command") {
+		t.Fatalf("missing full-command keyboard hint:\n%s", compact)
 	}
 
 	if strings.Contains(compact, home) || !strings.Contains(compact, "~/Projects/tasksmith") {
@@ -779,8 +795,8 @@ func TestPermissionPromptFourPlusPartsCompactFallbackAndToggle(t *testing.T) {
 	}
 
 	for _, collapsed := range []string{
-		"covered by an existing rule",
-		"needs approval",
+		"✓ go vet ./...",
+		"• go test ./...",
 		"Always allow",
 	} {
 		if strings.Contains(out, collapsed) {
@@ -791,20 +807,22 @@ func TestPermissionPromptFourPlusPartsCompactFallbackAndToggle(t *testing.T) {
 	// Pressing 'v' expands the full command breakdown.
 	expanded := app.Press(key.Key{Code: 'v', Text: "v"})
 	for _, want := range []string{
-		"✓ go vet ./...",
-		"covered by an existing rule",
+		"✓ go vet ./...  allowed",
 		"• go test ./...",
 		"• wc -l",
-		"needs approval",
 	} {
 		if !strings.Contains(expanded, want) {
 			t.Errorf("missing %q in expanded breakdown:\n%s", want, expanded)
 		}
 	}
 
+	if strings.Contains(expanded, "covered by an existing rule") || strings.Contains(expanded, "needs approval") {
+		t.Errorf("unexpected verbose breakdown labels:\n%s", expanded)
+	}
+
 	// Pressing 'v' again collapses it back.
 	recollapsed := app.Press(key.Key{Code: 'v', Text: "v"})
-	if strings.Contains(recollapsed, "covered by an existing rule") {
+	if strings.Contains(recollapsed, "✓ go vet ./...") {
 		t.Fatalf("expected breakdown to collapse again:\n%s", recollapsed)
 	}
 
@@ -863,4 +881,85 @@ func TestPermissionPromptRendersReviewReasonOnSingleAndPartsCards(t *testing.T) 
 	if out := partsApp.Text(); !strings.Contains(out, "auto-review: timed out") {
 		t.Fatalf("expected ReviewReason on PermissionPartsPrompt, got:\n%s", out)
 	}
+}
+
+func TestPermissionPromptCommandPreviewAndPartsHighlight(t *testing.T) {
+	st := testStore(t)
+	scheme := theme.Get()
+
+	assertTokenColor := func(t *testing.T, b *mock.Backend, rowMarker, token string, wantFg any) {
+		t.Helper()
+
+		frame := b.LastFrame().Surface
+		if frame == nil {
+			t.Fatal("expected rendered surface")
+		}
+
+		for y := 0; y < frame.Height; y++ {
+			var row strings.Builder
+
+			xByRune := make([]int, 0, frame.Width)
+			for x := 0; x < frame.Width; x++ {
+				ch := frame.CellAt(x, y).Content
+				if ch == "" {
+					ch = " "
+				}
+
+				row.WriteString(ch)
+
+				for range []rune(ch) {
+					xByRune = append(xByRune, x)
+				}
+			}
+
+			line := row.String()
+			if rowMarker != "" && !strings.Contains(line, rowMarker) {
+				continue
+			}
+
+			if before, _, ok := strings.Cut(line, token); ok {
+				x := xByRune[len([]rune(before))]
+				if got := frame.CellAt(x, y).Fg; got != wantFg {
+					t.Errorf(
+						"row %q token %q (cell %q at x=%d) fg = %v, want %v",
+						rowMarker,
+						token,
+						frame.CellAt(x, y).Content,
+						x,
+						got,
+						wantFg,
+					)
+				}
+
+				return
+			}
+		}
+
+		t.Errorf("row %q token %q not found in surface:\n%s", rowMarker, token, testutils.SurfaceText(b))
+	}
+
+	req := api.PermissionRequest{
+		ID:       "req-hl",
+		ToolName: "bash",
+		Action:   api.ActionExec,
+		Target:   `git status && echo "hello"`,
+		Parts: []api.PermissionPart{
+			{ID: "p1", Command: `git status`, Covered: true},
+			{ID: "p2", Command: `echo "hello"`},
+		},
+	}
+
+	app := testutils.NewApp(t, controller.Provider(st, PermissionPrompt.Props(PermissionPromptProps{
+		Request: req,
+	})), 100, 24)
+
+	// Expanded commands list (v) highlights both covered and uncovered bash commands.
+	app.Press(key.Key{Code: 'v', Text: "v"})
+	assertTokenColor(t, app.Backend, "✓ git", "git", scheme.Color.Syntax.Function)
+	assertTokenColor(t, app.Backend, "• echo", `"hello"`, scheme.Color.Syntax.String)
+
+	// Full command preview (p) highlights the shell command too.
+	app.Type("p")
+	assertTokenColor(t, app.Backend, "git status", "git", scheme.Color.Syntax.Function)
+	assertTokenColor(t, app.Backend, "git status", `"hello"`, scheme.Color.Syntax.String)
 }

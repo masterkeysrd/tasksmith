@@ -72,7 +72,7 @@ func NewPermissionPromptStyles(s *theme.Scheme) PermissionPromptStyles {
 			WhiteSpace(style.WhiteSpaceNoWrap).
 			Overflow(style.OverflowHidden).
 			TextOverflow(style.TextOverflowEllipsis),
-		CommandViewer: c.Primary.
+		CommandViewer: style.S().
 			Width(style.Pct(100)).
 			WhiteSpace(style.WhiteSpacePreWrap).
 			OverflowWrap(style.OverflowWrapAnywhere),
@@ -208,11 +208,6 @@ var PermissionCommandPrompt = kx.FC("PermissionCommandPrompt", func(props Permis
 	return term.Box.Style(
 		sheet.Panel,
 		PermissionHeader.Props(PermissionHeaderProps{Request: props.Request}),
-		kx.If(props.Request.ToolName == "bash" && props.Request.Target != "", func() kx.Node {
-			return term.Box.Style(sheet.Row,
-				term.Span.Style(sheet.Hint, kx.Text("press p to view full command")),
-			)
-		}),
 		kx.If(hasParts, func() kx.Node {
 			return kx.Fragment(
 				term.Box.Style(sheet.Row,
@@ -222,7 +217,8 @@ var PermissionCommandPrompt = kx.FC("PermissionCommandPrompt", func(props Permis
 				),
 				kx.If(showParts(), func() kx.Node {
 					return PermissionPartsSummary.Props(PermissionPartsSummaryProps{
-						Parts: props.Request.Parts,
+						ToolName: props.Request.ToolName,
+						Parts:    props.Request.Parts,
 					})
 				}),
 			)
@@ -232,6 +228,9 @@ var PermissionCommandPrompt = kx.FC("PermissionCommandPrompt", func(props Permis
 		}),
 		kx.If(reviewReason != "", func() kx.Node {
 			return term.Box.Style(sheet.Row, term.Span.Style(sheet.Muted, kx.Text(reviewReason)))
+		}),
+		PermissionUnsandboxedWarning.Props(PermissionUnsandboxedWarningProps{
+			Request: props.Request,
 		}),
 		trail.Newline(1),
 		components.ActionMenu.Props(components.ActionMenuProps{
@@ -284,9 +283,6 @@ var PermissionCommandPrompt = kx.FC("PermissionCommandPrompt", func(props Permis
 				),
 			},
 		),
-		PermissionUnsandboxedWarning.Props(PermissionUnsandboxedWarningProps{
-			Request: props.Request,
-		}),
 	)
 })
 
@@ -341,6 +337,7 @@ type PermissionCommandViewerProps struct {
 
 var PermissionCommandViewer = kx.FC("PermissionCommandViewer", func(props PermissionCommandViewerProps) kx.Node {
 	sheet := styles.Use(NewPermissionPromptStyles)
+	scheme := theme.UseTheme()
 	closeViewer := props.OnClose
 
 	return term.Box.Style(
@@ -361,7 +358,11 @@ var PermissionCommandViewer = kx.FC("PermissionCommandViewer", func(props Permis
 			},
 		},
 			term.Span.Style(sheet.CommandViewer,
-				kx.Text(format.ShortenHomeInText(props.Command)),
+				components.HighlightShellSpans(
+					format.ShortenHomeInText(props.Command),
+					scheme,
+					scheme.Color.Text.Primary,
+				)...,
 			),
 		),
 	)
@@ -419,7 +420,8 @@ var PermissionFeedback = kx.FC("PermissionFeedback", func(props PermissionFeedba
 
 // PermissionPartsSummaryProps defines the properties for the read-only command list of a compound request.
 type PermissionPartsSummaryProps struct {
-	Parts []api.PermissionPart
+	ToolName string
+	Parts    []api.PermissionPart
 }
 
 // PermissionPartsSummary lists the commands of a compound request, marking the ones an existing rule covers.
@@ -428,7 +430,10 @@ var PermissionPartsSummary = kx.FC("PermissionPartsSummary", func(props Permissi
 
 	return term.Box.Style(sheet.List,
 		kx.Map(props.Parts, func(part api.PermissionPart, _ int) kx.Node {
-			return PermissionPartLine.Props(PermissionPartLineProps{Part: part})
+			return PermissionPartLine.Props(PermissionPartLineProps{
+				ToolName: props.ToolName,
+				Part:     part,
+			})
 		}),
 	)
 })
