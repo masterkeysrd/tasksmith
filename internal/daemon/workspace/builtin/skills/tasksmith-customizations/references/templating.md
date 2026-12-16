@@ -42,7 +42,8 @@ Binary probes inspect the effective subprocess `PATH` (falling back to the sandb
 | `.Environment.Arch` | string | CPU architecture (`runtime.GOARCH`, e.g. `arm64`, `amd64`). |
 | `.Environment.User` | string | Effective user name. |
 | `.Environment.Host` | string | Hostname. |
-| `.Environment.Shell` | string | Configured shell path (`SHELL`). |
+| `.Environment.Shell` | string | Resolved shell path/display name (or `SHELL` when `auto` on Unix). |
+| `.Environment.ShellFlavor` | string | Resolved shell command syntax flavor (`"posix"` or `"powershell"`). |
 | `.Environment.Home` | string | User home directory. |
 | `.Environment.CWD` | string | Active session working directory (reflects linked worktree paths when running in a worktree session) or workspace CWD. |
 | `.Environment.Terminal` | string | Terminal identifier (`TERM_PROGRAM`, falling back to `TERM`). |

@@ -711,3 +711,122 @@ func TestUpdateSettingsPatchWireJSONRoundTrip(t *testing.T) {
 		t.Fatalf("expected explicit commit:null in JSON: %s", encoded)
 	}
 }
+
+func TestSettingsShellPrecedenceValidationResetAndRefresh(t *testing.T) {
+	testutils.SetupXDG(t, "settings-shell")
+	rootDir := t.TempDir()
+
+	// 1. Default without settings.json is "auto".
+	resp, err := workspace.GetSettings(rootDir, nil)
+	if err != nil {
+		t.Fatalf("GetSettings initial: %v", err)
+	}
+
+	if resp.Defaults.ShellDefault != api.DefaultShell {
+		t.Fatalf("Defaults.ShellDefault = %q, want %q", resp.Defaults.ShellDefault, api.DefaultShell)
+	}
+
+	if resp.Effective.Shell == nil ||
+		resp.Effective.Shell.Program == nil ||
+		*resp.Effective.Shell.Program != api.DefaultShell {
+		t.Fatalf("Effective.Shell = %+v, want %q", resp.Effective.Shell, api.DefaultShell)
+	}
+
+	// Seed unknown key inside global "shell" object to verify preservation.
+	globalPath, err := workspace.GlobalSettingsPath()
+	if err != nil {
+		t.Fatalf("GlobalSettingsPath: %v", err)
+	}
+
+	if err := os.MkdirAll(filepath.Dir(globalPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(globalPath, []byte("{\"shell\":{\"extraShell\":true}}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// 2. Patch global shell.program and open workspace.
+	if err := workspace.UpdateSettings(rootDir, api.UpdateSettingsRequest{
+		Scope: api.ScopeGlobal,
+		Shell: &api.ShellPatch{Program: api.PatchSet("  PwSh  ")},
+	}); err != nil {
+		t.Fatalf("UpdateSettings global shell: %v", err)
+	}
+
+	rawGlobal, err := os.ReadFile(globalPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(string(rawGlobal), `"extraShell": true`) ||
+		!strings.Contains(string(rawGlobal), `"program": "pwsh"`) {
+		t.Fatalf("expected nested shell.program and unknown key preserved, got:\n%s", rawGlobal)
+	}
+
+	ws, err := workspace.Open(t.Context(), rootDir)
+	if err != nil {
+		t.Fatalf("workspace.Open: %v", err)
+	}
+
+	if got := ws.ShellPreference(); got != "pwsh" {
+		t.Fatalf("ws.ShellPreference() = %q, want pwsh", got)
+	}
+
+	// 3. Project overrides global, and RefreshSettings propagates to RuntimeEnv & Catalog.
+	if err := workspace.UpdateSettings(ws.RootDir(), api.UpdateSettingsRequest{
+		Scope: api.ScopeProject,
+		Shell: &api.ShellPatch{Program: api.PatchSet("sh")},
+	}); err != nil {
+		t.Fatalf("UpdateSettings project shell: %v", err)
+	}
+
+	ws.RefreshSettings()
+
+	if got := ws.ShellPreference(); got != "sh" {
+		t.Fatalf("ws.ShellPreference() after project patch = %q, want sh", got)
+	}
+
+	if got := ws.Catalog().RuntimeEnv().ShellFlavor; got != "posix" {
+		t.Fatalf("Catalog().RuntimeEnv().ShellFlavor = %q, want posix", got)
+	}
+
+	// 4. PatchReset removes project override, prunes empty "shell" object, and inherits global "pwsh".
+	if err := workspace.UpdateSettings(ws.RootDir(), api.UpdateSettingsRequest{
+		Scope: api.ScopeProject,
+		Shell: &api.ShellPatch{Program: api.PatchReset[string]()},
+	}); err != nil {
+		t.Fatalf("UpdateSettings project shell reset: %v", err)
+	}
+
+	projectPath, err := workspace.ProjectSettingsPath(ws.RootDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rawProj, err := os.ReadFile(projectPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if strings.TrimSpace(string(rawProj)) != "{}" {
+		t.Fatalf("expected empty project settings after resetting shell.program, got:\n%s", rawProj)
+	}
+
+	ws.RefreshSettings()
+
+	if got := ws.ShellPreference(); got != "pwsh" {
+		t.Fatalf("ws.ShellPreference() after project reset = %q, want pwsh", got)
+	}
+
+	// 5. Validation rejects whitespace-only and control chars.
+	for _, bad := range []string{"", "   ", "bash\n", "sh\x00"} {
+		err := workspace.UpdateSettings(rootDir, api.UpdateSettingsRequest{
+			Scope: api.ScopeGlobal,
+			Shell: &api.ShellPatch{Program: api.PatchSet(bad)},
+		})
+		if err == nil || !errs.IsKind(err, errs.Invalid) {
+			t.Fatalf("UpdateSettings(shell=%q) err = %v, want errs.Invalid", bad, err)
+		}
+	}
+}

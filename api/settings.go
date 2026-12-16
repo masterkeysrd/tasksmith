@@ -8,12 +8,16 @@ import (
 // global settings.json.
 const DefaultTipsEnabled = true
 
+// DefaultShell is the built-in default for shell when unset in settings.json.
+const DefaultShell = "auto"
+
 // Settings represents one scope's settings.json document (or the resolved
 // effective settings across defaults, global, and project scopes).
 type Settings struct {
 	Attribution *AttributionSettings `json:"attribution,omitempty"`
 	Prompts     *PromptSettings      `json:"prompts,omitempty"`
 	CLI         *CLISettings         `json:"cli,omitempty"`
+	Shell       *ShellSettings       `json:"shell,omitempty"`
 }
 
 // Clone returns a deep copy of s.
@@ -29,6 +33,7 @@ func (s Settings) Clone() Settings {
 		Attribution: s.Attribution.Clone(),
 		Prompts:     s.Prompts.Clone(),
 		CLI:         cliCopy,
+		Shell:       s.Shell.Clone(),
 	}
 }
 
@@ -46,6 +51,7 @@ type SettingsDefaults struct {
 	PRAttribution     string              `json:"pr_attribution"`
 	PromptFeatures    []PromptFeatureInfo `json:"prompt_features"`
 	TipsDefault       bool                `json:"tips_default"`
+	ShellDefault      string              `json:"shell_default"`
 }
 
 // SettingsPaths reports the portable display paths for global and project
@@ -76,6 +82,7 @@ func (r SettingsResponse) Clone() SettingsResponse {
 			PRAttribution:     r.Defaults.PRAttribution,
 			PromptFeatures:    slices.Clone(r.Defaults.PromptFeatures),
 			TipsDefault:       r.Defaults.TipsDefault,
+			ShellDefault:      r.Defaults.ShellDefault,
 		},
 		Paths: r.Paths,
 	}
@@ -104,10 +111,16 @@ type CLIPatch struct {
 	Tips PatchValue[bool] `json:"tips,omitzero"`
 }
 
+// ShellPatch describes partial updates to a scope's "shell" object.
+type ShellPatch struct {
+	Program PatchValue[string] `json:"program,omitzero"`
+}
+
 // UpdateSettingsRequest patches one scope's settings.json document.
 type UpdateSettingsRequest struct {
 	Scope       PermissionScope   `json:"scope"`
 	Attribution *AttributionPatch `json:"attribution,omitempty"`
 	Prompts     *PromptsPatch     `json:"prompts,omitempty"`
 	CLI         *CLIPatch         `json:"cli,omitempty"`
+	Shell       *ShellPatch       `json:"shell,omitempty"`
 }

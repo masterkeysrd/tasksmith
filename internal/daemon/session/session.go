@@ -987,6 +987,7 @@ func (s *Session) initSubsystems(ctx context.Context, cfg Config) error {
 		Sandbox: s.Sandbox,
 		Tracker: s.Journal,
 		Logger:  s.logger,
+		Shell:   s.workspace.ResolveShell,
 	})
 	if err != nil {
 		return fmt.Errorf("session: initialize std tools: %w", err)

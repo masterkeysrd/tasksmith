@@ -256,6 +256,7 @@ func deduplicate(values []string) []string {
 	if len(values) == 0 {
 		return nil
 	}
+
 	seen := make(map[string]struct{}, len(values))
 	var out []string
 
@@ -265,8 +266,10 @@ func deduplicate(values []string) []string {
 			continue
 		}
 
-		if _, ok := seen[v]; !ok {
-			seen[v] = struct{}{}
+		key := dedupKey(v)
+
+		if _, ok := seen[key]; !ok {
+			seen[key] = struct{}{}
 			out = append(out, v)
 		}
 	}

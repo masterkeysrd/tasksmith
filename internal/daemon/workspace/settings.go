@@ -14,6 +14,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 	"github.com/masterkeysrd/tasksmith/internal/core/fsutils"
+	"github.com/masterkeysrd/tasksmith/internal/core/shell"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 )
 
@@ -26,6 +27,7 @@ type Settings struct {
 	Attribution *api.AttributionSettings `json:"attribution,omitempty"`
 	CLI         *api.CLISettings         `json:"cli,omitempty"`
 	Prompts     *api.PromptSettings      `json:"prompts,omitempty"`
+	Shell       *api.ShellSettings       `json:"shell,omitempty"`
 }
 
 // Attribution holds the resolved git commit trailer and pull request footer
@@ -229,6 +231,17 @@ func LoadEffectivePrompts(rootDir string) (EffectivePrompts, error) {
 	return mergePrompts(globalSettings.Prompts, projectSettings.Prompts), nil
 }
 
+// LoadEffectiveShell merges global and per-workspace settings.json shell
+// preferences. Project overrides global; empty or unset values default to "auto".
+func LoadEffectiveShell(rootDir string) (string, error) {
+	globalSettings, projectSettings, err := loadDualScopeSettings(rootDir)
+	if err != nil {
+		return api.DefaultShell, err
+	}
+
+	return mergeShell(globalSettings.Shell, projectSettings.Shell), nil
+}
+
 func loadDualScopeSettings(rootDir string) (Settings, Settings, error) {
 	globalPath, err := GlobalSettingsPath()
 	if err != nil {
@@ -335,6 +348,25 @@ func mergePrompts(layers ...*api.PromptSettings) EffectivePrompts {
 	return out
 }
 
+func mergeShell(layers ...*api.ShellSettings) string {
+	out := api.DefaultShell
+
+	for _, layer := range layers {
+		if layer == nil || layer.Program == nil {
+			continue
+		}
+
+		norm, err := shell.ValidatePreference(*layer.Program)
+		if err != nil {
+			continue
+		}
+
+		out = norm
+	}
+
+	return out
+}
+
 func normalizeAttributionInput(attr *api.AttributionSettings) *api.AttributionSettings {
 	if attr == nil {
 		return nil
@@ -409,6 +441,7 @@ func GetSettings(rootDir string, portablePath func(string) string) (*api.Setting
 
 	effAttr := mergeAttribution(globalSettings.Attribution, projectSettings.Attribution)
 	effPrompts := mergePrompts(globalSettings.Prompts, projectSettings.Prompts)
+	effShell := mergeShell(globalSettings.Shell, projectSettings.Shell)
 
 	appendOut := slices.Clone(effPrompts.Append)
 	if appendOut == nil {
@@ -418,6 +451,7 @@ func GetSettings(rootDir string, portablePath func(string) string) (*api.Setting
 	globalDoc := api.Settings{
 		Attribution: globalSettings.Attribution.Clone(),
 		Prompts:     globalSettings.Prompts.Clone(),
+		Shell:       globalSettings.Shell.Clone(),
 	}
 	if globalSettings.CLI != nil {
 		var tipsCopy *bool
@@ -433,6 +467,7 @@ func GetSettings(rootDir string, portablePath func(string) string) (*api.Setting
 	projectDoc := api.Settings{
 		Attribution: projectSettings.Attribution.Clone(),
 		Prompts:     projectSettings.Prompts.Clone(),
+		Shell:       projectSettings.Shell.Clone(),
 	}
 
 	displayGlobal := globalPath
@@ -467,12 +502,16 @@ func GetSettings(rootDir string, portablePath func(string) string) (*api.Setting
 			CLI: &api.CLISettings{
 				Tips: &tips,
 			},
+			Shell: &api.ShellSettings{
+				Program: &effShell,
+			},
 		},
 		Defaults: api.SettingsDefaults{
 			CommitAttribution: api.DefaultCommitAttribution,
 			PRAttribution:     api.DefaultPRAttribution,
 			PromptFeatures:    BuiltinPromptFeatures(),
 			TipsDefault:       api.DefaultTipsEnabled,
+			ShellDefault:      api.DefaultShell,
 		},
 		Paths: api.SettingsPaths{
 			Global:  displayGlobal,
@@ -484,12 +523,12 @@ func GetSettings(rootDir string, portablePath func(string) string) (*api.Setting
 // UpdateSettings validates and atomically patches one scope's settings.json
 // file while preserving unknown top-level and nested keys.
 func UpdateSettings(rootDir string, req api.UpdateSettingsRequest) error {
-	targetPath, normalizedFeatures, normalizedAppend, err := validateSettingsUpdate(rootDir, req)
+	patch, err := validateSettingsUpdate(rootDir, req)
 	if err != nil {
 		return err
 	}
 
-	if err := fsutils.UpdateJSONObjectFile(targetPath, 0o600, func(doc map[string]json.RawMessage) error {
+	if err := fsutils.UpdateJSONObjectFile(patch.targetPath, 0o600, func(doc map[string]json.RawMessage) error {
 		if req.Attribution != nil {
 			if err := applyAttributionPatch(doc, req.Attribution); err != nil {
 				return err
@@ -497,7 +536,7 @@ func UpdateSettings(rootDir string, req api.UpdateSettingsRequest) error {
 		}
 
 		if req.Prompts != nil {
-			if err := applyPromptsPatch(doc, req.Prompts, normalizedFeatures, normalizedAppend); err != nil {
+			if err := applyPromptsPatch(doc, req.Prompts, patch.features, patch.appendLines); err != nil {
 				return err
 			}
 		}
@@ -508,45 +547,58 @@ func UpdateSettings(rootDir string, req api.UpdateSettingsRequest) error {
 			}
 		}
 
+		if req.Shell != nil {
+			if err := applyShellPatch(doc, req.Shell, patch.shellVal); err != nil {
+				return err
+			}
+		}
+
 		return nil
 	}); err != nil {
 		if _, ok := errors.AsType[*errs.Error](err); ok {
 			return err
 		}
 
-		return fmt.Errorf("workspace: update settings %q: %w", targetPath, err)
+		return fmt.Errorf("workspace: update settings %q: %w", patch.targetPath, err)
 	}
 
 	return nil
 }
 
+type validatedSettingsPatch struct {
+	targetPath  string
+	features    map[string]*bool
+	appendLines []string
+	shellVal    string
+}
+
 func validateSettingsUpdate(
 	rootDir string,
 	req api.UpdateSettingsRequest,
-) (string, map[string]*bool, []string, error) {
-	var targetPath string
+) (validatedSettingsPatch, error) {
+	var out validatedSettingsPatch
 
 	switch req.Scope {
 	case api.ScopeGlobal:
 		path, err := GlobalSettingsPath()
 		if err != nil {
-			return "", nil, nil, fmt.Errorf("workspace: resolve global settings path: %w", err)
+			return out, fmt.Errorf("workspace: resolve global settings path: %w", err)
 		}
 
-		targetPath = path
+		out.targetPath = path
 	case api.ScopeProject:
 		if strings.TrimSpace(rootDir) == "" {
-			return "", nil, nil, errs.E(errs.Invalid, api.ErrCodeBadRequest, "workspace root directory is required")
+			return out, errs.E(errs.Invalid, api.ErrCodeBadRequest, "workspace root directory is required")
 		}
 
 		path, err := ProjectSettingsPath(rootDir)
 		if err != nil {
-			return "", nil, nil, fmt.Errorf("workspace: resolve project settings path: %w", err)
+			return out, fmt.Errorf("workspace: resolve project settings path: %w", err)
 		}
 
-		targetPath = path
+		out.targetPath = path
 	default:
-		return "", nil, nil, errs.E(
+		return out, errs.E(
 			errs.Invalid,
 			api.ErrCodeBadRequest,
 			fmt.Sprintf("invalid settings scope %q: expected %q or %q", req.Scope, api.ScopeGlobal, api.ScopeProject),
@@ -554,25 +606,21 @@ func validateSettingsUpdate(
 	}
 
 	if req.CLI != nil && req.Scope != api.ScopeGlobal {
-		return "", nil, nil, errs.E(
+		return out, errs.E(
 			errs.Invalid,
 			api.ErrCodeBadRequest,
 			"cli settings are only supported in global scope",
 		)
 	}
 
-	var normalizedFeatures map[string]*bool
-
-	var normalizedAppend []string
-
 	if req.Prompts != nil {
 		if len(req.Prompts.Features) > 0 {
-			normalizedFeatures = make(map[string]*bool, len(req.Prompts.Features))
+			out.features = make(map[string]*bool, len(req.Prompts.Features))
 
 			for rawKey, val := range req.Prompts.Features {
 				key := strings.TrimSpace(rawKey)
 				if key == "" || !isBuiltinPromptFeature(key) {
-					return "", nil, nil, errs.E(
+					return out, errs.E(
 						errs.Invalid,
 						api.ErrCodeBadRequest,
 						fmt.Sprintf("unknown prompt feature %q", rawKey),
@@ -580,34 +628,43 @@ func validateSettingsUpdate(
 				}
 
 				if val == nil {
-					normalizedFeatures[key] = nil
+					out.features[key] = nil
 					continue
 				}
 
 				v := *val
-				normalizedFeatures[key] = &v
+				out.features[key] = &v
 			}
 		}
 
 		if req.Prompts.Append.Set && req.Prompts.Append.Value != nil {
-			normalizedAppend = make([]string, 0, len(*req.Prompts.Append.Value))
+			out.appendLines = make([]string, 0, len(*req.Prompts.Append.Value))
 
 			for _, entry := range *req.Prompts.Append.Value {
 				trimmed := strings.TrimSpace(entry)
 				if trimmed == "" {
-					return "", nil, nil, errs.E(
+					return out, errs.E(
 						errs.Invalid,
 						api.ErrCodeBadRequest,
 						"prompts.append entries must not be empty",
 					)
 				}
 
-				normalizedAppend = append(normalizedAppend, trimmed)
+				out.appendLines = append(out.appendLines, trimmed)
 			}
 		}
 	}
 
-	return targetPath, normalizedFeatures, normalizedAppend, nil
+	if req.Shell != nil && req.Shell.Program.Set && req.Shell.Program.Value != nil {
+		normalized, err := shell.ValidatePreference(*req.Shell.Program.Value)
+		if err != nil {
+			return out, errs.E(errs.Invalid, api.ErrCodeBadRequest, err.Error())
+		}
+
+		out.shellVal = normalized
+	}
+
+	return out, nil
 }
 
 func applyAttributionPatch(doc map[string]json.RawMessage, patch *api.AttributionPatch) error {
@@ -700,6 +757,25 @@ func applyCLIPatch(doc map[string]json.RawMessage, patch *api.CLIPatch) error {
 				}
 
 				sec["tips"] = raw
+			}
+		}
+
+		return nil
+	})
+}
+
+func applyShellPatch(doc map[string]json.RawMessage, patch *api.ShellPatch, normalized string) error {
+	return updateJSONSection(doc, "shell", func(sec map[string]json.RawMessage) error {
+		if patch.Program.Set {
+			if patch.Program.Value == nil {
+				delete(sec, "program")
+			} else {
+				raw, err := fsutils.MarshalRawJSON(normalized)
+				if err != nil {
+					return fmt.Errorf("workspace: marshal shell.program: %w", err)
+				}
+
+				sec["program"] = raw
 			}
 		}
 

@@ -2,9 +2,11 @@ package workspace_test
 
 import (
 	"context"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -191,5 +193,81 @@ func TestRenderGlobalsAndMergeGlobalsDoNotMutateInputs(t *testing.T) {
 
 	if merged["k"] != "override" || merged["keep"] != 1 {
 		t.Fatalf("MergeGlobals = %v, want k=override keep=1", merged)
+	}
+}
+
+type fakeEnvFileInfo struct {
+	name string
+	dir  bool
+}
+
+func (f fakeEnvFileInfo) Name() string       { return f.name }
+func (f fakeEnvFileInfo) Size() int64        { return 0 }
+func (f fakeEnvFileInfo) Mode() fs.FileMode  { return 0o666 }
+func (f fakeEnvFileInfo) ModTime() time.Time { return time.Time{} }
+func (f fakeEnvFileInfo) IsDir() bool        { return f.dir }
+func (f fakeEnvFileInfo) Sys() any           { return nil }
+
+func TestProbeRuntimeEnvWindowsPATHEXTAndShell(t *testing.T) {
+	files := map[string]fakeEnvFileInfo{
+		`c:\windows\system32\git.exe`:                               {name: "git.exe"},
+		`c:\tools\rg.cmd`:                                           {name: "rg.cmd"},
+		`c:\tools\gh.bat`:                                           {name: "gh.bat"},
+		`c:\program files\powershell\7\pwsh.exe`:                    {name: "pwsh.exe"},
+		`c:\windows\system32\windowspowershell\v1.0\powershell.exe`: {name: "powershell.exe"},
+	}
+
+	stat := func(p string) (os.FileInfo, error) {
+		info, ok := files[strings.ToLower(p)]
+		if !ok {
+			return nil, os.ErrNotExist
+		}
+
+		return info, nil
+	}
+
+	got := workspace.ProbeRuntimeEnv(context.Background(), workspace.ProbeEnvOptions{
+		GOOS: "windows",
+		SubprocessEnv: map[string]string{
+			"SystemRoot":   `C:\Windows`,
+			"ProgramFiles": `C:\Program Files`,
+			"Path":         `C:\Tools;C:\Windows\System32`,
+			"PATHEXT":      ".EXE;.CMD;.BAT",
+			"USERPROFILE":  `C:\Users\Alice`,
+			"USERNAME":     "alice",
+		},
+		Stat: stat,
+	})
+
+	if !got.GitAvailable || !got.RgAvailable || !got.GhAvailable {
+		t.Fatalf("expected PATHEXT binaries available, got git=%v rg=%v gh=%v",
+			got.GitAvailable, got.RgAvailable, got.GhAvailable)
+	}
+
+	if got.Shell != `C:\Program Files\PowerShell\7\pwsh.exe` || got.ShellFlavor != "powershell" {
+		t.Fatalf("unexpected Windows auto shell: shell=%q flavor=%q", got.Shell, got.ShellFlavor)
+	}
+
+	if got.Home != `C:\Users\Alice` || got.User != "alice" {
+		t.Fatalf("unexpected Windows user/home: user=%q home=%q", got.User, got.Home)
+	}
+
+	// Default safe path fallback when Path is omitted still finds System32 binaries and powershell.exe.
+	gotDefaultPath := workspace.ProbeRuntimeEnv(context.Background(), workspace.ProbeEnvOptions{
+		GOOS:            "windows",
+		ShellPreference: "powershell",
+		SubprocessEnv: map[string]string{
+			"SystemRoot": `C:\Windows`,
+		},
+		Stat: stat,
+	})
+
+	if !gotDefaultPath.GitAvailable {
+		t.Fatal("expected GitAvailable via Windows default safe path")
+	}
+
+	if gotDefaultPath.Shell != `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe` ||
+		gotDefaultPath.ShellFlavor != "powershell" {
+		t.Fatalf("unexpected explicit powershell result: %+v", gotDefaultPath)
 	}
 }

@@ -10,13 +10,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/shell"
 	"github.com/masterkeysrd/tasksmith/internal/core/vcs"
 )
 
 // DefaultSafePath is the fallback executable search path used when the
 // workspace subprocess environment does not define PATH, matching the sandbox's
 // default PATH so capability probes reflect what commands can execute.
-const DefaultSafePath = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin"
+const DefaultSafePath = shell.DefaultUnixSafePath
 
 // RuntimeEnv describes non-secret host, working directory, VCS, and CLI
 // capability facts published to WARP templates under {{.Environment.*}}.
@@ -27,6 +29,7 @@ type RuntimeEnv struct {
 	User         string
 	Host         string
 	Shell        string
+	ShellFlavor  string
 	Home         string
 	CWD          string
 	Terminal     string
@@ -59,10 +62,13 @@ type RuntimeLimits struct {
 
 // ProbeEnvOptions configures [ProbeRuntimeEnv].
 type ProbeEnvOptions struct {
-	WorkDir       string
-	SubprocessEnv map[string]string
-	Restricted    bool
-	Now           func() time.Time
+	WorkDir         string
+	SubprocessEnv   map[string]string
+	ShellPreference string
+	GOOS            string
+	Stat            func(string) (os.FileInfo, error)
+	Restricted      bool
+	Now             func() time.Time
 }
 
 // ProbeRuntimeEnv discovers host metadata, CLI tool availability on the
@@ -76,21 +82,45 @@ func ProbeRuntimeEnv(ctx context.Context, opts ProbeEnvOptions) RuntimeEnv {
 		nowFn = time.Now
 	}
 
-	envMap := opts.SubprocessEnv
-
-	pathEnv := strings.TrimSpace(envMap["PATH"])
-	if pathEnv == "" {
-		pathEnv = DefaultSafePath
+	goos := strings.TrimSpace(opts.GOOS)
+	if goos == "" {
+		goos = runtime.GOOS
 	}
+
+	envMap := opts.SubprocessEnv
+	getenv := func(key string) string {
+		if opts.GOOS == "" && key == "TASKSMITH_SHELL" {
+			if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+				return v
+			}
+		}
+
+		return shell.LookupEnv(envMap, key, goos)
+	}
+
+	pathEnv := strings.TrimSpace(getenv("PATH"))
+	if pathEnv == "" {
+		if goos == "windows" {
+			pathEnv = shell.DefaultWindowsSafePath(getenv)
+		} else {
+			pathEnv = DefaultSafePath
+		}
+	}
+
+	pathExt := strings.TrimSpace(getenv("PATHEXT"))
 
 	workDir := strings.TrimSpace(opts.WorkDir)
 	if workDir != "" {
 		workDir = filepath.Clean(workDir)
 	}
 
-	username := strings.TrimSpace(envMap["USER"])
+	username := strings.TrimSpace(getenv("USER"))
 	if username == "" {
-		username = strings.TrimSpace(envMap["LOGNAME"])
+		username = strings.TrimSpace(getenv("LOGNAME"))
+	}
+
+	if username == "" && goos == "windows" {
+		username = strings.TrimSpace(getenv("USERNAME"))
 	}
 
 	if username == "" {
@@ -102,31 +132,42 @@ func ProbeRuntimeEnv(ctx context.Context, opts ProbeEnvOptions) RuntimeEnv {
 	hostname, _ := os.Hostname()
 	hostname = strings.TrimSpace(hostname)
 
-	home := strings.TrimSpace(envMap["HOME"])
+	home := strings.TrimSpace(getenv("HOME"))
+	if home == "" && goos == "windows" {
+		home = strings.TrimSpace(getenv("USERPROFILE"))
+	}
+
 	if home == "" {
 		if h, err := os.UserHomeDir(); err == nil {
 			home = strings.TrimSpace(h)
 		}
 	}
 
-	terminal := strings.TrimSpace(envMap["TERM_PROGRAM"])
+	terminal := strings.TrimSpace(getenv("TERM_PROGRAM"))
 	if terminal == "" {
-		terminal = strings.TrimSpace(envMap["TERM"])
+		terminal = strings.TrimSpace(getenv("TERM"))
 	}
+
+	resolvedShell, shellFlavor := resolveRuntimeShell(opts.ShellPreference, goos, getenv, opts.Stat)
+
+	_, gitOK := shell.LookPath("git", pathEnv, pathExt, goos, opts.Stat)
+	_, rgOK := shell.LookPath("rg", pathEnv, pathExt, goos, opts.Stat)
+	_, ghOK := shell.LookPath("gh", pathEnv, pathExt, goos, opts.Stat)
 
 	re := RuntimeEnv{
 		Date:         nowFn().Format("2006-01-02"),
-		OS:           runtime.GOOS,
+		OS:           goos,
 		Arch:         runtime.GOARCH,
 		User:         username,
 		Host:         hostname,
-		Shell:        strings.TrimSpace(envMap["SHELL"]),
+		Shell:        resolvedShell,
+		ShellFlavor:  shellFlavor,
 		Home:         home,
 		CWD:          workDir,
 		Terminal:     terminal,
-		GitAvailable: lookPathIn("git", pathEnv),
-		RgAvailable:  lookPathIn("rg", pathEnv),
-		GhAvailable:  lookPathIn("gh", pathEnv),
+		GitAvailable: gitOK,
+		RgAvailable:  rgOK,
+		GhAvailable:  ghOK,
 	}
 
 	if !opts.Restricted && re.GitAvailable && workDir != "" {
@@ -134,6 +175,38 @@ func ProbeRuntimeEnv(ctx context.Context, opts ProbeEnvOptions) RuntimeEnv {
 	}
 
 	return re
+}
+
+func resolveRuntimeShell(
+	pref, goos string,
+	getenv func(string) string,
+	stat func(string) (os.FileInfo, error),
+) (display, flavor string) {
+	resolved, err := shell.Resolve(shell.ResolverConfig{
+		GOOS:       goos,
+		Preference: pref,
+		Getenv:     getenv,
+		Stat:       stat,
+	})
+	if err == nil {
+		display = resolved.Display()
+		flavor = string(resolved.Flavor)
+
+		if goos != "windows" && resolved.Preference == api.DefaultShell {
+			if rawShell := strings.TrimSpace(getenv("SHELL")); rawShell != "" {
+				display = rawShell
+			}
+		}
+
+		return display, flavor
+	}
+
+	effective := strings.TrimSpace(getenv("TASKSMITH_SHELL"))
+	if effective == "" {
+		effective = strings.TrimSpace(pref)
+	}
+
+	return effective, string(shell.InferFlavor(effective, goos))
 }
 
 // ForDir returns a copy of e specialized for workDir, reusing cached host
@@ -206,31 +279,6 @@ func MergeGlobals(layers ...map[string]any) map[string]any {
 	}
 
 	return out
-}
-
-func lookPathIn(name, pathEnv string) bool {
-	if strings.TrimSpace(name) == "" || strings.TrimSpace(pathEnv) == "" {
-		return false
-	}
-
-	for _, dir := range filepath.SplitList(pathEnv) {
-		if dir == "" {
-			continue
-		}
-
-		candidate := filepath.Join(dir, name)
-
-		info, err := os.Stat(candidate)
-		if err != nil || info.IsDir() {
-			continue
-		}
-
-		if info.Mode()&0o111 != 0 {
-			return true
-		}
-	}
-
-	return false
 }
 
 func probeGitState(ctx context.Context, workDir string) (bool, string) {

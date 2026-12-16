@@ -24,6 +24,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/fsutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
+	"github.com/masterkeysrd/tasksmith/internal/core/shell"
 	"github.com/masterkeysrd/tasksmith/internal/core/shellguard"
 	coresqlite "github.com/masterkeysrd/tasksmith/internal/core/sqlite"
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
@@ -285,6 +286,10 @@ func (testWorkspace) IsRestricted() bool               { return false }
 func (testWorkspace) SubprocessEnv() map[string]string { return nil }
 func (w testWorkspace) PortablePath(path string) string {
 	return fsutils.PortablePath(path, w.dir, os.Getenv("HOME"))
+}
+
+func (testWorkspace) ResolveShell() (shell.ResolvedShell, error) {
+	return shell.Resolve(shell.ResolverConfig{})
 }
 
 func newTestToolsRegistry(t *testing.T) (string, tools.Container, permissions.SessionManager) {

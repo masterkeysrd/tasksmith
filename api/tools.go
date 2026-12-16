@@ -41,7 +41,7 @@ type AskQuestionOutput struct {
 
 // BashInput defines the input parameters for the bash tool.
 type BashInput struct {
-	Command         string `json:"command" jsonschema:"Shell command string passed to sh -c."`
+	Command         string `json:"command" jsonschema:"Shell command string to execute."`
 	BypassSandbox   bool   `json:"bypass_sandbox,omitempty" jsonschema:"Run directly on the host outside the OS sandbox (requires user approval; only after a real kernel-sandbox failure)."`
 	Description     string `json:"description,omitempty" jsonschema:"Clear, concise description of what this command does (recommend 3-6 words for UI display)."`
 	Dir             string `json:"dir,omitempty" jsonschema:"Optional working directory relative to the sandbox root."`

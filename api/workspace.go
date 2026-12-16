@@ -188,6 +188,28 @@ func (c *CLISettings) TipsEnabled() bool {
 	return *c.Tips
 }
 
+// ShellSettings configures the shell executable preference stored in
+// settings.json under "shell".
+type ShellSettings struct {
+	Program *string `json:"program,omitempty"`
+}
+
+// Clone returns a deep copy of s, or nil when s is nil.
+func (s *ShellSettings) Clone() *ShellSettings {
+	if s == nil {
+		return nil
+	}
+
+	out := &ShellSettings{}
+
+	if s.Program != nil {
+		v := *s.Program
+		out.Program = &v
+	}
+
+	return out
+}
+
 // PromptSettings configures optional built-in prompt feature guidance and
 // extra user-supplied instructions appended to top-level session system
 // prompts. In Features, omitted keys inherit from a lower-precedence scope
