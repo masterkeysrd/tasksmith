@@ -70,7 +70,11 @@ func TestProbeRuntimeEnvBinaryAvailabilityAndMetadata(t *testing.T) {
 		t.Errorf("User = %q, want alice", got.User)
 	}
 
-	if got.Shell != "/bin/zsh" {
+	if runtime.GOOS == "windows" {
+		if got.Shell == "" || got.ShellFlavor != "powershell" {
+			t.Errorf("Windows Shell = %q (flavor=%q), want non-empty powershell", got.Shell, got.ShellFlavor)
+		}
+	} else if got.Shell != "/bin/zsh" {
 		t.Errorf("Shell = %q, want /bin/zsh", got.Shell)
 	}
 

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -142,8 +143,8 @@ func syncBuiltinDir(dir string, source fs.FS, manifest builtinManifest) (retErr 
 	for name, entry := range manifest.Files {
 		info, statErr := root.Lstat(name)
 
-		valid := statErr == nil && info.Mode().IsRegular() && info.Size() == entry.Size &&
-			uint32(info.Mode().Perm()) == entry.Mode
+		modeOK := runtime.GOOS == "windows" || uint32(info.Mode().Perm()) == entry.Mode
+		valid := statErr == nil && info.Mode().IsRegular() && info.Size() == entry.Size && modeOK
 		if valid {
 			data, readErr := root.ReadFile(name)
 			valid = readErr == nil && hashBuiltin(data) == entry.Hash

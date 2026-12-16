@@ -361,7 +361,7 @@ func (w *Workspace) patchWorkspaceExclusion(rec ResourceRecord, excluded bool) e
 			return fmt.Errorf("workspace: format WORKSPACE.md: %w", err)
 		}
 	} else {
-		doc, perr := warp.ParseDocument(wsPath, string(data))
+		doc, perr := warp.ParseDocument(filepath.ToSlash(wsPath), string(data))
 		if perr != nil {
 			return fmt.Errorf("workspace: parse WORKSPACE.md: %w", perr)
 		}
