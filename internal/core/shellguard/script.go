@@ -249,7 +249,7 @@ func (b *scriptBuilder) absorbNested(inner Script) {
 // commandText renders a command as "executable arg ..." with literal arguments.
 func commandText(pcmd ParsedCommand) string {
 	parts := make([]string, 0, len(pcmd.Args)+1)
-	parts = append(parts, pcmd.Executable)
+	parts = append(parts, pcmd.displayName())
 
 	for i, arg := range pcmd.Args {
 		if i < len(pcmd.ArgsIsDynamic) && pcmd.ArgsIsDynamic[i] {
@@ -260,4 +260,117 @@ func commandText(pcmd ParsedCommand) string {
 	}
 
 	return strings.TrimSpace(strings.Join(parts, " "))
+}
+
+func scriptFromChain(chain CommandChain, raw string) Script {
+	b := &chainScriptBuilder{opaque: chain.Opaque}
+
+	for _, p := range chain.Pipelines {
+		for _, cmd := range p.Commands {
+			b.visit(cmd)
+		}
+	}
+
+	dangerous := chainHasDangerousCombination(chain)
+
+	script := Script{
+		Particles: b.particles,
+		Plumbing:  b.plumbing,
+		Nested:    b.nested,
+		Dangerous: dangerous,
+		Opaque:    b.opaque,
+	}
+
+	if len(chain.Pipelines) == 1 &&
+		len(chain.Pipelines[0].Commands) == 1 &&
+		b.calls == 1 &&
+		!b.substitutions &&
+		!b.opaque &&
+		!chain.IsCompound {
+		script.Whole = strings.TrimSpace(raw)
+	}
+
+	return script
+}
+
+type chainScriptBuilder struct {
+	particles     []Particle
+	plumbing      []string
+	nested        []string
+	calls         int
+	opaque        bool
+	substitutions bool
+}
+
+func (b *chainScriptBuilder) visit(cmd ParsedCommand) {
+	if cmd.group != nil {
+		for _, p := range cmd.group.Pipelines {
+			for _, sub := range p.Commands {
+				b.visit(sub)
+			}
+		}
+
+		return
+	}
+
+	if cmd.Subshell != nil {
+		for _, p := range cmd.Subshell.Pipelines {
+			for _, sub := range p.Commands {
+				b.visit(sub)
+			}
+		}
+
+		return
+	}
+
+	if cmd.HasCmdSubst || len(cmd.SubstCommands) > 0 {
+		b.substitutions = true
+		for _, sub := range cmd.SubstCommands {
+			b.visit(sub)
+		}
+	}
+
+	if cmd.Executable == "" {
+		if len(cmd.Redirects) > 0 || cmd.execIsDynamic || cmd.forceUnsafe || cmd.opaque {
+			b.opaque = true
+		}
+
+		return
+	}
+
+	b.calls++
+
+	if cmd.execIsDynamic || cmd.forceUnsafe || cmd.opaque {
+		b.opaque = true
+	}
+
+	name := strings.ToLower(path.Base(strings.ReplaceAll(cmd.Executable, `\`, "/")))
+	text := commandText(cmd)
+
+	switch {
+	case grantPlumbing[name]:
+		b.plumbing = append(b.plumbing, text)
+	case scriptOpaqueCommands[name] || grantOpaque[name]:
+		b.particles = append(b.particles, Particle{Text: text})
+		b.opaque = true
+
+		if cmd.SubChain != nil {
+			nested := scriptFromChain(*cmd.SubChain, "")
+			b.nested = append(b.nested, nested.DenyTexts()...)
+		} else if cmd.SubCommand != nil {
+			b.nested = append(b.nested, commandText(*cmd.SubCommand))
+		}
+	default:
+		if cmd.opaque {
+			b.particles = append(b.particles, Particle{Text: text})
+			return
+		}
+
+		grant, ok := particleGrant(&cmd)
+		b.particles = append(b.particles, Particle{
+			Text:      text,
+			Grant:     grant,
+			Grantable: ok,
+		})
+	}
 }

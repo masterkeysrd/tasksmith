@@ -12,11 +12,12 @@ import (
 // interpreter). An excluded pattern matching one of these would silently
 // extend to whatever it wraps, so commands invoking them are never excluded.
 var excludedWrapperBuiltins = map[string]bool{
-	"cd": true, "eval": true, "exec": true, "export": true, "set": true,
-	"unset": true, "alias": true, "source": true, ".": true, "command": true,
-	"env": true, "builtin": true, "sh": true, "bash": true, "zsh": true,
-	"dash": true, "ksh": true, "sudo": true, "doas": true, "nohup": true,
-	"time": true, "xargs": true,
+	"cd": true, "pushd": true, "popd": true, "eval": true, "exec": true, "export": true,
+	"set": true, "unset": true, "alias": true, "source": true, ".": true, "command": true,
+	"env": true, "builtin": true, "sh": true, "bash": true, "zsh": true, "dash": true,
+	"ksh": true, "pwsh": true, "powershell": true, "cmd": true, "sudo": true, "doas": true,
+	"nohup": true, "time": true, "xargs": true, "invoke-expression": true, "iex": true,
+	"invoke-command": true, "icm": true, "start-process": true, "saps": true, "start": true,
 }
 
 // MatchExcludedCommand reports whether an entire shell command is exempt from
@@ -351,6 +352,92 @@ func argvMatchesExcludedPattern(argv []string, pattern string) bool {
 
 	if !wildcard && len(argv) != len(parts) {
 		return false
+	}
+
+	return true
+}
+
+func matchChainExcludedCommand(chain CommandChain, patterns []string) bool {
+	if len(patterns) == 0 || chain.IsCompound || chain.Opaque || len(chain.Pipelines) == 0 {
+		return false
+	}
+
+	for _, p := range chain.Pipelines {
+		if p.Operator == "&" || len(p.Commands) == 0 {
+			return false
+		}
+
+		for _, cmd := range p.Commands {
+			if cmd.negated ||
+				cmd.group != nil ||
+				cmd.Subshell != nil ||
+				cmd.SubCommand != nil ||
+				cmd.SubChain != nil ||
+				len(cmd.SubstCommands) > 0 ||
+				cmd.HasCmdSubst ||
+				cmd.execIsDynamic ||
+				cmd.forceUnsafe ||
+				cmd.opaque ||
+				len(cmd.Env) > 0 ||
+				cmd.Executable == "" {
+				return false
+			}
+
+			if cmd.precedingOperator == "|&" {
+				return false
+			}
+
+			for _, r := range cmd.Redirects {
+				if r.Op == ">&" || r.Op == "<&" {
+					if (r.Fd != 0 && r.Fd != 1 && r.Fd != 2) ||
+						(r.Target != "0" && r.Target != "1" && r.Target != "2" && r.Target != "-") {
+						return false
+					}
+
+					continue
+				}
+
+				if r.IsDynamic || r.Target != "/dev/null" {
+					return false
+				}
+			}
+
+			if excludedWrapperBuiltins[strings.ToLower(filepath.Base(cmd.Executable))] {
+				return false
+			}
+
+			argv := make([]string, 0, len(cmd.Args)+1)
+			argv = append(argv, cmd.displayName())
+
+			for i, arg := range cmd.Args {
+				if arg == "" {
+					return false
+				}
+
+				if i < len(cmd.ArgsIsDynamic) && cmd.ArgsIsDynamic[i] {
+					return false
+				}
+
+				if i < len(cmd.ArgsUnquotedGlob) && cmd.ArgsUnquotedGlob[i] {
+					return false
+				}
+
+				argv = append(argv, arg)
+			}
+
+			matched := false
+
+			for _, pattern := range patterns {
+				if argvMatchesExcludedPattern(argv, pattern) {
+					matched = true
+					break
+				}
+			}
+
+			if !matched {
+				return false
+			}
+		}
 	}
 
 	return true

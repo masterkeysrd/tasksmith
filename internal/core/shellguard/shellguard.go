@@ -7,6 +7,8 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/fsutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/guard"
+	"github.com/masterkeysrd/tasksmith/internal/core/pwsh"
+	"github.com/masterkeysrd/tasksmith/internal/core/shell"
 )
 
 // DefaultMaxOperations is the default maximum number of individual operations
@@ -33,14 +35,20 @@ type Operation struct {
 
 // Config configures a Guard instance.
 type Config struct {
-	WorkspaceDir   string
-	HomeDir        string   // Optional; used for ~ expansion (falls back to os.UserHomeDir once at New() time)
-	ProtectedDirs  []string // Defaults to DefaultProtectedDirs (.git, .bare, .agents)
-	ReadDirs       []string // Additional read-allowed directories outside WorkspaceDir (marked SafetySafe for reads)
-	WriteDirs      []string // Additional read/write/delete-allowed directories outside WorkspaceDir (marked SafetySafe)
-	PrivateTempDir bool     // True only when child processes run in an isolated native-sandbox TMPDIR
-	MaxOperations  int      // Defaults to DefaultMaxOperations (3)
-	Policy         *Policy  // Defaults to DefaultPolicy()
+	WorkspaceDir string
+	// Optional; used for ~ expansion (falls back to os.UserHomeDir once at New() time).
+	HomeDir       string
+	ProtectedDirs []string // Defaults to DefaultProtectedDirs (.git, .bare, .agents)
+	// Additional read-allowed directories outside WorkspaceDir (marked SafetySafe for reads).
+	ReadDirs []string
+	// Additional read/write/delete-allowed directories outside WorkspaceDir (marked SafetySafe).
+	WriteDirs        []string
+	PrivateTempDir   bool              // True only when child processes run in an isolated native-sandbox TMPDIR
+	MaxOperations    int               // Defaults to DefaultMaxOperations (3)
+	Policy           *Policy           // Defaults to DefaultPolicy()
+	ShellFlavor      shell.ShellFlavor // Shell syntax flavor ("posix" or "powershell"); defaults to POSIX
+	ShellPath        string            // Optional resolved shell executable path for PowerShell AST worker
+	PowerShellParser pwsh.Parser       // Optional override for tests or pure-Go PowerShell parser
 }
 
 // Guard performs AST-based shell command analysis and permission matching.
@@ -53,6 +61,9 @@ type Guard struct {
 	privateTempDir bool
 	maxOperations  int
 	policy         Policy
+	shellFlavor    shell.ShellFlavor
+	shellPath      string
+	pwshParser     pwsh.Parser
 }
 
 func cleanDirList(dirs []string, homeDir string) []string {
@@ -105,6 +116,16 @@ func New(cfg Config) *Guard {
 		policy = *cfg.Policy
 	}
 
+	flavor := cfg.ShellFlavor
+	if flavor == "" {
+		flavor = shell.ShellFlavorPOSIX
+	}
+
+	pwshParser := cfg.PowerShellParser
+	if pwshParser == nil && flavor == shell.ShellFlavorPowerShell {
+		pwshParser = pwsh.WorkerForBinary(cfg.ShellPath)
+	}
+
 	return &Guard{
 		workspaceDir:   wsDir,
 		homeDir:        homeDir,
@@ -114,7 +135,72 @@ func New(cfg Config) *Guard {
 		privateTempDir: cfg.PrivateTempDir,
 		maxOperations:  maxOps,
 		policy:         policy,
+		shellFlavor:    flavor,
+		shellPath:      strings.TrimSpace(cfg.ShellPath),
+		pwshParser:     pwshParser,
 	}
+}
+
+// ShellFlavor returns the shell syntax family configured on this Guard.
+func (g *Guard) ShellFlavor() shell.ShellFlavor {
+	return g.shellFlavor
+}
+
+// ShellPath returns the resolved shell executable path configured on this Guard.
+func (g *Guard) ShellPath() string {
+	return g.shellPath
+}
+
+// ParseScript decomposes commandStr into its executed programs using the Guard's
+// configured shell flavor.
+func (g *Guard) ParseScript(commandStr string) Script {
+	if g.shellFlavor != shell.ShellFlavorPowerShell {
+		return ParseScript(commandStr)
+	}
+
+	chain, err := g.parseChain(commandStr)
+	if err != nil {
+		return Script{Opaque: true}
+	}
+
+	return scriptFromChain(chain, commandStr)
+}
+
+// ParseScriptPtr is a convenience wrapper returning a heap pointer to [Guard.ParseScript].
+func (g *Guard) ParseScriptPtr(commandStr string) *Script {
+	s := g.ParseScript(commandStr)
+	return &s
+}
+
+// MatchExcludedCommand reports whether commandStr is safe to exempt from kernel
+// sandboxing under patterns using the Guard's configured shell flavor.
+func (g *Guard) MatchExcludedCommand(commandStr string, patterns []string) bool {
+	if g.shellFlavor != shell.ShellFlavorPowerShell {
+		return MatchExcludedCommand(commandStr, patterns)
+	}
+
+	if len(patterns) == 0 {
+		return false
+	}
+
+	chain, err := g.parseChain(commandStr)
+	if err != nil {
+		return false
+	}
+
+	return matchChainExcludedCommand(chain, patterns)
+}
+
+// ParseScriptForShell decomposes commandStr using the specified shell flavor.
+func ParseScriptForShell(flavor shell.ShellFlavor, shellPath, commandStr string) Script {
+	if flavor != shell.ShellFlavorPowerShell {
+		return ParseScript(commandStr)
+	}
+
+	return New(Config{
+		ShellFlavor: shell.ShellFlavorPowerShell,
+		ShellPath:   shellPath,
+	}).ParseScript(commandStr)
 }
 
 // WithoutPrivateTempDir returns a shallow copy of the Guard with

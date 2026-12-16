@@ -59,38 +59,53 @@ var (
 	// command follows ("echo === build ===; go build") but still used when
 	// they are all the script does.
 	grantSoftPlumbing = map[string]bool{
-		"echo":   true,
-		"printf": true,
+		"echo":         true,
+		"printf":       true,
+		"write-output": true,
+		"write-host":   true,
 	}
 
 	// grantOpaque holds commands that run other commands or arbitrary text.
 	// A pattern naming one of them would grant far more than the command
 	// the user actually saw, so no pattern is offered.
 	grantOpaque = map[string]bool{
-		"sudo":    true,
-		"doas":    true,
-		"su":      true,
-		"bash":    true,
-		"sh":      true,
-		"zsh":     true,
-		"dash":    true,
-		"ksh":     true,
-		"fish":    true,
-		"eval":    true,
-		"exec":    true,
-		"env":     true,
-		"xargs":   true,
-		"nohup":   true,
-		"command": true,
-		"builtin": true,
-		"time":    true,
-		"timeout": true,
-		"nice":    true,
-		"ionice":  true,
-		"watch":   true,
-		"source":  true,
-		".":       true,
-		"npx":     true,
+		"sudo":              true,
+		"doas":              true,
+		"su":                true,
+		"bash":              true,
+		"sh":                true,
+		"zsh":               true,
+		"dash":              true,
+		"ksh":               true,
+		"fish":              true,
+		"pwsh":              true,
+		"powershell":        true,
+		"cmd":               true,
+		"invoke-expression": true,
+		"iex":               true,
+		"invoke-command":    true,
+		"icm":               true,
+		"start-process":     true,
+		"saps":              true,
+		"start":             true,
+		"start-job":         true,
+		"sajb":              true,
+		"start-threadjob":   true,
+		"eval":              true,
+		"exec":              true,
+		"env":               true,
+		"xargs":             true,
+		"nohup":             true,
+		"command":           true,
+		"builtin":           true,
+		"time":              true,
+		"timeout":           true,
+		"nice":              true,
+		"ionice":            true,
+		"watch":             true,
+		"source":            true,
+		".":                 true,
+		"npx":               true,
 	}
 
 	// grantInterpreters holds language runtimes whose bare pattern would
@@ -171,11 +186,54 @@ func grantFromScript(cmd *ParsedCommand, script string) (GrantCommand, bool) {
 // the executable with its subcommand when well formed. Delegating wrappers
 // (sudo, env, sh, eval, ...) and programs without a safe pattern report false.
 func particleGrant(cmd *ParsedCommand) (GrantCommand, bool) {
-	if grantOpaque[path.Base(cmd.Executable)] {
+	if grantOpaque[strings.ToLower(path.Base(cmd.Executable))] {
 		return GrantCommand{}, false
 	}
 
 	return grantCommandFrom(cmd)
+}
+
+// PrimaryGrantCommandFromScript derives the primary standing grant command from
+// an already-parsed [Script], returning false when the script is opaque,
+// dangerous, or starts with an ungrantable command.
+func PrimaryGrantCommandFromScript(script Script, raw string) (GrantCommand, bool) {
+	if script.Opaque || script.Dangerous {
+		return GrantCommand{}, false
+	}
+
+	var soft *GrantCommand
+
+	for _, p := range script.Particles {
+		if !p.Grantable {
+			if soft != nil {
+				return *soft, true
+			}
+
+			return GrantCommand{}, false
+		}
+
+		lower := strings.ToLower(path.Base(p.Grant.Executable))
+		if grantSoftPlumbing[lower] {
+			if soft == nil && appearsAsWord(raw, p.Grant.Executable) {
+				cp := p.Grant
+				soft = &cp
+			}
+
+			continue
+		}
+
+		if appearsAsWord(raw, p.Grant.Executable) {
+			return p.Grant, true
+		}
+
+		return GrantCommand{}, false
+	}
+
+	if soft != nil {
+		return *soft, true
+	}
+
+	return GrantCommand{}, false
 }
 
 // leafCommands flattens chain into its executable commands in source order,
@@ -223,7 +281,7 @@ func classifyForGrant(cmd *ParsedCommand) grantClass {
 }
 
 func grantCommandFrom(cmd *ParsedCommand) (GrantCommand, bool) {
-	exe := cmd.Executable
+	exe := cmd.displayName()
 	if len(exe) > maxGrantExecutableLen ||
 		strings.HasPrefix(exe, "-") ||
 		!grantExecutablePattern.MatchString(exe) {
@@ -232,7 +290,7 @@ func grantCommandFrom(cmd *ParsedCommand) (GrantCommand, bool) {
 
 	out := GrantCommand{
 		Executable: exe,
-		AllowBare:  !grantInterpreters[path.Base(exe)],
+		AllowBare:  !grantInterpreters[strings.ToLower(path.Base(cmd.Executable))],
 	}
 
 	if len(cmd.Args) > 0 {

@@ -6,6 +6,7 @@ import "github.com/masterkeysrd/tasksmith/api"
 type CommandChain struct {
 	Pipelines  []Pipeline
 	IsCompound bool // True if the AST contains control flow or multi-statement inline scripts
+	Opaque     bool // True if the AST contains non-static / unsafe constructs that cannot be granted
 }
 
 // Pipeline represents commands piped together (cmd1 | cmd2) or chained.
@@ -20,11 +21,15 @@ type ParsedCommand struct {
 	negated           bool
 	group             *CommandChain
 	Env               []EnvVar // Environment variable assignments, e.g. PORT=8080
-	Executable        string   // Command executable, e.g. "git", "npm", "sudo"
+	Executable        string   // Normalized command executable for policy lookup, e.g. "git", "get-content"
+	DisplayExecutable string   // Optional original executable spelling, e.g. "git.exe", "Get-Content"
 	Args              []string // Arguments, e.g. ["commit", "-m", "hello"]
 	ArgsIsDynamic     []bool   // Indicates if the corresponding argument contains variables/subshells
+	ArgsUnquotedGlob  []bool   // Indicates if the corresponding argument contained unquoted glob chars
 	argsTmpDir        []tmpDirArg
 	execIsDynamic     bool
+	forceUnsafe       bool
+	opaque            bool
 	taintsTmpDir      bool
 	Redirects         []Redirect     // Parsed redirects, e.g. > out.log
 	SubCommand        *ParsedCommand // Recursive sub-command (if executable is a wrapper like sudo, npx, bash -c)
@@ -34,6 +39,14 @@ type ParsedCommand struct {
 	SubstCommands []ParsedCommand // Commands extracted from command substitutions $(...) or `...`
 	HasCmdSubst   bool            // True if the command uses $(...) or `...`
 	Raw           string          // Raw command string (populated for collapsed compound summary commands)
+}
+
+func (c ParsedCommand) displayName() string {
+	if c.DisplayExecutable != "" {
+		return c.DisplayExecutable
+	}
+
+	return c.Executable
 }
 
 // EnvVar represents a shell variable assignment prefixing a command.
@@ -61,10 +74,14 @@ const (
 	// First positional arg is pattern/script/mode; rest are paths (grep, rg, sed, chmod, chown, jq, yq)
 	TargetsSkipFirst
 	TargetsLast           // Only the last positional arg is the destination path (cp)
-	TargetsFirst          // Only the first positional arg is a path (sqlite3)
+	TargetsFirst          // Only the first positional arg is a path (sqlite3, set-content)
 	TargetsAfterDashDash  // Only positional args after "--" are paths (git ref commands)
 	TargetsPredicateStop  // Positional args before the first "-" predicate/operator are paths (find)
 	TargetsTestPredicates // File predicate targets for test / [
+	// Source paths checked as ActionRead and destination (-Destination or last positional) as ActionWrite
+	TargetsReadSourcesWriteDest
+	// Only positional args that syntactically resemble paths are checked (compare-object, unknown)
+	TargetsPathLike
 )
 
 // Policy defines the declarative ruleset for command classification and argument
@@ -77,7 +94,10 @@ type Policy struct {
 // CommandRule defines classification and target extraction rules for a specific executable.
 type CommandRule struct {
 	DefaultCategory api.ActionType
+	DefaultSafety   api.SafetyLevel // Optional minimum safety floor (e.g., SafetyUnsafe for iex/start-process)
 	TargetMode      TargetMode
+	CaseInsensitive bool     // Match flags and subcommands case-insensitively
+	SwitchFlags     []string // Boolean/switch flags that consume zero following arguments
 	ValueFlags      []string // Flags that consume the next arg as a non-path value (e.g. "-m", "-e", "-n")
 	// Flags that consume the next arg as a path target (e.g. "-C", "-f", "--file")
 	PathFlags           []string
@@ -96,9 +116,10 @@ type ArgRule struct {
 
 // TargetArg represents an extracted target file or directory argument.
 type TargetArg struct {
-	Path      string
-	IsDynamic bool
-	isTmpDir  bool
+	Path           string
+	IsDynamic      bool
+	isTmpDir       bool
+	actionOverride api.ActionType
 }
 
 type tmpDirArg struct {
