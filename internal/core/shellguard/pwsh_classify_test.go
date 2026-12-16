@@ -1136,3 +1136,129 @@ func TestPowerShellWindowsSystemBinariesScriptAndProtectedPaths(t *testing.T) {
 		t.Fatal("expected invoking Program Files binary not to trigger TouchesProtectedPath")
 	}
 }
+
+func TestPowerShellExcludedCommandSequentialAndExitGuards(t *testing.T) {
+	wsDir := t.TempDir()
+
+	fake := &fakePowerShellParser{
+		scripts: map[string]*pwsh.Script{
+			`go test ./a; go test ./b`: {
+				Commands: []pwsh.Command{
+					{
+						Name:         "go",
+						NextOperator: ";",
+						Elements:     []pwsh.Element{newLit("go"), newLit("test"), newLit("./a")},
+					},
+					newCmd("go", newLit("test"), newLit("./b")),
+				},
+			},
+			`go test ./a; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; go test ./b`: {
+				HasControlFlow:             true,
+				ControlFlowIsExitGuardOnly: true,
+				Commands: []pwsh.Command{
+					{
+						Name:         "go",
+						NextOperator: ";",
+						Elements:     []pwsh.Element{newLit("go"), newLit("test"), newLit("./a")},
+					},
+					newCmd("go", newLit("test"), newLit("./b")),
+				},
+			},
+			`go test ./a; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; rm -rf build`: {
+				HasControlFlow:             true,
+				ControlFlowIsExitGuardOnly: true,
+				Commands: []pwsh.Command{
+					{
+						Name:         "go",
+						NextOperator: ";",
+						Elements:     []pwsh.Element{newLit("go"), newLit("test"), newLit("./a")},
+					},
+					newCmd("rm", newParam("-rf"), newLit("build")),
+				},
+			},
+			`if (Test-Path x) { go test ./... }`: {
+				HasControlFlow: true,
+				Commands: []pwsh.Command{
+					newCmd("Test-Path", newLit("x")),
+					newCmd("go", newLit("test"), newLit("./...")),
+				},
+			},
+			`$x = 1; go test ./...`: {
+				HasAssignment: true,
+				Commands: []pwsh.Command{
+					newCmd("go", newLit("test"), newLit("./...")),
+				},
+			},
+			`$env:GOOS = 'linux'; go test ./...`: {
+				HasAssignment: true,
+				HasEnvWrite:   true,
+				EnvWrites:     []string{"GOOS"},
+				Commands: []pwsh.Command{
+					newCmd("go", newLit("test"), newLit("./...")),
+				},
+			},
+			`"msg" | git commit -F -`: {
+				HasNonCommandStmt: true,
+				Commands: []pwsh.Command{
+					newCmd("git", newLit("commit"), newParam("-F"), newLit("-")),
+				},
+			},
+		},
+	}
+
+	g := shellguard.New(shellguard.Config{
+		WorkspaceDir:     wsDir,
+		ShellFlavor:      shell.ShellFlavorPowerShell,
+		PowerShellParser: fake,
+	})
+
+	cases := []struct {
+		cmd      string
+		patterns []string
+		want     bool
+	}{
+		{
+			cmd:      `go test ./a; go test ./b`,
+			patterns: []string{"go test *"},
+			want:     true,
+		},
+		{
+			cmd:      `go test ./a; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; go test ./b`,
+			patterns: []string{"go test *"},
+			want:     true,
+		},
+		{
+			cmd:      `go test ./a; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; rm -rf build`,
+			patterns: []string{"go test *"},
+			want:     false,
+		},
+		{
+			cmd:      `if (Test-Path x) { go test ./... }`,
+			patterns: []string{"Test-Path *", "go test *"},
+			want:     false,
+		},
+		{
+			cmd:      `$x = 1; go test ./...`,
+			patterns: []string{"go test *"},
+			want:     false,
+		},
+		{
+			cmd:      `$env:GOOS = 'linux'; go test ./...`,
+			patterns: []string{"go test *"},
+			want:     false,
+		},
+		{
+			cmd:      `"msg" | git commit -F -`,
+			patterns: []string{"git commit *"},
+			want:     false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.cmd, func(t *testing.T) {
+			if got := g.MatchExcludedCommand(tc.cmd, tc.patterns); got != tc.want {
+				t.Fatalf("MatchExcludedCommand(%q, %v) = %t, want %t", tc.cmd, tc.patterns, got, tc.want)
+			}
+		})
+	}
+}

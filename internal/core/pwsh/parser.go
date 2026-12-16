@@ -12,17 +12,19 @@ type Parser interface {
 
 // Script captures the static AST summary extracted from a PowerShell script.
 type Script struct {
-	ParseErrors        int       `json:"parse_errors"`
-	Commands           []Command `json:"commands,omitempty"`
-	HasDotNetCall      bool      `json:"has_dotnet_call,omitempty"`
-	HasDynamicCall     bool      `json:"has_dynamic_call,omitempty"`
-	HasScriptBlockExec bool      `json:"has_script_block_exec,omitempty"`
-	HasAssignment      bool      `json:"has_assignment,omitempty"`
-	HasEnvWrite        bool      `json:"has_env_write,omitempty"`
-	EnvWrites          []string  `json:"env_writes,omitempty"`
-	HasSubExpression   bool      `json:"has_sub_expression,omitempty"`
-	HasControlFlow     bool      `json:"has_control_flow,omitempty"`
-	Error              string    `json:"error,omitempty"`
+	ParseErrors                int       `json:"parse_errors"`
+	Commands                   []Command `json:"commands,omitempty"`
+	HasDotNetCall              bool      `json:"has_dotnet_call,omitempty"`
+	HasDynamicCall             bool      `json:"has_dynamic_call,omitempty"`
+	HasScriptBlockExec         bool      `json:"has_script_block_exec,omitempty"`
+	HasAssignment              bool      `json:"has_assignment,omitempty"`
+	HasEnvWrite                bool      `json:"has_env_write,omitempty"`
+	EnvWrites                  []string  `json:"env_writes,omitempty"`
+	HasSubExpression           bool      `json:"has_sub_expression,omitempty"`
+	HasControlFlow             bool      `json:"has_control_flow,omitempty"`
+	ControlFlowIsExitGuardOnly bool      `json:"control_flow_is_exit_guard_only,omitempty"`
+	HasNonCommandStmt          bool      `json:"has_non_command_stmt,omitempty"`
+	Error                      string    `json:"error,omitempty"`
 }
 
 // Command represents a single CommandAst (or expression with redirections) in

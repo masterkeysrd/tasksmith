@@ -263,12 +263,23 @@ func (g *Guard) lowerPowerShellScript(
 	unsafeEnvWrite := scriptHasUnsafeEnvWrite(script)
 	taintsTmp := scriptTaintsTmpDir(script)
 
+	hasDisallowedControlFlow := script.HasControlFlow && !script.ControlFlowIsExitGuardOnly
+	excludeBlocked := hasDisallowedControlFlow ||
+		script.HasNonCommandStmt ||
+		script.HasAssignment ||
+		script.HasEnvWrite ||
+		script.HasSubExpression ||
+		script.HasDotNetCall ||
+		script.HasDynamicCall ||
+		script.HasScriptBlockExec
+
 	chain := CommandChain{
 		IsCompound: script.HasControlFlow || script.HasScriptBlockExec,
 		Opaque: script.HasDotNetCall ||
 			script.HasDynamicCall ||
 			script.HasScriptBlockExec ||
 			unsafeEnvWrite,
+		excludeBlocked: excludeBlocked,
 	}
 
 	scriptUnsafe := script.HasDotNetCall ||
