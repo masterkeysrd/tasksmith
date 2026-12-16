@@ -33,9 +33,10 @@ func IsPIDAlive(pid int) bool {
 }
 
 // DetachSysProcAttr returns process attributes that detach a child into a new
-// console-less process group.
+// hidden console process group so background daemon subprocesses (git, rg, etc.)
+// never flash visible console windows on Windows.
 func DetachSysProcAttr() *syscall.SysProcAttr {
 	return &syscall.SysProcAttr{
-		CreationFlags: windows.CREATE_NEW_PROCESS_GROUP | windows.DETACHED_PROCESS,
+		CreationFlags: windows.CREATE_NEW_PROCESS_GROUP | windows.CREATE_NO_WINDOW,
 	}
 }
