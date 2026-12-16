@@ -177,8 +177,19 @@ func TestWindowsAppContainerFileIsolation(t *testing.T) {
 			t.Fatalf("powershell exited %d: stdout=%q stderr=%q", res.ExitCode, res.Stdout, res.Stderr)
 		}
 
-		if !strings.Contains(strings.ToLower(string(res.Stdout)), strings.ToLower(workDir)) {
-			t.Fatalf("Get-Location = %q, want %q", string(res.Stdout), workDir)
+		gotLoc := strings.TrimSpace(string(res.Stdout))
+
+		wantWorkDir := workDir
+		if realWorkDir, realErr := filepath.EvalSymlinks(workDir); realErr == nil {
+			wantWorkDir = realWorkDir
+		}
+
+		if gotReal, realErr := filepath.EvalSymlinks(gotLoc); realErr == nil {
+			gotLoc = gotReal
+		}
+
+		if !strings.EqualFold(filepath.Clean(gotLoc), filepath.Clean(wantWorkDir)) {
+			t.Fatalf("Get-Location = %q, want %q", string(res.Stdout), wantWorkDir)
 		}
 
 		if _, statErr := os.Stat(delTarget); !os.IsNotExist(statErr) {
