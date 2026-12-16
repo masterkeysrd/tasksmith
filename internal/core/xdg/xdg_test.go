@@ -322,8 +322,9 @@ func TestHelpers(t *testing.T) {
 	})
 
 	t.Run("LockPathForSocket", func(t *testing.T) {
-		if got, want := xdg.LockPathForSocket("/run/tasksmith/brain.sock"), "/run/tasksmith/brain.lock"; got != want {
-			t.Errorf("LockPathForSocket unix = %q, want %q", got, want)
+		wantUnix := filepath.FromSlash("/run/tasksmith/brain.lock")
+		if got := xdg.LockPathForSocket("/run/tasksmith/brain.sock"); got != wantUnix {
+			t.Errorf("LockPathForSocket unix = %q, want %q", got, wantUnix)
 		}
 
 		winPath := `C:\Users\alice\brain.sock`

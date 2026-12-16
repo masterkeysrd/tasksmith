@@ -67,7 +67,7 @@ func TestCleanPathValid(t *testing.T) {
 
 	symlink := filepath.Join(tmp, "sym")
 	if err := os.Symlink(subDir, symlink); err != nil {
-		t.Fatal(err)
+		t.Skipf("symlinks unsupported: %v", err)
 	}
 
 	cleanedSub, err := CleanPath(subDir)
@@ -86,8 +86,10 @@ func TestCleanPathValid(t *testing.T) {
 }
 
 func TestExpandAndCleanPath(t *testing.T) {
-	home := filepath.Join(string(filepath.Separator), "mock", "home", "testuser")
+	root := t.TempDir()
+	home := filepath.Join(root, "mock", "home", "testuser")
 	base := filepath.Join(home, "project")
+	absPath := filepath.Join(root, "abs", "path.txt")
 
 	tests := []struct {
 		target   string
@@ -102,7 +104,7 @@ func TestExpandAndCleanPath(t *testing.T) {
 		{"file.txt", base, home, filepath.Join(base, "file.txt")},
 		{"./sub/file.txt", base, home, filepath.Join(base, "sub", "file.txt")},
 		{"../other.txt", base, home, filepath.Join(home, "other.txt")},
-		{"/abs/path.txt", base, home, "/abs/path.txt"},
+		{absPath, base, home, absPath},
 		{"relative.txt", "", home, "relative.txt"},
 		{"~/file.txt", base, "", filepath.Join(base, "~", "file.txt")},
 	}
@@ -206,7 +208,7 @@ func TestPortablePath(t *testing.T) {
 			home,
 			filepath.Join(string(filepath.Separator), "opt", "global", "skill"),
 		},
-		{"relative/path/skill", "", "", "relative/path/skill"},
+		{"relative/path/skill", "", "", filepath.Join("relative", "path", "skill")},
 	}
 
 	for _, tt := range tests {
@@ -302,6 +304,10 @@ func TestEnsureSymlink(t *testing.T) {
 
 	linkPath := filepath.Join(base, "nested", "link")
 	if err := EnsureSymlink(target, linkPath, 0o700); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("symlinks unsupported: %v", err)
+		}
+
 		t.Fatalf("EnsureSymlink: %v", err)
 	}
 

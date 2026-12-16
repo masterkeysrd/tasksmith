@@ -322,7 +322,7 @@ func TestBashCWrapper(t *testing.T) {
 }
 
 func TestStaticClassifications(t *testing.T) {
-	guard := shellguard.New(shellguard.Config{WorkspaceDir: "/tmp/workspace"})
+	guard := shellguard.New(shellguard.Config{WorkspaceDir: sgTestWorkspace()})
 	tests := []struct {
 		command        string
 		expectedAction api.ActionType
@@ -356,7 +356,7 @@ func TestStaticClassifications(t *testing.T) {
 		{"shred secret.txt", api.ActionDelete, api.SafetyUnsafe},
 		{"unlink file.txt", api.ActionDelete, api.SafetyUnsafe},
 		{"dd if=/dev/zero of=out", api.ActionDelete, api.SafetyUnsafe},
-		{"mkfs.ext4 /dev/sda", api.ActionUnknown, api.SafetyUnsafe},
+		{"mkfs.ext4 " + sgTestSensitiveFile(), api.ActionUnknown, api.SafetyUnsafe},
 		{"mkfs /dev/sda", api.ActionDelete, api.SafetyUnsafe},
 		{"sudo apt-get update", api.ActionDelete, api.SafetyUnsafe},
 		{"mkdir newdir", api.ActionWrite, api.SafetySafe},
@@ -452,7 +452,7 @@ func TestGitConditionals(t *testing.T) {
 }
 
 func TestOutputRedirections(t *testing.T) {
-	guard := shellguard.New(shellguard.Config{WorkspaceDir: "/tmp/workspace"})
+	guard := shellguard.New(shellguard.Config{WorkspaceDir: sgTestWorkspace()})
 
 	t.Run("redirect inside workspace", func(t *testing.T) {
 		cmd := "echo 'hi' > inside.txt"
@@ -477,7 +477,7 @@ func TestOutputRedirections(t *testing.T) {
 	})
 
 	t.Run("redirect outside workspace", func(t *testing.T) {
-		cmd := "echo 'hi' > /etc/hosts"
+		cmd := "echo 'hi' > " + sgTestSensitiveHostFile()
 
 		ops, err := guard.Analyze(cmd)
 		if err != nil {
@@ -1429,7 +1429,7 @@ func TestCompoundASTConstructsAndEdgeCases(t *testing.T) {
 		},
 		{
 			name:       "git with attached -C outside workspace",
-			command:    `git -C/etc status`,
+			command:    `git -C` + sgTestSensitiveDir() + ` status`,
 			wantAction: api.ActionRead,
 			wantSafety: api.SafetyUnsafe,
 			wantComp:   false,
