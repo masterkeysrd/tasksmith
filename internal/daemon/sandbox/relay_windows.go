@@ -15,7 +15,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/Microsoft/go-winio"
+	"github.com/masterkeysrd/tasksmith/internal/core/sys"
 )
 
 // SandboxRelayArg is the hidden TaskSmith subcommand run inside a Windows
@@ -24,7 +24,7 @@ import (
 const SandboxRelayArg = "sandbox-relay"
 
 // RelayRunWindows binds 127.0.0.1:port inside the AppContainer, bridges every
-// accepted TCP connection bidirectionally to pipeName via winio, and runs
+// accepted TCP connection bidirectionally to pipeName via Named Pipe, and runs
 // argv[0] with argv[1:] and proxy environment variables pointed at the bound
 // loopback port.
 func RelayRunWindows(ctx context.Context, pipeName string, port int, argv []string) error {
@@ -92,7 +92,7 @@ func RelayRunWindows(ctx context.Context, pipeName string, port int, argv []stri
 func relayPipeConn(ctx context.Context, child net.Conn, pipeName string) {
 	defer func() { _ = child.Close() }()
 
-	upstream, err := winio.DialPipeContext(ctx, pipeName)
+	upstream, err := sys.DialNamedPipe(ctx, pipeName)
 	if err != nil {
 		return
 	}
