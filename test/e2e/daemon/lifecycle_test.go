@@ -214,7 +214,7 @@ func TestDaemonLockHandoff(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if err := c.Shutdown(t.Context()); err != nil {
+			if err := client.StopDaemon(t.Context(), c); err != nil {
 				t.Fatal(err)
 			}
 

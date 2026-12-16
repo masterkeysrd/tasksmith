@@ -22,7 +22,7 @@ func TestModePermissionAutoPreservesOutsideAndDeletePrompts(t *testing.T) {
 		&message.ToolCall{
 			ID:   "delete-file",
 			Name: "bash",
-			Args: map[string]any{"command": "rm -f victim.txt"},
+			Args: map[string]any{"command": "rm victim.txt"},
 		},
 	)
 	if err := os.WriteFile(filepath.Join(sess.WorkDir, "victim.txt"), []byte("keep"), 0o644); err != nil {

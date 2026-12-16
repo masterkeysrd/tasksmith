@@ -33,6 +33,7 @@ func TestRenderSystemPromptSubagentContext(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New root failed: %v", err)
 	}
+	t.Cleanup(func() { _ = rootSess.Close() })
 
 	rootPrompt := sentSystemPrompt(t, rootSess, gw.provider, "main")
 	if strings.Contains(rootPrompt, "<subagent_context>") {
@@ -53,6 +54,7 @@ func TestRenderSystemPromptSubagentContext(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New child failed: %v", err)
 	}
+	t.Cleanup(func() { _ = childSess.Close() })
 
 	childPrompt := sentSystemPrompt(t, childSess, gw.provider, "explore")
 	if !strings.Contains(childPrompt, "<subagent_context>") {
@@ -98,6 +100,7 @@ func TestRenderSystemPromptExploreProjectContext(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New root failed: %v", err)
 	}
+	t.Cleanup(func() { _ = rootSess.Close() })
 
 	childSess, err := session.New(ctx, session.Config{
 		ID:          uuid.NewString(),
@@ -113,6 +116,7 @@ func TestRenderSystemPromptExploreProjectContext(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New child failed: %v", err)
 	}
+	t.Cleanup(func() { _ = childSess.Close() })
 
 	childPrompt := sentSystemPrompt(t, childSess, gw.provider, "explore")
 	if !strings.Contains(childPrompt, "<project_context") {

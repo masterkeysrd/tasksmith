@@ -459,6 +459,7 @@ func TestFileTrackerReloadAndDeleteSessionCleanup(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New mgr2 error: %v", err)
 	}
+	t.Cleanup(func() { _ = mgr2.Close() })
 
 	sess2, err := mgr2.Get(ctx, sess.ID)
 	if err != nil {

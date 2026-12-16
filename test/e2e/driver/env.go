@@ -1,6 +1,7 @@
 package driver
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -9,7 +10,10 @@ import (
 	"runtime"
 	"runtime/debug"
 	"testing"
+	"time"
 
+	"github.com/masterkeysrd/tasksmith/client"
+	"github.com/masterkeysrd/tasksmith/internal/core/sys"
 	"github.com/masterkeysrd/tasksmith/internal/version"
 	"github.com/masterkeysrd/tasksmith/test/testutil"
 )
@@ -129,6 +133,26 @@ func New(t testing.TB, shared *Environment, opts ...Option) *Driver {
 	t.Cleanup(func() {
 		if t.Failed() {
 			d.dump(t)
+		}
+
+		stopCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+
+		c, err := d.daemon.Client(t)
+		if err != nil {
+			return
+		}
+
+		h, err := c.Health(stopCtx)
+		if err != nil {
+			return
+		}
+
+		_ = client.StopDaemon(stopCtx, c)
+
+		deadline := time.Now().Add(2 * time.Second)
+		for h.PID > 0 && sys.IsPIDAlive(h.PID) && time.Now().Before(deadline) {
+			time.Sleep(25 * time.Millisecond)
 		}
 	})
 

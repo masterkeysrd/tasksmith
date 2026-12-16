@@ -56,6 +56,7 @@ func TestSessionParentChildPersistenceAndScan(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New root session failed: %v", err)
 	}
+	t.Cleanup(func() { _ = rootSess.Close() })
 
 	if err := rootSess.CheckpointTo(ctx, st); err != nil {
 		t.Fatalf("CheckpointTo failed: %v", err)
@@ -77,6 +78,7 @@ func TestSessionParentChildPersistenceAndScan(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New child session failed: %v", err)
 	}
+	t.Cleanup(func() { _ = childSess.Close() })
 
 	if err := childSess.CheckpointTo(ctx, st); err != nil {
 		t.Fatalf("CheckpointTo child failed: %v", err)
