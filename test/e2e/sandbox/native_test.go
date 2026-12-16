@@ -365,7 +365,8 @@ func TestModeNativeLinkedGitWorktreeCommit(t *testing.T) {
 		t.Skipf("skipping live ModeNative test: %v", err)
 	}
 
-	if _, err := exec.LookPath("git"); err != nil {
+	gitBin, err := exec.LookPath("git")
+	if err != nil {
 		t.Skipf("git not available: %v", err)
 	}
 
@@ -404,32 +405,39 @@ func TestModeNativeLinkedGitWorktreeCommit(t *testing.T) {
 	}
 
 	resAdd, err := sbx.Proc().Exec(ctx, sandbox.Command{
-		Name: "git",
+		Name: gitBin,
 		Args: []string{"add", "feature.txt"},
 	})
-	if err != nil || resAdd.ExitCode != 0 {
-		t.Fatalf("git add inside linked worktree failed: err=%v exit=%d stderr=%s", err, resAdd.ExitCode, resAdd.Stderr)
+	if err != nil {
+		t.Fatalf("git add inside linked worktree failed: err=%v", err)
+	}
+
+	if resAdd.ExitCode != 0 {
+		t.Fatalf("git add inside linked worktree failed: exit=%d stderr=%s", resAdd.ExitCode, resAdd.Stderr)
 	}
 
 	resCommit, err := sbx.Proc().Exec(ctx, sandbox.Command{
-		Name: "git",
+		Name: gitBin,
 		Args: []string{"commit", "-m", "sandboxed worktree commit"},
 	})
-	if err != nil || resCommit.ExitCode != 0 {
-		t.Fatalf(
-			"git commit inside linked worktree failed: err=%v exit=%d stderr=%s",
-			err,
-			resCommit.ExitCode,
-			resCommit.Stderr,
-		)
+	if err != nil {
+		t.Fatalf("git commit inside linked worktree failed: err=%v", err)
+	}
+
+	if resCommit.ExitCode != 0 {
+		t.Fatalf("git commit inside linked worktree failed: exit=%d stderr=%s", resCommit.ExitCode, resCommit.Stderr)
 	}
 
 	resLog, err := sbx.Proc().Exec(ctx, sandbox.Command{
-		Name: "git",
+		Name: gitBin,
 		Args: []string{"log", "--oneline"},
 	})
-	if err != nil || resLog.ExitCode != 0 || !strings.Contains(string(resLog.Stdout), "sandboxed worktree commit") {
-		t.Fatalf("committed worktree history missing: err=%v exit=%d stdout=%s", err, resLog.ExitCode, resLog.Stdout)
+	if err != nil {
+		t.Fatalf("git log inside linked worktree failed: err=%v", err)
+	}
+
+	if resLog.ExitCode != 0 || !strings.Contains(string(resLog.Stdout), "sandboxed worktree commit") {
+		t.Fatalf("committed worktree history missing: exit=%d stdout=%s", resLog.ExitCode, resLog.Stdout)
 	}
 
 	// The shared repository config must stay tamper-proof even though the
