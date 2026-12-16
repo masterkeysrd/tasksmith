@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -345,8 +346,10 @@ func TestProvidersBrowserListsGroupsAndToggles(t *testing.T) {
 	env := mountProviderList(t, st, "prova")
 
 	frame := env.DumpText()
-	if !strings.Contains(frame, "Workspace · ~/proj/.agents/providers") ||
-		!strings.Contains(frame, "User · ~/.config/tasksmith/agents/providers") {
+	wantWorkspace := "Workspace · " + filepath.FromSlash("~/proj/.agents/providers")
+	wantUser := "User · " + filepath.FromSlash("~/.config/tasksmith/agents/providers")
+
+	if !strings.Contains(frame, wantWorkspace) || !strings.Contains(frame, wantUser) {
 		t.Fatalf("scope group headings missing:\n%s", frame)
 	}
 
