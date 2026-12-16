@@ -67,6 +67,25 @@ func (m Model) toLoomPricing() profile.Pricing {
 	return out
 }
 
+// HasKnownCapabilities reports whether p carries explicit capability or
+// modality metadata. Loom leaves all capability booleans false and modalities
+// empty when a provider discovers an unprofiled model, so callers treat that
+// state as unknown rather than explicitly unsupported.
+func HasKnownCapabilities(p profile.Profile) bool {
+	c := p.Capabilities
+
+	return c.Completion ||
+		c.Decision ||
+		c.Embedding ||
+		c.Attachment ||
+		c.Reasoning ||
+		c.ToolCall ||
+		c.Temperature ||
+		len(c.ReasoningOptions) > 0 ||
+		len(p.Modalities.Inputs) > 0 ||
+		len(p.Modalities.Outputs) > 0
+}
+
 // fromProfile is the only conversion from loom to TaskSmith. It builds the
 // built-in layer of a Model from a loom profile. The model part of id and the
 // provider type are supplied by the caller, since a profile does not carry them.
@@ -78,6 +97,7 @@ func fromProfile(base *profile.Profile, id ID, providerType string) Model {
 	if base == nil {
 		return m
 	}
+
 	m.Source.BuiltIn = true
 	m.Name = base.Name
 	m.Description = base.Description
@@ -86,22 +106,26 @@ func fromProfile(base *profile.Profile, id ID, providerType string) Model {
 		Output:     base.Limits.Output,
 		Dimensions: base.Limits.Dimensions,
 	}
-	c := base.Capabilities
 
-	m.Capabilities = Capabilities{
-		Completion:  new(c.Completion),
-		Decision:    new(c.Decision),
-		Embedding:   new(c.Embedding),
-		Tools:       new(c.ToolCall),
-		Attachment:  new(c.Attachment),
-		Temperature: new(c.Temperature),
-		Thinking:    reasoningToThinking(c.ReasoningOptions),
+	if HasKnownCapabilities(*base) {
+		c := base.Capabilities
+
+		m.Capabilities = Capabilities{
+			Completion:  new(c.Completion),
+			Decision:    new(c.Decision),
+			Embedding:   new(c.Embedding),
+			Tools:       new(c.ToolCall),
+			Attachment:  new(c.Attachment),
+			Temperature: new(c.Temperature),
+			Thinking:    reasoningToThinking(c.ReasoningOptions),
+		}
 	}
-	if base.Modalities.Inputs != nil {
+
+	if len(base.Modalities.Inputs) > 0 {
 		m.Modalities.Input = modalitySlice(base.Modalities.Inputs)
 	}
 
-	if base.Modalities.Outputs != nil {
+	if len(base.Modalities.Outputs) > 0 {
 		m.Modalities.Output = modalitySlice(base.Modalities.Outputs)
 	}
 

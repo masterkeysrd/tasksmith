@@ -147,8 +147,18 @@ func TestAddKnownProviderModelWritesCatalogMetadata(t *testing.T) {
 	if !ok {
 		t.Fatal("Loom profile for gpt-4o-mini is missing")
 	}
+
+	metadataOnlyProfile := profile.Profile{
+		ID:     "discovered-unprofiled",
+		Name:   "Discovered Unprofiled",
+		Limits: profile.Limits{Context: 1050000},
+	}
+
 	d := driver.New(t, testEnv, driver.WithGatewayPool(&driver.FakeLLM{
-		Profiles: map[string]profile.Profile{knownProfile.ID: knownProfile},
+		Profiles: map[string]profile.Profile{
+			knownProfile.ID:        knownProfile,
+			metadataOnlyProfile.ID: metadataOnlyProfile,
+		},
 	}))
 	cli := d.Daemon().Client()
 	wsDir := d.Env().Workspace().Dir()
@@ -157,6 +167,7 @@ func TestAddKnownProviderModelWritesCatalogMetadata(t *testing.T) {
 	_, err := cli.UpdateProviderModels(t.Context(), "provapi", api.UpdateProviderModelsRequest{
 		Models: []api.ProviderModelRequest{
 			{ID: "gpt-4o-mini", Name: "gpt-4o-mini", Output: 512},
+			{ID: "discovered-unprofiled"},
 			{ID: "unlisted-local-model"},
 		},
 	})
@@ -175,11 +186,14 @@ func TestAddKnownProviderModelWritesCatalogMetadata(t *testing.T) {
 	}
 
 	models := parsed.Resource.(*warp.ModelProvider).Spec.Models
-	if len(models) != 2 {
-		t.Fatalf("expected two models, got %+v", models)
+	if len(models) != 3 {
+		t.Fatalf("expected three models, got %+v", models)
 	}
 
-	known, unknown := models[0], models[1]
+	known := models[0]
+	discovered := models[1]
+	unknown := models[2]
+
 	if known.ID != "gpt-4o-mini" || known.Label == "" || known.Limits.Context <= 0 || known.Limits.Output != 512 {
 		t.Fatalf("expected catalog label, context, and explicit output limit, got %+v", known)
 	}
@@ -191,6 +205,13 @@ func TestAddKnownProviderModelWritesCatalogMetadata(t *testing.T) {
 
 	if known.Cost == nil || known.Cost.Input <= 0 {
 		t.Fatalf("expected catalog pricing, got %+v", known.Cost)
+	}
+
+	if discovered.ID != "discovered-unprofiled" ||
+		discovered.Label != "Discovered Unprofiled" ||
+		discovered.Limits.Context != 1050000 ||
+		discovered.Capabilities != nil {
+		t.Fatalf("expected metadata-only catalog profile without false capabilities, got %+v", discovered)
 	}
 
 	if unknown.ID != "unlisted-local-model" || unknown.Capabilities != nil || unknown.Cost != nil ||

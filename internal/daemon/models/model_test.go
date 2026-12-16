@@ -134,3 +134,70 @@ func TestToAPIModelWithSlashInID(t *testing.T) {
 		t.Errorf("got.Label = %q, want %q", got.Label, "Qwen 3.8 (MLX Serve)")
 	}
 }
+
+func TestMergeProfileWithUnknownCapabilities(t *testing.T) {
+	metadataOnly := &profile.Profile{
+		ID:          "future-model",
+		Name:        "Future Model",
+		Description: "Discovered without static capability metadata",
+		Limits:      profile.Limits{Context: 1050000},
+		Modalities: profile.Modalities{
+			Inputs:  []profile.Modality{},
+			Outputs: []profile.Modality{},
+		},
+	}
+
+	if models.HasKnownCapabilities(*metadataOnly) {
+		t.Fatal("metadata-only profile must not report known capabilities")
+	}
+
+	got := models.Merge("codex/future-model", "codex", &warp.ProviderModel{
+		ID:    "future-model",
+		Name:  "future-model",
+		Label: "Future Model",
+	}, metadataOnly)
+
+	if got.Name != "Future Model" || got.Description != metadataOnly.Description || got.Limits.Context != 1050000 {
+		t.Fatalf("metadata-only profile lost scalar metadata: %+v", got)
+	}
+
+	if got.Capabilities.Completion != nil ||
+		got.Capabilities.Decision != nil ||
+		got.Capabilities.Embedding != nil ||
+		got.Capabilities.Tools != nil ||
+		got.Capabilities.Attachment != nil ||
+		got.Capabilities.Temperature != nil {
+		t.Fatalf("metadata-only profile should leave capabilities nil, got %+v", got.Capabilities)
+	}
+
+	if !got.SupportsCompletion() {
+		t.Fatal("metadata-only profile should default to supporting completion")
+	}
+
+	if !got.SupportsInputModality("text") {
+		t.Fatal("metadata-only profile with empty modalities should default to supporting text input")
+	}
+
+	embedOnly := &profile.Profile{
+		ID:           "embed-only",
+		Name:         "Embed Only",
+		Capabilities: profile.Capabilities{Embedding: true},
+	}
+
+	if !models.HasKnownCapabilities(*embedOnly) {
+		t.Fatal("embedding-only profile must report known capabilities")
+	}
+
+	embed := models.Merge("openai/embed-only", "openai", nil, embedOnly)
+	if embed.Capabilities.Completion == nil || *embed.Capabilities.Completion {
+		t.Fatalf("embedding-only profile should mark completion false, got %+v", embed.Capabilities.Completion)
+	}
+
+	if embed.SupportsCompletion() {
+		t.Fatal("embedding-only profile must not support completion")
+	}
+
+	if !embed.Capabilities.SupportsEmbedding() {
+		t.Fatal("embedding-only profile should support embedding")
+	}
+}

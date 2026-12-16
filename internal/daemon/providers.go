@@ -298,47 +298,56 @@ func catalogModelForAdd(
 }
 
 func manifestModelFromProfile(p profile.Profile) *warp.ProviderModel {
-	c := p.Capabilities
+	var caps *warp.ProviderModelCapabilities
 
-	caps := &warp.ProviderModelCapabilities{
-		Completion: new(c.Completion), Decision: new(c.Decision), Embedding: new(c.Embedding),
-		Attachment: new(c.Attachment), Tools: new(c.ToolCall), Temperature: new(c.Temperature),
-	}
-	if len(p.Modalities.Inputs)+len(p.Modalities.Outputs) > 0 {
-		caps.Modalities = &warp.ProviderModelModalities{}
-		for _, modality := range p.Modalities.Inputs {
-			caps.Modalities.Input = append(caps.Modalities.Input, string(modality))
+	if models.HasKnownCapabilities(p) {
+		c := p.Capabilities
+
+		caps = &warp.ProviderModelCapabilities{
+			Completion:  new(c.Completion),
+			Decision:    new(c.Decision),
+			Embedding:   new(c.Embedding),
+			Attachment:  new(c.Attachment),
+			Tools:       new(c.ToolCall),
+			Temperature: new(c.Temperature),
+		}
+		if len(p.Modalities.Inputs)+len(p.Modalities.Outputs) > 0 {
+			caps.Modalities = &warp.ProviderModelModalities{}
+			for _, modality := range p.Modalities.Inputs {
+				caps.Modalities.Input = append(caps.Modalities.Input, string(modality))
+			}
+
+			for _, modality := range p.Modalities.Outputs {
+				caps.Modalities.Output = append(caps.Modalities.Output, string(modality))
+			}
 		}
 
-		for _, modality := range p.Modalities.Outputs {
-			caps.Modalities.Output = append(caps.Modalities.Output, string(modality))
-		}
-	}
+		for _, option := range c.ReasoningOptions {
+			thinking := warp.ProviderModelThinkingCapability{Type: warp.ThinkingStrategy(option.Type)}
+			switch option.Type {
+			case "effort":
+				thinking.AllowedEfforts = slices.Clone(option.Values)
+				if option.Default != "" {
+					thinking.Default = option.Default
+				}
+			case "budget", "budget_tokens":
+				thinking.Type = warp.ThinkingStrategyBudget
 
-	for _, option := range c.ReasoningOptions {
-		thinking := warp.ProviderModelThinkingCapability{Type: warp.ThinkingStrategy(option.Type)}
-		switch option.Type {
-		case "effort":
-			thinking.AllowedEfforts = slices.Clone(option.Values)
-			if option.Default != "" {
-				thinking.Default = option.Default
+				thinking.MaxBudgetTokens = option.Max
+				if value, err := strconv.Atoi(option.Default); err == nil {
+					thinking.Default = value
+				}
+			case "toggle":
+				if value, err := strconv.ParseBool(option.Default); err == nil {
+					thinking.Default = value
+				}
+			case "adaptive":
+			default:
+				continue
 			}
-		case "budget", "budget_tokens":
-			thinking.Type = warp.ThinkingStrategyBudget
 
-			thinking.MaxBudgetTokens = option.Max
-			if value, err := strconv.Atoi(option.Default); err == nil {
-				thinking.Default = value
-			}
-		case "toggle":
-			if value, err := strconv.ParseBool(option.Default); err == nil {
-				thinking.Default = value
-			}
-		case "adaptive":
-		default:
-			continue
+			caps.Thinking = append(caps.Thinking, thinking)
 		}
-		caps.Thinking = append(caps.Thinking, thinking)
 	}
 
 	model := &warp.ProviderModel{

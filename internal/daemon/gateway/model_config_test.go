@@ -20,9 +20,22 @@ func TestEffectiveTemperatureConfig(t *testing.T) {
 		warning  string
 	}{
 		{"unknown", nil, nil, true, "temperature_unknown"},
+		{"profile unknown capabilities", &profile.Profile{}, nil, true, "temperature_unknown"},
 		{"supported", &profile.Profile{Capabilities: profile.Capabilities{Temperature: true}}, nil, true, ""},
-		{"unsupported", &profile.Profile{}, nil, false, "temperature_unsupported"},
-		{"override true", &profile.Profile{}, new(true), true, ""},
+		{
+			"unsupported",
+			&profile.Profile{Capabilities: profile.Capabilities{Completion: true}},
+			nil,
+			false,
+			"temperature_unsupported",
+		},
+		{
+			"override true",
+			&profile.Profile{Capabilities: profile.Capabilities{Completion: true}},
+			new(true),
+			true,
+			"",
+		},
 		{
 			"override false",
 			&profile.Profile{Capabilities: profile.Capabilities{Temperature: true}},
