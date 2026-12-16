@@ -831,3 +831,104 @@ func TestSettingsShellPrecedenceValidationResetAndRefresh(t *testing.T) {
 		}
 	}
 }
+
+func TestSettingsCLIIconsPersistenceValidationAndPruning(t *testing.T) {
+	testutils.SetupXDG(t, "settings-cli-icons")
+	rootDir := t.TempDir()
+
+	resp, err := workspace.GetSettings(rootDir, nil)
+	if err != nil {
+		t.Fatalf("GetSettings initial: %v", err)
+	}
+
+	if resp.Defaults.IconsDefault != api.DefaultIconsMode {
+		t.Fatalf("Defaults.IconsDefault = %q, want %q", resp.Defaults.IconsDefault, api.DefaultIconsMode)
+	}
+
+	if resp.Effective.CLI.IconsMode() != api.DefaultIconsMode {
+		t.Fatalf("Effective.CLI.IconsMode() = %q, want %q", resp.Effective.CLI.IconsMode(), api.DefaultIconsMode)
+	}
+
+	globalPath, err := workspace.GlobalSettingsPath()
+	if err != nil {
+		t.Fatalf("GlobalSettingsPath: %v", err)
+	}
+
+	if err := os.MkdirAll(filepath.Dir(globalPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	seed := "{\n  \"cli\": {\n    \"tips\": false,\n    \"extraCLI\": \"keep\"\n  }\n}\n"
+	if err := os.WriteFile(globalPath, []byte(seed), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := workspace.UpdateSettings(rootDir, api.UpdateSettingsRequest{
+		Scope: api.ScopeGlobal,
+		CLI:   &api.CLIPatch{Icons: api.PatchSet("  UNICODE  ")},
+	}); err != nil {
+		t.Fatalf("UpdateSettings cli.icons: %v", err)
+	}
+
+	resp, err = workspace.GetSettings(rootDir, nil)
+	if err != nil {
+		t.Fatalf("GetSettings after patch: %v", err)
+	}
+
+	if resp.Effective.CLI.IconsMode() != string(api.IconModeUnicode) {
+		t.Fatalf("Effective.CLI.IconsMode() = %q, want unicode", resp.Effective.CLI.IconsMode())
+	}
+
+	if resp.Effective.CLI.TipsEnabled() {
+		t.Fatal("expected sibling cli.tips=false preserved")
+	}
+
+	raw, err := os.ReadFile(globalPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	content := string(raw)
+	if !strings.Contains(content, `"icons": "unicode"`) ||
+		!strings.Contains(content, `"tips": false`) ||
+		!strings.Contains(content, `"extraCLI": "keep"`) {
+		t.Fatalf("unexpected settings.json after cli.icons patch:\n%s", content)
+	}
+
+	// Reset cli.icons removes only "icons" while keeping sibling "tips" and "extraCLI".
+	if err := workspace.UpdateSettings(rootDir, api.UpdateSettingsRequest{
+		Scope: api.ScopeGlobal,
+		CLI:   &api.CLIPatch{Icons: api.PatchReset[string]()},
+	}); err != nil {
+		t.Fatalf("UpdateSettings cli.icons reset: %v", err)
+	}
+
+	raw, err = os.ReadFile(globalPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	content = string(raw)
+	if strings.Contains(content, `"icons"`) || !strings.Contains(content, `"tips": false`) {
+		t.Fatalf("expected cli.icons pruned and sibling preserved:\n%s", content)
+	}
+
+	// Invalid values and project-scope patches are rejected with errs.Invalid.
+	for _, bad := range []string{"", "bogus", "emoji"} {
+		err := workspace.UpdateSettings(rootDir, api.UpdateSettingsRequest{
+			Scope: api.ScopeGlobal,
+			CLI:   &api.CLIPatch{Icons: api.PatchSet(bad)},
+		})
+		if err == nil || !errs.IsKind(err, errs.Invalid) {
+			t.Fatalf("UpdateSettings(cli.icons=%q) err = %v, want errs.Invalid", bad, err)
+		}
+	}
+
+	err = workspace.UpdateSettings(rootDir, api.UpdateSettingsRequest{
+		Scope: api.ScopeProject,
+		CLI:   &api.CLIPatch{Icons: api.PatchSet("ascii")},
+	})
+	if err == nil || !errs.IsKind(err, errs.Invalid) {
+		t.Fatalf("UpdateSettings(project cli.icons) err = %v, want errs.Invalid", err)
+	}
+}

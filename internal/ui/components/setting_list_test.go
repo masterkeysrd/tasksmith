@@ -31,7 +31,7 @@ func TestSettingListNavigationToggleResetAndLock(t *testing.T) {
 			Description:  "Require native backend.",
 			Key:          "failIfUnavailable",
 			Effective:    "● on",
-			Override:     "🔒 locked (global pins it)",
+			Override:     "locked (global pins it)",
 			LockedReason: "locked: global pins it",
 			OnToggle:     func() { toggled++ },
 			OnReset:      func() { reset++ },

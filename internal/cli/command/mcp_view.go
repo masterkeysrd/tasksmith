@@ -25,6 +25,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
+	"github.com/masterkeysrd/tasksmith/internal/ui/components/icon"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -377,6 +378,7 @@ type MCPServerListProps struct {
 
 var MCPServerList = kx.FC("MCPServerList", func(props MCPServerListProps) kx.Node {
 	sheet := styles.Use(NewMCPViewStyles)
+	_ = icon.UseMode()
 	size := term.UseViewportSize()
 	st := controller.Use()
 	nav := flight.UseNavigation()
@@ -566,6 +568,7 @@ type MCPOverviewCardProps struct {
 // it declares one, and the aligned metadata rows.
 var MCPOverviewCard = kx.FC("MCPOverviewCard", func(props MCPOverviewCardProps) kx.Node {
 	sheet := styles.Use(NewMCPViewStyles)
+	_ = icon.UseMode()
 	server := props.Server
 
 	return kx.Fragment(
@@ -955,7 +958,7 @@ func mcpStatusIcon(status api.MCPStatus) string {
 	case api.MCPStatusConnected:
 		return "✔"
 	case api.MCPStatusAuthRequired:
-		return "⚠"
+		return icon.WarningGlyph.For(icon.ResolvedMode())
 	case api.MCPStatusError:
 		return "✘"
 	case api.MCPStatusConnecting:

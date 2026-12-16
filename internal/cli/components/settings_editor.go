@@ -13,6 +13,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/shell"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
+	"github.com/masterkeysrd/tasksmith/internal/ui/components/icon"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 )
 
@@ -28,6 +29,8 @@ type SettingsConfigEditorProps struct {
 
 // SettingsConfigEditor is a 4-tab interactive settings.json configuration editor.
 var SettingsConfigEditor = kx.FC("SettingsConfigEditor", func(props SettingsConfigEditorProps) kx.Node {
+	resolvedIconMode := icon.UseMode()
+
 	scopeDoc := func(scope api.PermissionScope) (api.Settings, string) {
 		if scope == api.ScopeGlobal {
 			return props.Response.Global, props.Response.Paths.Global
@@ -44,6 +47,7 @@ var SettingsConfigEditor = kx.FC("SettingsConfigEditor", func(props SettingsConf
 			Ctx:                       ctx,
 			Doc:                       doc,
 			ScopePath:                 scopePath,
+			ResolvedIconMode:          resolvedIconMode,
 		}
 	}
 
@@ -77,7 +81,7 @@ var SettingsConfigEditor = kx.FC("SettingsConfigEditor", func(props SettingsConf
 				HideScope: true,
 				Content: func(ctx ScopedEditorContext) kx.Node {
 					return uicomponents.SectionedKV.Props(uicomponents.SectionedKVProps{
-						Sections:      resolvedSettingsSections(props.Response),
+						Sections:      resolvedSettingsSections(props.Response, resolvedIconMode),
 						MinLabelWidth: 22,
 						Width:         ctx.Width,
 					})
@@ -89,9 +93,10 @@ var SettingsConfigEditor = kx.FC("SettingsConfigEditor", func(props SettingsConf
 
 type settingsPageData struct {
 	SettingsConfigEditorProps
-	Ctx       ScopedEditorContext
-	Doc       api.Settings
-	ScopePath string
+	Ctx              ScopedEditorContext
+	Doc              api.Settings
+	ScopePath        string
+	ResolvedIconMode icon.Mode
 }
 
 // SettingsGeneralPage coordinates attribution and global CLI tip preferences.
@@ -137,6 +142,7 @@ var SettingsGeneralPage = kx.FC("SettingsGeneralPage", func(p settingsPageData) 
 	)
 
 	tipsItem := buildTipsItem(p.Response, p.Ctx.Scope, submitPatch)
+	iconsItem := buildIconsItem(p.Response, p.Ctx.Scope, p.ResolvedIconMode, submitPatch)
 	shellItem := buildShellItem(p.Doc, p.Response, p.Ctx, submitPatch)
 
 	return renderWithScopeHeader(
@@ -147,7 +153,7 @@ var SettingsGeneralPage = kx.FC("SettingsGeneralPage", func(p settingsPageData) 
 			HeaderLabel:     "Setting",
 			HeaderEffective: "Effective",
 			HeaderOverride:  p.Ctx.ScopeTitle + " override",
-			Items:           []uicomponents.SettingItem{commitItem, prItem, tipsItem, shellItem},
+			Items:           []uicomponents.SettingItem{commitItem, prItem, tipsItem, iconsItem, shellItem},
 			Width:           p.Ctx.Width,
 			OnSwitchScope:   p.Ctx.SwitchScope,
 			OnClearError:    p.OnClearError,
@@ -420,6 +426,77 @@ func buildTipsItem(
 	}
 }
 
+func buildIconsItem(
+	resp api.SettingsResponse,
+	scope api.PermissionScope,
+	resolvedMode icon.Mode,
+	submitPatch func(api.UpdateSettingsRequest),
+) uicomponents.SettingItem {
+	effMode := resp.Effective.CLI.IconsMode()
+
+	effCell := effMode
+	effTone := uicomponents.ToneSuccess
+
+	if effMode == string(api.IconModeAuto) {
+		effCell = fmt.Sprintf("auto (%s)", resolvedMode)
+		effTone = uicomponents.ToneAccent
+	}
+
+	overCell := "default (auto)"
+	if scope != api.ScopeGlobal {
+		overCell = "global-only (press s)"
+	} else if resp.Global.CLI != nil && resp.Global.CLI.Icons != nil {
+		overCell = *resp.Global.CLI.Icons
+	}
+
+	var lockedReason string
+	if scope != api.ScopeGlobal {
+		lockedReason = "global-only (press s to switch to Global)"
+	}
+
+	return uicomponents.SettingItem{
+		ID:            "icons",
+		Label:         "Icons",
+		Description:   "Terminal icon mode (auto-detect Nerd Font, nerd, unicode, or ascii).",
+		Key:           "cli.icons",
+		Effective:     effCell,
+		EffectiveTone: effTone,
+		Override:      overCell,
+		Preview:       "effective: " + effCell,
+		LockedReason:  lockedReason,
+		OnToggle: func() {
+			next := nextIconMode(effMode)
+			submitPatch(api.UpdateSettingsRequest{
+				Scope: api.ScopeGlobal,
+				CLI:   &api.CLIPatch{Icons: api.PatchSet(next)},
+			})
+		},
+		OnReset: func() {
+			submitPatch(api.UpdateSettingsRequest{
+				Scope: api.ScopeGlobal,
+				CLI:   &api.CLIPatch{Icons: api.PatchReset[string]()},
+			})
+		},
+	}
+}
+
+func nextIconMode(current string) string {
+	order := []string{
+		string(api.IconModeAuto),
+		string(api.IconModeNerd),
+		string(api.IconModeUnicode),
+		string(api.IconModeASCII),
+	}
+
+	for i, mode := range order {
+		if strings.EqualFold(strings.TrimSpace(current), mode) {
+			return order[(i+1)%len(order)]
+		}
+	}
+
+	return order[0]
+}
+
 func buildShellItem(
 	doc api.Settings,
 	resp api.SettingsResponse,
@@ -634,7 +711,7 @@ func scopeAppendLines(doc api.Settings) []string {
 	return doc.Prompts.Append
 }
 
-func resolvedSettingsSections(resp api.SettingsResponse) []uicomponents.KVSection {
+func resolvedSettingsSections(resp api.SettingsResponse, resolvedMode icon.Mode) []uicomponents.KVSection {
 	commitVal, commitTone := "disabled", uicomponents.ToneMuted
 	if c := effectiveCommitValue(resp.Effective); c != "" {
 		commitVal, commitTone = c, uicomponents.ToneSuccess
@@ -648,6 +725,15 @@ func resolvedSettingsSections(resp api.SettingsResponse) []uicomponents.KVSectio
 	tipsVal, tipsTone := "off", uicomponents.ToneMuted
 	if resp.Effective.CLI.TipsEnabled() {
 		tipsVal, tipsTone = "on", uicomponents.ToneSuccess
+	}
+
+	iconsMode := resp.Effective.CLI.IconsMode()
+	iconsVal := iconsMode
+	iconsTone := uicomponents.ToneSuccess
+
+	if iconsMode == string(api.IconModeAuto) {
+		iconsVal = fmt.Sprintf("auto (%s)", resolvedMode)
+		iconsTone = uicomponents.ToneAccent
 	}
 
 	shellVal := effectiveShellValue(resp.Effective, resp.Defaults.ShellDefault)
@@ -712,6 +798,7 @@ func resolvedSettingsSections(resp api.SettingsResponse) []uicomponents.KVSectio
 			Title: "CLI",
 			Rows: []uicomponents.SectionRow{
 				{Key: "Interactive tips:", Value: tipsVal, Tone: tipsTone},
+				{Key: "Icons:", Value: iconsVal, Tone: iconsTone},
 			},
 		},
 		{

@@ -6,6 +6,7 @@ import (
 	kx "github.com/masterkeysrd/kite/kitex"
 	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
+	"github.com/masterkeysrd/tasksmith/internal/ui/components/icon"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
@@ -51,7 +52,8 @@ var LoadResourceToolWidget = kx.FC("LoadResourceToolWidget", func(p LoadResource
 			Nodes: []kx.Node{
 				term.Span.Style(
 					sheet.WarningDetail,
-					kx.Textf("⚠ %s exceeds size limit (500 lines / 32 KB) and was truncated", p.Kind)),
+					icon.Warning(),
+					kx.Textf(" %s exceeds size limit (500 lines / 32 KB) and was truncated", p.Kind)),
 			},
 		}
 	}

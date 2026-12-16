@@ -11,6 +11,7 @@ import (
 	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
+	"github.com/masterkeysrd/tasksmith/internal/ui/components/icon"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -133,6 +134,7 @@ type sandboxPageData struct {
 // SandboxPolicyPage renders host status metadata and the interactive policy table.
 var SandboxPolicyPage = kx.FC("SandboxPolicyPage", func(p sandboxPageData) kx.Node {
 	sheet := styles.Use(NewSandboxConfigEditorStyles)
+	warnIcon := icon.UseGlyph(icon.WarningGlyph)
 	activeLocked := p.LockedKnobs[p.Ctx.Scope]
 	rows := sandboxPolicyRows()
 	items := make([]uicomponents.SettingItem, len(rows))
@@ -142,7 +144,7 @@ var SandboxPolicyPage = kx.FC("SandboxPolicyPage", func(p sandboxPageData) kx.No
 	}
 
 	return kx.Fragment(
-		sandboxStatusBanner(sheet, p.SessionMode, p.Response.Availability, p.Response.Restricted),
+		sandboxStatusBanner(sheet, warnIcon, p.SessionMode, p.Response.Availability, p.Response.Restricted),
 		term.Box.Style(
 			style.S().MarginTop(1),
 			uicomponents.SettingList.Props(uicomponents.SettingListProps{
@@ -179,7 +181,8 @@ var SandboxExcludedPage = kx.FC("SandboxExcludedPage", func(p sandboxPageData) k
 				term.BoxProps{},
 				term.Span.Style(
 					sheet.Warn,
-					kx.Text(`⚠ Inactive: "Allow unsandboxed" is off, so excluded commands still run sandboxed.`),
+					icon.Warning(),
+					kx.Text(` Inactive: "Allow unsandboxed" is off, so excluded commands still run sandboxed.`),
 				),
 			)
 		}),
@@ -241,6 +244,7 @@ var SandboxExcludedPage = kx.FC("SandboxExcludedPage", func(p sandboxPageData) k
 
 func sandboxStatusBanner(
 	sheet SandboxConfigEditorStyles,
+	warnIcon string,
 	sessionMode api.SandboxMode,
 	avail api.SandboxAvailability,
 	restricted bool,
@@ -252,14 +256,14 @@ func sandboxStatusBanner(
 
 	backend := uicomponents.KVItem{
 		Label: "Host backend",
-		Value: "⚠ unavailable — sessions run with local isolation",
+		Value: warnIcon + " unavailable — sessions run with local isolation",
 		Tone:  uicomponents.ToneWarning,
 	}
 	if avail.Available {
 		backend.Value = "✔ " + avail.Backend + " available"
 		backend.Tone = uicomponents.ToneSuccess
 	} else if avail.Backend != "" {
-		backend.Value = "⚠ " + avail.Backend + " unavailable"
+		backend.Value = warnIcon + " " + avail.Backend + " unavailable"
 	}
 
 	trust := uicomponents.KVItem{
@@ -268,7 +272,7 @@ func sandboxStatusBanner(
 		Tone:  uicomponents.ToneSuccess,
 	}
 	if restricted {
-		trust.Value = "⚠ untrusted (unsandboxed execution disabled)"
+		trust.Value = warnIcon + " untrusted (unsandboxed execution disabled)"
 		trust.Tone = uicomponents.ToneWarning
 	}
 
@@ -332,7 +336,7 @@ func buildSandboxPolicyItem(
 	var lockedReason string
 
 	if reason, locked := activeLocked[r.knob]; locked {
-		overrideCell = "🔒 locked (" + reason + ")"
+		overrideCell = "locked (" + reason + ")"
 		lockedReason = "locked: edit that scope (s) or its pinning setting to change this"
 	} else if r.knob == "" {
 		if p.Settings.Mode != "" {

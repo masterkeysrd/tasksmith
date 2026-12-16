@@ -66,7 +66,7 @@ func TestLoadRuleToolWidget(t *testing.T) {
 				},
 				Status: state.ToolSucceeded,
 			},
-			"● Loaded Rule go-error-handling\n  ⎿  ⚠ Rule exceeds size limit (500 lines / 32 KB) and was truncated",
+			"● Loaded Rule go-error-handling\n  ⎿  󰀦 Rule exceeds size limit (500 lines / 32 KB) and was truncated",
 			nil,
 		},
 		{

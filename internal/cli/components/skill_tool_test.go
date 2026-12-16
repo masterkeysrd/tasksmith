@@ -72,7 +72,7 @@ func TestLoadSkillToolWidget(t *testing.T) {
 				},
 				Status: state.ToolSucceeded,
 			},
-			"● Loaded Skill postgres-migrations\n  ⎿  ⚠ Skill exceeds size limit (500 lines / 32 KB) and was truncated",
+			"● Loaded Skill postgres-migrations\n  ⎿  󰀦 Skill exceeds size limit (500 lines / 32 KB) and was truncated",
 			nil,
 		},
 		{

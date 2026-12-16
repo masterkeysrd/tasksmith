@@ -153,7 +153,7 @@ func TestModelAliasEditorDuplicateSemantics(t *testing.T) {
 		t.Fatalf("duplicate loser not shown as owned here:\\n%s", out)
 	}
 
-	if !strings.Contains(out, "⚠ duplicate on prova/a1 — saving assigns only here") {
+	if !strings.Contains(out, "󰀦 duplicate on prova/a1 — saving assigns only here") {
 		t.Fatalf("missing checked-duplicate warning:\\n%s", out)
 	}
 
@@ -174,7 +174,7 @@ func TestModelAliasEditorDuplicateSemantics(t *testing.T) {
 		t.Fatalf("suffix must not render while unchecked:\\n%s", out)
 	}
 
-	if !strings.Contains(out, "⚠ duplicate on prova/a1") {
+	if !strings.Contains(out, "󰀦 duplicate on prova/a1") {
 		t.Fatalf("unchecked duplicate must still warn:\\n%s", out)
 	}
 	env.Press(key.Key{Code: key.KeyEnter})
@@ -201,7 +201,7 @@ func TestModelAliasEditorWorkspaceOverrideBeatsDuplicate(t *testing.T) {
 	props.OnSave = func(api.AssignModelAliasesRequest) {}
 	out := env.Render(controller.Provider(st, ModelAliasEditor.Props(props)))
 
-	if !strings.Contains(out, "⚠ WORKSPACE.md overrides @default") {
+	if !strings.Contains(out, "󰀦 WORKSPACE.md overrides @default") {
 		t.Fatalf("missing workspace override warning on @default:\n%s", out)
 	}
 
@@ -216,7 +216,7 @@ func TestModelAliasEditorWorkspaceOverrideBeatsDuplicate(t *testing.T) {
 	env.Press(key.Key{Code: key.KeyEnter})
 
 	out = env.Text()
-	if !strings.Contains(out, "[x] @teamlead") || !strings.Contains(out, "⚠ WORKSPACE.md overrides @teamlead") {
+	if !strings.Contains(out, "[x] @teamlead") || !strings.Contains(out, "󰀦 WORKSPACE.md overrides @teamlead") {
 		t.Fatalf("typed workspace-overridden alias missing override warning:\n%s", out)
 	}
 

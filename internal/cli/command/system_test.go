@@ -696,7 +696,7 @@ func TestModelPickerSurfacesQuotaErrorDiagnostics(t *testing.T) {
 
 	for _, want := range []string{
 		"quota !",
-		`⚠ antigravity quota: Provider "antigravity" requires sign-in.`,
+		`󰀦 antigravity quota: Provider "antigravity" requires sign-in.`,
 		"Run /login antigravity",
 	} {
 		if !strings.Contains(text, want) {

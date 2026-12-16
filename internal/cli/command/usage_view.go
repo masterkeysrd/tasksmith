@@ -10,6 +10,7 @@ import (
 
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
+	"github.com/masterkeysrd/tasksmith/internal/ui/components/icon"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 )
 
@@ -869,7 +870,8 @@ func quotaLines(
 			}
 
 			msg := cmp.Or(strings.TrimSpace(p.Error.Message), "Failed to fetch quota.")
-			out = append(out, wrapLineWidth("  ⚠ "+msg, 4, width, msgStyle)...)
+			warnIcon := icon.WarningGlyph.For(icon.ResolvedMode())
+			out = append(out, wrapLineWidth("  "+warnIcon+" "+msg, 4, width, msgStyle)...)
 
 			if hint := components.FormatQuotaErrorHint(*p.Error, p.Provider); hint != "" {
 				out = append(out, wrapLineWidth("    "+hint, 4, width, lineDim)...)

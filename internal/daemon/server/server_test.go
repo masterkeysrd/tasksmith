@@ -1179,12 +1179,13 @@ func TestWorkspaceRouterSettingsEndpoints(t *testing.T) {
 	commit := api.DefaultCommitAttribution
 	pr := ""
 	tips := true
+	icons := api.DefaultIconsMode
 
 	mock := &mockBackend{
 		settingsResp: &api.SettingsResponse{
 			Global: api.Settings{
 				Attribution: &api.AttributionSettings{Commit: &commit},
-				CLI:         &api.CLISettings{Tips: &tips},
+				CLI:         &api.CLISettings{Tips: &tips, Icons: &icons},
 			},
 			Effective: api.Settings{
 				Attribution: &api.AttributionSettings{Commit: &commit, PR: &pr},
@@ -1192,13 +1193,14 @@ func TestWorkspaceRouterSettingsEndpoints(t *testing.T) {
 					Features: map[string]bool{"mermaid": true, "math": true},
 					Append:   []string{},
 				},
-				CLI:   &api.CLISettings{Tips: &tips},
+				CLI:   &api.CLISettings{Tips: &tips, Icons: &icons},
 				Shell: &api.ShellSettings{Program: new(api.DefaultShell)},
 			},
 			Defaults: api.SettingsDefaults{
 				CommitAttribution: api.DefaultCommitAttribution,
 				PRAttribution:     api.DefaultPRAttribution,
 				TipsDefault:       true,
+				IconsDefault:      api.DefaultIconsMode,
 				ShellDefault:      api.DefaultShell,
 			},
 			Paths: api.SettingsPaths{

@@ -31,9 +31,10 @@ const (
 
 // Context captures live workspace and session signals used to filter tips.
 type Context struct {
-	HasAgentsMD  bool
-	WarningCount int
-	HasHistory   bool
+	HasAgentsMD       bool
+	WarningCount      int
+	HasHistory        bool
+	UsingIconFallback bool
 }
 
 // Tip describes a single interactive CLI hint and its optional eligibility filter.
@@ -273,5 +274,11 @@ var defaultCatalog = []Tip{
 	{
 		ID:   "subagents",
 		Text: "Run /subagents to inspect live delegated workers, view their output, or cancel background runs.",
+	},
+	{
+		ID: "icons-nerd-font",
+		Text: "Using Unicode fallback icons — install a Nerd Font (e.g. JetBrainsMono NF) " +
+			"and set cli.icons in /settings for rich icons.",
+		Filter: func(ctx Context) bool { return ctx.UsingIconFallback },
 	},
 }

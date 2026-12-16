@@ -11,6 +11,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
+	"github.com/masterkeysrd/tasksmith/internal/ui/components/icon"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
@@ -19,6 +20,7 @@ func sampleSettingsResponse() api.SettingsResponse {
 	prGlobal := api.DefaultPRAttribution
 	commitProj := ""
 	tipsGlobal := true
+	iconsGlobal := api.DefaultIconsMode
 	shellGlobal := "pwsh"
 
 	return api.SettingsResponse{
@@ -31,7 +33,7 @@ func sampleSettingsResponse() api.SettingsResponse {
 				Features: map[string]bool{"mermaid": false},
 				Append:   []string{"Global instruction one."},
 			},
-			CLI:   &api.CLISettings{Tips: &tipsGlobal},
+			CLI:   &api.CLISettings{Tips: &tipsGlobal, Icons: &iconsGlobal},
 			Shell: &api.ShellSettings{Program: &shellGlobal},
 		},
 		Project: api.Settings{
@@ -52,7 +54,7 @@ func sampleSettingsResponse() api.SettingsResponse {
 				Features: map[string]bool{"mermaid": true, "math": true},
 				Append:   []string{"Global instruction one.", "Project instruction one."},
 			},
-			CLI:   &api.CLISettings{Tips: &tipsGlobal},
+			CLI:   &api.CLISettings{Tips: &tipsGlobal, Icons: &iconsGlobal},
 			Shell: &api.ShellSettings{Program: &shellGlobal},
 		},
 		Defaults: api.SettingsDefaults{
@@ -71,6 +73,7 @@ func sampleSettingsResponse() api.SettingsResponse {
 				},
 			},
 			TipsDefault:  true,
+			IconsDefault: api.DefaultIconsMode,
 			ShellDefault: api.DefaultShell,
 		},
 		Paths: api.SettingsPaths{
@@ -158,6 +161,8 @@ func TestSettingsConfigEditorGeneralTabAndScopeSwitch(t *testing.T) {
 		"● default",
 		"inherited",
 		"Interactive CLI tips",
+		"Icons",
+		"auto (nerd)",
 		"global-only",
 		"Shell",
 		"pwsh",
@@ -364,12 +369,79 @@ func TestSettingsConfigEditorPromptsAndInstructionsAndEffectiveTabs(t *testing.T
 	app.Press(key.Key{Code: '4', Text: "4"})
 	app.WaitFor(func(txt string) bool {
 		return strings.Contains(txt, "[4 Effective]") &&
+			strings.Contains(txt, "Icons:") &&
+			strings.Contains(txt, "auto (nerd)") &&
 			strings.Contains(txt, "Shell:") &&
 			strings.Contains(txt, "pwsh") &&
 			strings.Contains(txt, "Prompt features") &&
 			strings.Contains(txt, "Appended instructions") &&
 			strings.Contains(txt, "Global instruction one.")
 	})
+}
+
+func TestSettingsConfigEditorIconsCycleAndReset(t *testing.T) {
+	t.Cleanup(func() { icon.SetMode(icon.ModeNerd) })
+	icon.SetMode(icon.ModeUnicode)
+
+	st := testStore(t)
+	rec := &settingsPatchRecorder{}
+
+	resp := sampleSettingsResponse()
+	app := renderSettingsEditor(t, st, SettingsConfigEditorProps{
+		Response: resp,
+		OnPatch:  rec.patch,
+	})
+
+	// Project scope locks cli.icons as global-only and shows "auto (unicode)".
+	out := app.Text()
+	if !strings.Contains(out, "auto (unicode)") {
+		t.Fatalf("expected auto (unicode) in General tab when resolved mode is unicode:\n%s", out)
+	}
+
+	app.Press(key.Key{Code: 's', Text: "s"})
+	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "scope: Project · [Global]") })
+
+	// Navigate to Icons row (index 3).
+	app.Press(key.Key{Code: key.KeyDown})
+	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "key: attribution.pr") })
+	app.Press(key.Key{Code: key.KeyDown})
+	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "key: cli.tips") })
+	app.Press(key.Key{Code: key.KeyDown})
+	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "key: cli.icons") })
+
+	// Cycling auto -> nerd -> unicode -> ascii -> auto.
+	app.Press(key.Key{Code: ' ', Text: " "})
+	app.WaitFor(func(_ string) bool { return rec.count() == 1 })
+
+	p := rec.last()
+	if p.Scope != api.ScopeGlobal ||
+		p.CLI == nil ||
+		!p.CLI.Icons.Set ||
+		p.CLI.Icons.Value == nil ||
+		*p.CLI.Icons.Value != string(api.IconModeNerd) {
+		t.Fatalf("expected first icons cycle to nerd, got %+v", p)
+	}
+
+	if got := nextIconMode(string(api.IconModeNerd)); got != string(api.IconModeUnicode) {
+		t.Fatalf("nextIconMode(nerd) = %q, want unicode", got)
+	}
+
+	if got := nextIconMode(string(api.IconModeUnicode)); got != string(api.IconModeASCII) {
+		t.Fatalf("nextIconMode(unicode) = %q, want ascii", got)
+	}
+
+	if got := nextIconMode(string(api.IconModeASCII)); got != string(api.IconModeAuto) {
+		t.Fatalf("nextIconMode(ascii) = %q, want auto", got)
+	}
+
+	// Reset cli.icons with 'r'.
+	app.Press(key.Key{Code: 'r', Text: "r"})
+	app.WaitFor(func(_ string) bool { return rec.count() == 2 })
+
+	p = rec.last()
+	if p.Scope != api.ScopeGlobal || p.CLI == nil || !p.CLI.Icons.Set || p.CLI.Icons.Value != nil {
+		t.Fatalf("unexpected cli.icons reset patch: %+v", p)
+	}
 }
 
 func TestSettingsConfigEditorShellCycleEditAndReset(t *testing.T) {
@@ -386,11 +458,13 @@ func TestSettingsConfigEditorShellCycleEditAndReset(t *testing.T) {
 		OnPatch:  rec.patch,
 	})
 
-	// Navigate to Shell row (index 3).
+	// Navigate to Shell row (index 4).
 	app.Press(key.Key{Code: key.KeyDown})
 	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "key: attribution.pr") })
 	app.Press(key.Key{Code: key.KeyDown})
 	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "key: cli.tips") })
+	app.Press(key.Key{Code: key.KeyDown})
+	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "key: cli.icons") })
 	app.Press(key.Key{Code: key.KeyDown})
 	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "key: shell.program") })
 

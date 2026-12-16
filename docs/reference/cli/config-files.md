@@ -54,7 +54,7 @@ Edit `~/.config/tasksmith/statusline.json` to configure the status line on the n
 | `mode` | Permission mode badge, e.g. `[accept edits]`. | `[edits]` for accept edits; other modes are unchanged. |
 | `model` | Active model with its provider when known, e.g. `Gemini 4 Neon (antigravity)`. | Model only; also used when space is tight. |
 | `effort` | Thinking setting, or `default effort` when the provider chooses. | Unchanged. |
-| `warnings` | Active workspace and MCP warning count (`⚠ N warnings`); hidden at zero. | `⚠ N` |
+| `warnings` | Active workspace and MCP warning count (warning icon + `N warnings`, e.g. `! N warnings`); hidden at zero. | Warning icon + `N` (e.g. `! N`). |
 | `context` | Context window usage, e.g. `Context 109.5k/400.0k (27%)`. | `27%` |
 | `cost` | Session cost, e.g. `Cost $0.42`. A leading `≥` means some calls had no pricing data. For subscription-billed models, shows remaining quota with a reset countdown when available, e.g. `Quota 94% (↻ 3h40m)`. | Amount or remaining quota, without the label or countdown. |
 | `tokens` | Session input and output tokens, e.g. `Tokens ↑128.4k ↓8.3k`. Input includes cached tokens. | `↑128.4k ↓8.3k` |
@@ -93,7 +93,8 @@ Optional JSON settings for daemon-wide runtime preferences and global CLI user p
     "pr": "*Generated with [TaskSmith](https://github.com/masterkeysrd/tasksmith)*"
   },
   "cli": {
-    "tips": true
+    "tips": true,
+    "icons": "auto"
   },
   "shell": {
     "program": "auto"
@@ -115,6 +116,7 @@ Optional JSON settings for daemon-wide runtime preferences and global CLI user p
 | `attribution.commit` | string (optional) | `""` (disabled) | Trailer appended to `git commit` guidance in the `bash` tool. Omit to inherit from global; set to `""` to explicitly disable and instruct agents not to add AI co-author trailers. |
 | `attribution.pr` | string (optional) | `""` (disabled) | Footer appended below a `---` rule in `gh pr create` guidance. Omit to inherit from global; set to `""` to explicitly disable PR attribution footers. |
 | `cli.tips` | boolean (optional) | `true` (enabled) | Global CLI preference controlling interactive tips above the composer (draft/streaming workflow hints plus idle-session `/compact` after 3m and `/clear` after 1h nudges). Toggled live with `/tips [on\|off]`. |
+| `cli.icons` | string (optional) | `"auto"` | Global CLI preference controlling terminal icon rendering: `"auto"`, `"nerd"`, `"unicode"`, or `"ascii"`. `"auto"` detects built-in Nerd Font terminals (Ghostty, WezTerm), Windows Terminal / kitty / Alacritty font configs, and locally installed Nerd Fonts, falling back to single-cell BMP Unicode over SSH, on `dumb`/`linux` terminals, or when no Nerd Font is found. |
 | `shell.program` | string (optional) | `"auto"` | Shell executable preference used by the `bash` tool: `"auto"`, `"pwsh"`, `"powershell"`, `"git-bash"`, or a custom executable name/path. On Windows, `"auto"` probes `pwsh.exe` → `powershell.exe` → Git Bash (excluding WSL `System32\bash.exe`); on Unix, `"auto"` uses `sh -c`. Can be overridden per process with `TASKSMITH_SHELL`. |
 | `prompts.features` | `map[string]bool` (optional) | `{"mermaid": true, "math": true}` | Per-feature toggles for built-in `<output_capabilities>` guidance injected into top-level human-facing session system prompts (`mermaid` fenced diagrams and `math` LaTeX notation). Omitted keys inherit from global or built-in defaults; set a key to `false` to disable it. Unknown keys are ignored. |
 | `prompts.append` | `string[]` (optional) | `[]` | Extra user-supplied instructions injected into top-level human-facing session system prompts inside `<user_instructions>`. Blank entries are skipped; global and project entries are trimmed and concatenated in scope order (global then project). |

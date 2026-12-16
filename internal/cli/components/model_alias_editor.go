@@ -13,6 +13,7 @@ import (
 	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
+	"github.com/masterkeysrd/tasksmith/internal/ui/components/icon"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
@@ -77,6 +78,7 @@ type ModelAliasEditorProps struct {
 // staged set to the owning manifest, Esc cancels.
 var ModelAliasEditor = kx.FC("ModelAliasEditor", func(props ModelAliasEditorProps) kx.Node {
 	sheet := styles.Use(NewModelAliasEditorStyles)
+	warnIcon := icon.UseGlyph(icon.WarningGlyph)
 	staged, setStaged := kx.UseStateFunc(func() aliasEditorStaged {
 		return aliasEditorStaged{toggles: map[string]bool{}}
 	})
@@ -122,7 +124,7 @@ var ModelAliasEditor = kx.FC("ModelAliasEditor", func(props ModelAliasEditorProp
 			return ""
 		}
 
-		return "⚠ duplicate on " + strings.Join(others, ", ")
+		return warnIcon + " duplicate on " + strings.Join(others, ", ")
 	}
 
 	// buildRows composes the checklist from live assignments plus staged
@@ -146,10 +148,10 @@ var ModelAliasEditor = kx.FC("ModelAliasEditor", func(props ModelAliasEditorProp
 				hasDefaultOwner := strings.TrimSpace(a.Provider) != ""
 				switch {
 				case a.WorkspaceDefault:
-					row.state = "⚠ WORKSPACE.md overrides @default"
+					row.state = warnIcon + " WORKSPACE.md overrides @default"
 					row.warn = true
 				case owned && hasDefaultOwner && (a.Provider != props.Provider || a.Model != props.ModelID):
-					row.state = "⚠ " + a.Provider + "/" + a.Model + " wins @default — saving moves it here"
+					row.state = warnIcon + " " + a.Provider + "/" + a.Model + " wins @default — saving moves it here"
 					row.warn = true
 				case owned:
 					row.state = "assigned to this model"
@@ -183,7 +185,7 @@ var ModelAliasEditor = kx.FC("ModelAliasEditor", func(props ModelAliasEditorProp
 			row.checked = checked
 			switch {
 			case a.WorkspaceDefault:
-				row.state = "⚠ WORKSPACE.md overrides @" + std.Name
+				row.state = warnIcon + " WORKSPACE.md overrides @" + std.Name
 				row.warn = true
 			case owned && !a.Duplicate:
 				row.state = "assigned to this model"
@@ -219,7 +221,7 @@ var ModelAliasEditor = kx.FC("ModelAliasEditor", func(props ModelAliasEditorProp
 
 			row := aliasEditorRow{alias: a.Alias, checked: checked, state: "assigned to this model"}
 			if a.WorkspaceDefault {
-				row.state = "⚠ WORKSPACE.md overrides @" + a.Alias
+				row.state = warnIcon + " WORKSPACE.md overrides @" + a.Alias
 				row.warn = true
 			} else if dup := duplicateText(a); dup != "" {
 				if checked {
@@ -244,7 +246,7 @@ var ModelAliasEditor = kx.FC("ModelAliasEditor", func(props ModelAliasEditorProp
 				// leaves it with the current owner.
 				switch {
 				case a.WorkspaceDefault:
-					row.state = "⚠ WORKSPACE.md overrides @" + name
+					row.state = warnIcon + " WORKSPACE.md overrides @" + name
 					row.warn = true
 				case row.checked:
 					row.state = "moves from " + a.Provider + "/" + a.Model

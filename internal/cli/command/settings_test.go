@@ -16,6 +16,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	coretestutils "github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
+	"github.com/masterkeysrd/tasksmith/internal/ui/components/icon"
 )
 
 type settingsFixture struct {
@@ -29,11 +30,12 @@ func settingsFixtureResponse() api.SettingsResponse {
 	commit := api.DefaultCommitAttribution
 	pr := ""
 	tips := true
+	icons := api.DefaultIconsMode
 
 	return api.SettingsResponse{
 		Global: api.Settings{
 			Attribution: &api.AttributionSettings{Commit: &commit},
-			CLI:         &api.CLISettings{Tips: &tips},
+			CLI:         &api.CLISettings{Tips: &tips, Icons: &icons},
 		},
 		Effective: api.Settings{
 			Attribution: &api.AttributionSettings{Commit: &commit, PR: &pr},
@@ -41,7 +43,7 @@ func settingsFixtureResponse() api.SettingsResponse {
 				Features: map[string]bool{"mermaid": true, "math": true},
 				Append:   []string{},
 			},
-			CLI: &api.CLISettings{Tips: &tips},
+			CLI: &api.CLISettings{Tips: &tips, Icons: &icons},
 		},
 		Defaults: api.SettingsDefaults{
 			CommitAttribution: api.DefaultCommitAttribution,
@@ -50,7 +52,8 @@ func settingsFixtureResponse() api.SettingsResponse {
 				{Name: "mermaid", DefaultEnabled: true, Description: "Mermaid diagrams"},
 				{Name: "math", DefaultEnabled: true, Description: "LaTeX math"},
 			},
-			TipsDefault: true,
+			TipsDefault:  true,
+			IconsDefault: api.DefaultIconsMode,
 		},
 		Paths: api.SettingsPaths{
 			Global:  "~/.config/tasksmith/settings.json",
@@ -114,16 +117,46 @@ func (f *settingsFixture) RoundTrip(req *http.Request) (*http.Response, error) {
 
 		f.patches = append(f.patches, patch)
 
-		if patch.CLI != nil && patch.CLI.Tips.Set {
-			var next bool
-			if patch.CLI.Tips.Value != nil {
-				next = *patch.CLI.Tips.Value
-			} else {
-				next = f.response.Defaults.TipsDefault
+		if patch.CLI != nil {
+			if patch.CLI.Tips.Set {
+				var next bool
+				if patch.CLI.Tips.Value != nil {
+					next = *patch.CLI.Tips.Value
+				} else {
+					next = f.response.Defaults.TipsDefault
+				}
+
+				if f.response.Global.CLI == nil {
+					f.response.Global.CLI = &api.CLISettings{}
+				}
+
+				if f.response.Effective.CLI == nil {
+					f.response.Effective.CLI = &api.CLISettings{}
+				}
+
+				f.response.Global.CLI.Tips = &next
+				f.response.Effective.CLI.Tips = &next
 			}
 
-			f.response.Global.CLI = &api.CLISettings{Tips: &next}
-			f.response.Effective.CLI = &api.CLISettings{Tips: &next}
+			if patch.CLI.Icons.Set {
+				var next string
+				if patch.CLI.Icons.Value != nil {
+					next = *patch.CLI.Icons.Value
+				} else {
+					next = f.response.Defaults.IconsDefault
+				}
+
+				if f.response.Global.CLI == nil {
+					f.response.Global.CLI = &api.CLISettings{}
+				}
+
+				if f.response.Effective.CLI == nil {
+					f.response.Effective.CLI = &api.CLISettings{}
+				}
+
+				f.response.Global.CLI.Icons = &next
+				f.response.Effective.CLI.Icons = &next
+			}
 		}
 
 		return sandboxJSONResponse(http.StatusOK, f.response.Clone())
@@ -215,5 +248,41 @@ func TestSettingsBrowserSyncsTipsAndHandlesErrorsAndClose(t *testing.T) {
 	app.Press(key.Key{Code: key.KeyEscape})
 	app.WaitFor(func(_ string) bool {
 		return len(st.Transcript.Get().Items) > 0
+	})
+}
+
+func TestSettingsBrowserSyncsIconsModeLive(t *testing.T) {
+	t.Cleanup(func() { icon.SetMode(icon.ModeNerd) })
+	t.Setenv("SSH_CONNECTION", "10.0.0.1 22 10.0.0.2 22")
+
+	st := testStore(t)
+	coretestutils.SetupXDG(t, "settings-browser-icons")
+	newSettingsFixture(t, st)
+
+	view := controller.Provider(st, SettingsBrowser.Props(SlotProps{SlotID: "slot-settings-icons"}))
+	app := testutils.StartApp(t, view, 100, 30)
+	t.Cleanup(app.Stop)
+
+	app.WaitFor(func(txt string) bool {
+		return strings.Contains(txt, "Settings") && strings.Contains(txt, "Icons")
+	})
+
+	app.WaitFor(func(_ string) bool {
+		return st.App.Get().UsingIconFallback && icon.ResolvedMode() == icon.ModeUnicode
+	})
+
+	// Switch to Global, move to Icons, cycle auto -> nerd.
+	app.Press(key.Key{Code: 's', Text: "s"})
+	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "scope: Project · [Global]") })
+	app.Press(key.Key{Code: key.KeyDown})
+	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "key: attribution.pr") })
+	app.Press(key.Key{Code: key.KeyDown})
+	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "key: cli.tips") })
+	app.Press(key.Key{Code: key.KeyDown})
+	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "key: cli.icons") })
+	app.Press(key.Key{Code: ' ', Text: " "})
+
+	app.WaitFor(func(_ string) bool {
+		return icon.ResolvedMode() == icon.ModeNerd && !st.App.Get().UsingIconFallback
 	})
 }

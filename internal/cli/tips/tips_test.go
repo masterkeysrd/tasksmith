@@ -76,6 +76,18 @@ func TestContextFiltering(t *testing.T) {
 	if !hasID(activeWithAll, "changes-revert") {
 		t.Fatal("expected /changes & /revert tip included when HasHistory is true")
 	}
+
+	if hasID(activeWithAll, "icons-nerd-font") {
+		t.Fatal("expected icons-nerd-font tip hidden when UsingIconFallback is false")
+	}
+
+	withFallback := sel.Eligible(tips.Context{
+		HasAgentsMD:       true,
+		UsingIconFallback: true,
+	})
+	if !hasID(withFallback, "icons-nerd-font") {
+		t.Fatal("expected icons-nerd-font tip included when UsingIconFallback is true")
+	}
 }
 
 func TestSelectorAvoidsConsecutiveRepeats(t *testing.T) {

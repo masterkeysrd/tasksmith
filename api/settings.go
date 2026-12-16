@@ -8,6 +8,30 @@ import (
 // global settings.json.
 const DefaultTipsEnabled = true
 
+// DefaultIconsMode is the built-in default for cli.icons when unset in
+// global settings.json.
+const DefaultIconsMode = "auto"
+
+// IconMode configures icon rendering in the CLI.
+type IconMode string
+
+const (
+	IconModeAuto    IconMode = "auto"
+	IconModeNerd    IconMode = "nerd"
+	IconModeUnicode IconMode = "unicode"
+	IconModeASCII   IconMode = "ascii"
+)
+
+// Valid reports whether m is a supported icon mode.
+func (m IconMode) Valid() bool {
+	switch m {
+	case IconModeAuto, IconModeNerd, IconModeUnicode, IconModeASCII:
+		return true
+	default:
+		return false
+	}
+}
+
 // DefaultShell is the built-in default for shell when unset in settings.json.
 const DefaultShell = "auto"
 
@@ -22,17 +46,10 @@ type Settings struct {
 
 // Clone returns a deep copy of s.
 func (s Settings) Clone() Settings {
-	var cliCopy *CLISettings
-	if s.CLI != nil {
-		cliCopy = &CLISettings{
-			Tips: cloneBoolPtr(s.CLI.Tips),
-		}
-	}
-
 	return Settings{
 		Attribution: s.Attribution.Clone(),
 		Prompts:     s.Prompts.Clone(),
-		CLI:         cliCopy,
+		CLI:         s.CLI.Clone(),
 		Shell:       s.Shell.Clone(),
 	}
 }
@@ -51,6 +68,7 @@ type SettingsDefaults struct {
 	PRAttribution     string              `json:"pr_attribution"`
 	PromptFeatures    []PromptFeatureInfo `json:"prompt_features"`
 	TipsDefault       bool                `json:"tips_default"`
+	IconsDefault      string              `json:"icons_default"`
 	ShellDefault      string              `json:"shell_default"`
 }
 
@@ -82,6 +100,7 @@ func (r SettingsResponse) Clone() SettingsResponse {
 			PRAttribution:     r.Defaults.PRAttribution,
 			PromptFeatures:    slices.Clone(r.Defaults.PromptFeatures),
 			TipsDefault:       r.Defaults.TipsDefault,
+			IconsDefault:      r.Defaults.IconsDefault,
 			ShellDefault:      r.Defaults.ShellDefault,
 		},
 		Paths: r.Paths,
@@ -108,7 +127,8 @@ type PromptsPatch struct {
 
 // CLIPatch describes partial updates to global "cli" preferences.
 type CLIPatch struct {
-	Tips PatchValue[bool] `json:"tips,omitzero"`
+	Tips  PatchValue[bool]   `json:"tips,omitzero"`
+	Icons PatchValue[string] `json:"icons,omitzero"`
 }
 
 // ShellPatch describes partial updates to a scope's "shell" object.

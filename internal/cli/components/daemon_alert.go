@@ -11,6 +11,7 @@ import (
 	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
+	"github.com/masterkeysrd/tasksmith/internal/ui/components/icon"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
@@ -45,6 +46,7 @@ func NewDaemonAlertStyles(s *theme.Scheme) DaemonAlertStyles {
 var DaemonAlert = kx.FC("DaemonAlert", func(_ kx.NoProps) kx.Node {
 	conn := state.UseDaemonConnection()
 	sheet := styles.Use(NewDaemonAlertStyles)
+	warnIcon := icon.UseGlyph(icon.WarningGlyph)
 
 	if state.UseHasActiveSlot() {
 		return nil
@@ -60,7 +62,7 @@ var DaemonAlert = kx.FC("DaemonAlert", func(_ kx.NoProps) kx.Node {
 	switch conn.Status {
 	case state.DaemonDisconnected:
 		tone = uicomponents.ToneError
-		line1Text = "⚠ Brain Daemon is offline"
+		line1Text = warnIcon + " Brain Daemon is offline"
 		title = sheet.ErrorTitle
 
 		switch {

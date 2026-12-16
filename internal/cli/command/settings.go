@@ -60,6 +60,7 @@ var SettingsBrowser = kx.FC("SettingsBrowser", func(props SlotProps) kx.Node {
 
 		setErrMsg("")
 		st.App.Update(kites.Bind((*state.AppState).SetTipsEnabled, resp.Effective.CLI.TipsEnabled()))
+		state.ApplyIconMode(st.App, resp.Effective.CLI.IconsMode())
 	})
 
 	kx.UseEffect(func() {
@@ -82,6 +83,7 @@ var SettingsBrowser = kx.FC("SettingsBrowser", func(props SlotProps) kx.Node {
 		}
 
 		st.App.Update(kites.Bind((*state.AppState).SetTipsEnabled, settingsQuery.Data.Effective.CLI.TipsEnabled()))
+		state.ApplyIconMode(st.App, settingsQuery.Data.Effective.CLI.IconsMode())
 	},
 		st,
 		c == nil,
@@ -89,6 +91,7 @@ var SettingsBrowser = kx.FC("SettingsBrowser", func(props SlotProps) kx.Node {
 		settingsQuery.IsError,
 		settingsQuery.Error,
 		settingsQuery.Data.Effective.CLI.TipsEnabled(),
+		settingsQuery.Data.Effective.CLI.IconsMode(),
 	)
 
 	if c == nil {

@@ -14,20 +14,25 @@ type FileIconProps struct {
 	IsDir bool
 }
 
-// FileIcon resolves a Nerd Font icon dynamically by the given file path.
-// It relies on the go-nf library's internal map-lookup cache (which is O(1) and extremely fast),
-// and falls back to a default file icon if no matching icon is found.
+// FileIcon resolves a file or directory icon dynamically for the active icon mode.
+// In ModeNerd it uses the go-nf O(1) cache; in ModeUnicode and ModeASCII it
+// renders deterministic fallback glyphs without Private Use Area runes.
 var FileIcon = kx.FC("FileIcon", func(props FileIconProps) kx.Node {
 	t := theme.UseTheme()
+	mode := UseMode()
 	dark := t.Type != "light"
 
 	if props.IsDir {
-		return term.Span.Style(style.S().Foreground(t.Color.Text.Secondary), Directory)
+		return term.Span.Style(style.S().Foreground(t.Color.Text.Secondary), Directory())
+	}
+
+	if mode != ModeNerd {
+		return term.Span.Style(style.S().Foreground(t.Color.Text.Secondary), File())
 	}
 
 	res := neo.ByPath(props.Path)
 	if res == nil {
-		return term.Span.Style(style.S().Foreground(t.Color.Text.Secondary), File)
+		return term.Span.Style(style.S().Foreground(t.Color.Text.Secondary), File())
 	}
 
 	return term.Span.Style(style.S().Foreground(res.Color(dark)), kx.Text(res.String()))

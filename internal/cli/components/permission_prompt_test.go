@@ -428,7 +428,7 @@ func TestPermissionPromptUnsandboxedDescriptionAndWarningOrder(t *testing.T) {
 	descriptionIndex := strings.Index(out, description)
 	commandIndex := strings.Index(out, "bash · go test ./...")
 
-	warningIndex := strings.Index(out, "⚠ UNSANDBOXED")
+	warningIndex := strings.Index(out, "󰀦 UNSANDBOXED")
 	if titleIndex < 0 || descriptionIndex < 0 || commandIndex < 0 || warningIndex < 0 {
 		t.Fatalf("missing permission details:\n%s", out)
 	}

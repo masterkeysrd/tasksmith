@@ -296,7 +296,7 @@ func TestSandboxConfigEditorUnavailableRemediation(t *testing.T) {
 	app := renderSandboxEditor(t, st, SandboxConfigEditorProps{Response: resp})
 	out := app.Text()
 
-	if !strings.Contains(out, "Host backend:      ⚠ bubblewrap unavailable") {
+	if !strings.Contains(out, "Host backend:      󰀦 bubblewrap unavailable") {
 		t.Fatalf("expected backend warning in output:\n%s", out)
 	}
 
@@ -351,7 +351,7 @@ func TestSandboxConfigEditorTrustBanner(t *testing.T) {
 	app := renderSandboxEditor(t, st, SandboxConfigEditorProps{Response: resp})
 	out := app.Text()
 
-	if !strings.Contains(out, "Workspace trust:   ⚠ untrusted (unsandboxed execution disabled)") {
+	if !strings.Contains(out, "Workspace trust:   󰀦 untrusted (unsandboxed execution disabled)") {
 		t.Fatalf("expected untrusted banner in output:\n%s", out)
 	}
 }
@@ -580,8 +580,8 @@ func TestSandboxConfigEditorLockedKnobRefused(t *testing.T) {
 	app.Press(key.Key{Code: key.KeyDown})
 
 	out := app.WaitFor(func(s string) bool { return strings.Contains(s, "key: failIfUnavailable") })
-	if !strings.Contains(out, "locked (global scope pins it on)") {
-		t.Fatalf("expected project failIfUnavailable row:\n%s", out)
+	if !strings.Contains(out, "locked (global scope pins it on)") || strings.Contains(out, "🔒") {
+		t.Fatalf("expected emoji-free locked failIfUnavailable row:\n%s", out)
 	}
 
 	app.Press(key.Key{Code: key.KeyEnter})
@@ -779,7 +779,7 @@ func TestSandboxConfigEditorExcludedTabInactiveWarning(t *testing.T) {
 	app := renderSandboxEditor(t, st, SandboxConfigEditorProps{Response: resp})
 	app.Press(key.Key{Code: key.KeyTab})
 	app.WaitFor(func(s string) bool {
-		return strings.Contains(s, "⚠ Inactive: \"Allow unsandboxed\" is off")
+		return strings.Contains(s, "󰀦 Inactive: \"Allow unsandboxed\" is off")
 	})
 }
 

@@ -25,7 +25,7 @@ func TestDaemonAlert(t *testing.T) {
 	st.App.Update(kites.Bind((*state.AppState).SetDaemonStatus, state.DaemonDisconnected))
 
 	got := render(DaemonAlert())
-	if !strings.Contains(got, "┃ ⚠ Brain Daemon is offline") {
+	if !strings.Contains(got, "┃ 󰀦 Brain Daemon is offline") {
 		t.Fatalf("expected offline alert title with thick left border, got %q", got)
 	}
 

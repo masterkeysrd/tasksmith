@@ -607,7 +607,7 @@ func TestQuotaLinesErrorsAndMixedProviders(t *testing.T) {
 
 		for _, want := range []string{
 			"antigravity · dev@example.com",
-			`⚠ Provider "antigravity" requires sign-in.`,
+			`󰀦 Provider "antigravity" requires sign-in.`,
 			"Run /login antigravity",
 		} {
 			if !strings.Contains(out, want) {
@@ -645,7 +645,7 @@ func TestQuotaLinesErrorsAndMixedProviders(t *testing.T) {
 
 		for _, want := range []string{
 			"antigravity",
-			"⚠ Quota request timed out.",
+			"󰀦 Quota request timed out.",
 			"Check your network connection and retry.",
 			"copilot",
 			"80%",

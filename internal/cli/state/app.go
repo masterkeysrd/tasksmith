@@ -15,6 +15,7 @@ var AppCtx = kites.NewContext(AppState{
 	Hint:         DefaultHint,
 	DaemonStatus: DaemonConnected,
 	TipsEnabled:  true,
+	IconMode:     api.DefaultIconsMode,
 })
 
 func NewApp() *kites.Store[AppState] {
@@ -54,6 +55,9 @@ type AppState struct {
 	RecalledDraftSeq   uint64
 	RecalledDraft      *RecalledDraft
 	TipsEnabled        bool
+	IconMode           string
+	ResolvedIconMode   string
+	UsingIconFallback  bool
 }
 
 // UseApp subscribes a component to a selection from AppState.
@@ -121,14 +125,17 @@ func UseDaemonStatus() DaemonStatus {
 
 func (s *AppState) ResetApp() {
 	*s = AppState{
-		Hint:             DefaultHint,
-		Version:          s.Version,
-		Workspace:        s.Workspace,
-		Branch:           s.Branch,
-		DaemonStatus:     DaemonConnected,
-		OnboardingSeq:    s.OnboardingSeq,
-		RecalledDraftSeq: s.RecalledDraftSeq,
-		TipsEnabled:      s.TipsEnabled,
+		Hint:              DefaultHint,
+		Version:           s.Version,
+		Workspace:         s.Workspace,
+		Branch:            s.Branch,
+		DaemonStatus:      DaemonConnected,
+		OnboardingSeq:     s.OnboardingSeq,
+		RecalledDraftSeq:  s.RecalledDraftSeq,
+		TipsEnabled:       s.TipsEnabled,
+		IconMode:          s.IconMode,
+		ResolvedIconMode:  s.ResolvedIconMode,
+		UsingIconFallback: s.UsingIconFallback,
 	}
 }
 
@@ -190,6 +197,19 @@ func (s *AppState) SetTipsEnabled(enabled bool) {
 // UseTipsEnabled subscribes a component to whether interactive CLI tips are enabled.
 func UseTipsEnabled() bool {
 	return UseApp(AppState.SelectTipsEnabled)
+}
+
+func (s *AppState) SetIconState(configured, resolved string, usingFallback bool) {
+	s.IconMode = configured
+	s.ResolvedIconMode = resolved
+	s.UsingIconFallback = usingFallback
+}
+
+func (s AppState) SelectUsingIconFallback() bool { return s.UsingIconFallback }
+
+// UseUsingIconFallback subscribes a component to whether auto icon detection fell back to unicode.
+func UseUsingIconFallback() bool {
+	return UseApp(AppState.SelectUsingIconFallback)
 }
 
 func (s *AppState) SetHeaderMeta(version, workspace, branch string) {

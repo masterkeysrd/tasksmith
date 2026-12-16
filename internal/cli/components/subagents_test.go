@@ -314,7 +314,7 @@ func TestSubagentAlert(t *testing.T) {
 	st.Session.Update(kites.Bind((*state.SessionState).UpsertSubagent, subPerm))
 
 	got := render(SubagentAlert())
-	if !strings.Contains(got, "┃ ⚠ Subagent @explore (Install dependencies) requires permission") {
+	if !strings.Contains(got, "┃ 󰀦 Subagent @explore (Install dependencies) requires permission") {
 		t.Fatalf("expected permission warning line with thick left border, got %q", got)
 	}
 
@@ -354,7 +354,7 @@ func TestSubagentAlert(t *testing.T) {
 	st.Session.Update(kites.Bind((*state.SessionState).UpsertSubagent, subQuestion))
 
 	got = render(SubagentAlert())
-	if !strings.Contains(got, "⚠ Subagent @general (Configure database) is waiting for an answer") {
+	if !strings.Contains(got, "󰀦 Subagent @general (Configure database) is waiting for an answer") {
 		t.Fatalf("expected question warning line, got %q", got)
 	}
 
