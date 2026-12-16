@@ -560,10 +560,11 @@ func literalCdTarget(cmd ParsedCommand) bool {
 	if len(cmd.Args) == 0 {
 		return true
 	}
+
 	target := cmd.Args[0]
 
 	return target != "" && !strings.HasPrefix(target, "-") && !strings.ContainsAny(target, "*?[{}") &&
-		(!strings.HasPrefix(target, "~") || target == "~" || strings.HasPrefix(target, "~/"))
+		(!strings.HasPrefix(target, "~") || hasTildePrefix(target))
 }
 
 func (g *Guard) applyCdCommand(cmd ParsedCommand, state *trackerState) {
@@ -572,13 +573,13 @@ func (g *Guard) applyCdCommand(cmd ParsedCommand, state *trackerState) {
 		targetDir = cmd.Args[0]
 	}
 
-	if (targetDir == "~" || strings.HasPrefix(targetDir, "~/")) && g.homeDir == "" {
+	if hasTildePrefix(targetDir) && g.homeDir == "" {
 		state.isCWDUnknown = true
 		return
 	}
 
 	if !state.isCWDUnknown {
-		state.virtualCWD = fsutils.ExpandAndCleanPath(targetDir, state.virtualCWD, g.homeDir)
+		state.virtualCWD = g.resolveTarget(targetDir, state.virtualCWD)
 	}
 }
 
@@ -684,7 +685,7 @@ func (g *Guard) determineOperation(cmd ParsedCommand, state *trackerState) Opera
 	switch {
 	case forceExecUnknown:
 		action = api.ActionExec
-	case strings.Contains(effectiveExec, "/"):
+	case hasPathSep(effectiveExec):
 		action = api.ActionExec
 	case hasRule && effectiveExec == "sqlite3":
 		action = classifySqlite3(rule, effectiveCmd)
@@ -700,7 +701,7 @@ func (g *Guard) determineOperation(cmd ParsedCommand, state *trackerState) Opera
 	currRedir := &cmd
 	for currRedir != nil {
 		for _, redir := range currRedir.Redirects {
-			if !redir.IsDynamic && filepath.Clean(strings.TrimSpace(redir.Target)) == "/dev/null" {
+			if !redir.IsDynamic && fsutils.NormalizePath(redir.Target) == "/dev/null" {
 				continue
 			}
 
@@ -781,14 +782,14 @@ func (g *Guard) determineOperation(cmd ParsedCommand, state *trackerState) Opera
 			safety = api.SafetyUnknown
 		default:
 			pathToCheck := state.virtualCWD
-			if action == api.ActionExec && strings.Contains(effectiveExec, "/") {
+			if action == api.ActionExec && hasPathSep(effectiveExec) {
 				pathToCheck = g.resolveTarget(effectiveExec, state.virtualCWD)
 			}
 			safety = g.evaluatePath(pathToCheck, action)
 		}
 
 		pathToReport := state.virtualCWD
-		if action == api.ActionExec && strings.Contains(effectiveExec, "/") {
+		if action == api.ActionExec && hasPathSep(effectiveExec) {
 			pathToReport = g.resolveTarget(effectiveExec, state.virtualCWD)
 		}
 
@@ -832,7 +833,7 @@ func (g *Guard) determineOperation(cmd ParsedCommand, state *trackerState) Opera
 					}
 				}
 			case state.isCWDUnknown || check.isDynamic || check.path == "" ||
-				((check.path == "~" || strings.HasPrefix(check.path, "~/")) && g.homeDir == ""):
+				(hasTildePrefix(check.path) && g.homeDir == ""):
 				safety = api.SafetyUnknown
 			default:
 				resolved = g.resolveTarget(check.path, state.virtualCWD)
@@ -1283,7 +1284,7 @@ func looksLikePathTarget(t TargetArg) bool {
 		return false
 	}
 
-	return strings.Contains(p, "/") || strings.HasPrefix(p, ".") || strings.HasPrefix(p, "~")
+	return hasPathSep(p) || strings.HasPrefix(p, ".") || strings.HasPrefix(p, "~")
 }
 
 func matchPathFlag(
@@ -1386,6 +1387,7 @@ func (g *Guard) PathPosture(targetPath string) (insideWorkspace bool, protected 
 	if g.workspaceDir != "" {
 		insideWorkspace = fsutils.IsConfinedInsideDir(resolved, filepath.Clean(g.workspaceDir))
 	}
+
 	protected = guard.IsProtectedTarget(resolved, g.workspaceDir, g.homeDir)
 
 	return insideWorkspace, protected
@@ -1544,7 +1546,8 @@ func TouchesProtectedPath(cmdStr, wsRoot, homeDir string) bool {
 		return false
 	}
 
-	wsClean := filepath.Clean(wsRoot)
+	wsClean := fsutils.NormalizePath(wsRoot)
+
 	var checkChain func(ch CommandChain) bool
 	checkChain = func(ch CommandChain) bool {
 		for _, p := range ch.Pipelines {
@@ -1601,6 +1604,26 @@ func commandTouchesProtectedPath(cmd ParsedCommand, wsClean, homeDir string) boo
 	return false
 }
 
+func isBareProtectedToken(token string) bool {
+	if guard.IsSecretEnvFile(token) || fsutils.NameEqual(token, "WORKSPACE.md") {
+		return true
+	}
+
+	for _, d := range guard.DefaultProtectedDirs {
+		if fsutils.NameEqual(token, d) {
+			return true
+		}
+	}
+
+	for _, f := range guard.ProtectedWorkspaceWriteFiles {
+		if fsutils.NameEqual(token, f) {
+			return true
+		}
+	}
+
+	return false
+}
+
 func tokenTouchesProtectedPath(token, wsClean, homeDir string) bool {
 	token = strings.TrimSpace(token)
 	if token == "" {
@@ -1616,15 +1639,12 @@ func tokenTouchesProtectedPath(token, wsClean, homeDir string) bool {
 		return false
 	}
 
-	isBareProtected := token == ".env" ||
-		strings.HasPrefix(token, ".env.") ||
-		token == "WORKSPACE.md" ||
-		slices.Contains(guard.DefaultProtectedDirs, token) ||
-		slices.Contains(guard.ProtectedWorkspaceWriteFiles, token)
+	isBareProtected := isBareProtectedToken(token)
 
-	if !strings.ContainsAny(token, "/~") && !isBareProtected {
+	if !hasPathSep(token) && !strings.Contains(token, "~") && !isBareProtected {
 		return false
 	}
+
 	resolved := fsutils.ExpandAndCleanPath(token, wsClean, homeDir)
 
 	return guard.IsProtectedTarget(resolved, wsClean, homeDir)
@@ -1678,6 +1698,7 @@ func ExtractScriptPaths(cmdStr string) []string {
 	}
 
 	var candidates []string
+
 	var collect func(ch CommandChain, cwd string, cwdKnown bool) (string, bool)
 	collect = func(ch CommandChain, cwd string, cwdKnown bool) (string, bool) {
 		for _, p := range ch.Pipelines {
@@ -1758,8 +1779,9 @@ func nextCwdFromArg(arg string, dyn bool, cwd string, cwdKnown bool) (string, bo
 		return "", false, true
 	}
 
-	if filepath.IsAbs(arg) || strings.HasPrefix(arg, "~") {
-		return filepath.Clean(arg), true, true
+	norm := fsutils.NormalizePath(arg)
+	if filepath.IsAbs(norm) || strings.HasPrefix(norm, "~") {
+		return norm, true, true
 	}
 
 	if !cwdKnown {
@@ -1767,18 +1789,24 @@ func nextCwdFromArg(arg string, dyn bool, cwd string, cwdKnown bool) (string, bo
 	}
 
 	if cwd == "" || cwd == "." {
-		return filepath.Clean(arg), true, true
+		return norm, true, true
 	}
 
-	return filepath.Clean(filepath.Join(cwd, arg)), true, true
+	return fsutils.ExpandAndCleanPath(arg, cwd, ""), true, true
 }
 
 func resolveChainScriptPath(cand, cwd string, cwdKnown bool) string {
-	if !cwdKnown || cwd == "" || cwd == "." || filepath.IsAbs(cand) || strings.HasPrefix(cand, "~") {
+	norm := fsutils.NormalizePath(cand)
+
+	if !cwdKnown || cwd == "" || cwd == "." || filepath.IsAbs(norm) || strings.HasPrefix(norm, "~") {
+		if filepath.IsAbs(norm) {
+			return norm
+		}
+
 		return cand
 	}
 
-	return filepath.ToSlash(filepath.Join(cwd, cand))
+	return fsutils.ExpandAndCleanPath(cand, cwd, "")
 }
 
 func isSystemBinaryPath(execName string) bool {
@@ -1822,12 +1850,13 @@ func scriptCandidateFromCommand(cmd ParsedCommand) string {
 		return curr.Args[0]
 	}
 
-	base := filepath.Base(execName)
+	execName, base := normalizeScriptExec(execName)
+
 	if isSystemBinaryPath(execName) {
 		if !scriptInterpreters[base] {
 			return ""
 		}
-	} else if strings.Contains(execName, "/") || strings.HasPrefix(execName, ".") {
+	} else if hasPathSep(execName) || strings.HasPrefix(execName, ".") {
 		return execName
 	}
 
@@ -2057,7 +2086,7 @@ func looksLikeScriptFile(arg string) bool {
 		return false
 	}
 
-	if strings.Contains(arg, "/") || strings.HasPrefix(arg, ".") {
+	if hasPathSep(arg) || strings.HasPrefix(arg, ".") {
 		return true
 	}
 

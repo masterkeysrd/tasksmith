@@ -2,7 +2,6 @@ package shellguard
 
 import (
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/masterkeysrd/tasksmith/api"
@@ -67,6 +66,7 @@ func cleanDirList(dirs []string, homeDir string) []string {
 		if d == "" {
 			continue
 		}
+
 		cleaned = append(cleaned, fsutils.ExpandAndCleanPath(d, "", homeDir))
 	}
 
@@ -78,16 +78,16 @@ func cleanDirList(dirs []string, homeDir string) []string {
 func New(cfg Config) *Guard {
 	wsDir := cfg.WorkspaceDir
 	if wsDir != "" {
-		wsDir = filepath.Clean(wsDir)
+		wsDir = fsutils.NormalizePath(wsDir)
 	}
 
 	homeDir := cfg.HomeDir
 	if homeDir == "" {
 		if h, err := os.UserHomeDir(); err == nil {
-			homeDir = filepath.Clean(h)
+			homeDir = fsutils.NormalizePath(h)
 		}
 	} else {
-		homeDir = filepath.Clean(homeDir)
+		homeDir = fsutils.NormalizePath(homeDir)
 	}
 
 	protected := cfg.ProtectedDirs

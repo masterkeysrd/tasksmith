@@ -147,6 +147,40 @@ func TestIsInsideDir(t *testing.T) {
 	}
 }
 
+func TestNormalizePathAndRelPath(t *testing.T) {
+	if got := NormalizePath(""); got != "" {
+		t.Errorf("NormalizePath(\"\") = %q, want \"\"", got)
+	}
+
+	if got := NormalizePath("   "); got != "" {
+		t.Errorf("NormalizePath(\"   \") = %q, want \"\"", got)
+	}
+
+	base := filepath.Join(string(filepath.Separator), "tmp", "base")
+	target := filepath.Join(base, "sub", "file.txt")
+
+	dirty := filepath.Join(base, "foo", "..", "bar") + string(filepath.Separator)
+	wantBar := filepath.Join(base, "bar")
+
+	if got := NormalizePath(dirty); got != wantBar {
+		t.Errorf("NormalizePath(%q) = %q, want %q", dirty, got, wantBar)
+	}
+
+	if !PathsEqual(dirty, wantBar) {
+		t.Error("expected PathsEqual to match equivalent cleaned paths")
+	}
+
+	rel, ok := RelPath(base, target)
+	if !ok || rel != filepath.Join("sub", "file.txt") {
+		t.Errorf("RelPath(%q, %q) = (%q, %t), want (%q, true)", base, target, rel, ok, filepath.Join("sub", "file.txt"))
+	}
+
+	sameRel, sameOK := RelPath(base, base)
+	if !sameOK || sameRel != "." {
+		t.Errorf("RelPath(%q, %q) = (%q, %t), want (\".\", true)", base, base, sameRel, sameOK)
+	}
+}
+
 func TestPortablePath(t *testing.T) {
 	home := filepath.Join(string(filepath.Separator), "mock", "home", "user")
 	root := filepath.Join(home, "project")
