@@ -19,6 +19,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
+	"github.com/masterkeysrd/tasksmith/internal/ui/components/icon"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 )
@@ -390,6 +391,7 @@ type ProviderStatusBadgeProps struct {
 }
 
 var ProviderStatusBadge = kx.FC("ProviderStatusBadge", func(props ProviderStatusBadgeProps) kx.Node {
+	warnIcon := icon.UseGlyph(icon.WarningGlyph)
 	badge := uicomponents.BadgeProps{Icon: "○", Tone: uicomponents.ToneMuted}
 
 	switch props.Status {
@@ -398,7 +400,7 @@ var ProviderStatusBadge = kx.FC("ProviderStatusBadge", func(props ProviderStatus
 	case "local":
 		badge.Icon, badge.Tone = "●", uicomponents.ToneAccent
 	case "missing_auth", "expired_auth", "invalid_auth", "invalid_config":
-		badge.Icon, badge.Tone = "⚠", uicomponents.ToneWarning
+		badge.Icon, badge.Tone = warnIcon, uicomponents.ToneWarning
 	}
 
 	return uicomponents.Badge.Props(badge)

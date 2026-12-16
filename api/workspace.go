@@ -175,7 +175,8 @@ func (a *AttributionSettings) Clone() *AttributionSettings {
 // CLISettings configures interactive CLI user preferences stored in
 // $XDG_CONFIG_HOME/tasksmith/settings.json under "cli".
 type CLISettings struct {
-	Tips *bool `json:"tips,omitempty"`
+	Tips  *bool   `json:"tips,omitempty"`
+	Icons *string `json:"icons,omitempty"`
 }
 
 // TipsEnabled reports whether interactive CLI tips are enabled, defaulting to
@@ -186,6 +187,39 @@ func (c *CLISettings) TipsEnabled() bool {
 	}
 
 	return *c.Tips
+}
+
+// IconsMode reports the configured CLI icon mode ("auto", "nerd", "unicode",
+// or "ascii"), defaulting to "auto" when unset or unrecognized.
+func (c *CLISettings) IconsMode() string {
+	if c == nil || c.Icons == nil {
+		return DefaultIconsMode
+	}
+
+	norm := strings.ToLower(strings.TrimSpace(*c.Icons))
+	if IconMode(norm).Valid() {
+		return norm
+	}
+
+	return DefaultIconsMode
+}
+
+// Clone returns a deep copy of c, or nil when c is nil.
+func (c *CLISettings) Clone() *CLISettings {
+	if c == nil {
+		return nil
+	}
+
+	out := &CLISettings{
+		Tips: cloneBoolPtr(c.Tips),
+	}
+
+	if c.Icons != nil {
+		v := *c.Icons
+		out.Icons = &v
+	}
+
+	return out
 }
 
 // ShellSettings configures the shell executable preference stored in

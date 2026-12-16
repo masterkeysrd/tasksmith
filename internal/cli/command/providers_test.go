@@ -353,7 +353,7 @@ func TestProvidersBrowserListsGroupsAndToggles(t *testing.T) {
 		t.Fatalf("scope group headings missing:\n%s", frame)
 	}
 
-	for _, want := range []string{"❯ ✔ prova Ready 2 models", "⚠ provb Needs sign-in 1 model"} {
+	for _, want := range []string{"❯ ✔ prova Ready 2 models", "󰀦 provb Needs sign-in 1 model"} {
 		found := false
 
 		for line := range strings.Lines(frame) {
@@ -1175,7 +1175,7 @@ func TestProvidersBrowserRendersInvalidConfigStatus(t *testing.T) {
 	}
 	env := mountProviderList(t, st, "broken")
 	frame := env.DumpText()
-	wantRow := "❯ ⚠ broken Invalid config 1 model"
+	wantRow := "❯ 󰀦 broken Invalid config 1 model"
 	found := false
 
 	for line := range strings.Lines(frame) {

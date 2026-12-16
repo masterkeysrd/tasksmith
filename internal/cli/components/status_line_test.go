@@ -16,6 +16,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
+	"github.com/masterkeysrd/tasksmith/internal/ui/components/icon"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
@@ -40,7 +41,7 @@ func TestDefaultStatusLine(t *testing.T) {
 
 	lines := testutils.TrimmedLines(out)
 	if len(lines) != 2 || !strings.HasPrefix(lines[0], state.DefaultHint) ||
-		!strings.HasSuffix(lines[0], "[accept edits]  Claude Sonnet  high  ⚠ 3 warnings") {
+		!strings.HasSuffix(lines[0], "[accept edits]  Claude Sonnet  high  󰀦 3 warnings") {
 		t.Fatalf("bad top row:\n%s", out)
 	}
 
@@ -53,7 +54,7 @@ func TestDefaultStatusLine(t *testing.T) {
 	out = testutils.Render(t, controller.Provider(st, StatusLine()), 24, 6)
 
 	lines = testutils.TrimmedLines(out)
-	if len(lines) != 2 || !strings.Contains(lines[0], "[edits]") || !strings.HasSuffix(lines[0], "⚠ 3") {
+	if len(lines) != 2 || !strings.Contains(lines[0], "[edits]") || !strings.HasSuffix(lines[0], "󰀦 3") {
 		t.Fatalf("mode and warnings must survive at a narrow width:\n%s", out)
 	}
 
@@ -73,7 +74,7 @@ func TestRestrictedStatusLine(t *testing.T) {
 		out := testutils.Render(t, controller.Provider(st, StatusLine()), width, 6)
 
 		row := testutils.TrimmedLines(out)[0]
-		if !strings.Contains(row, "⚠ restricted") || (width == 80 && !strings.Contains(row, "/setup")) {
+		if !strings.Contains(row, "󰀦 restricted") || (width == 80 && !strings.Contains(row, "/setup")) {
 			t.Fatal(out)
 		}
 	}
@@ -201,7 +202,7 @@ func TestStatusLineBadgeOpensWarnings(t *testing.T) {
 		100,
 		24,
 	)
-	if text := app.Text(); !strings.Contains(text, "⚠ 2 warnings") || !strings.Contains(text, security) ||
+	if text := app.Text(); !strings.Contains(text, "󰀦 2 warnings") || !strings.Contains(text, security) ||
 		strings.Contains(text, routine) {
 		t.Fatalf("expected both warnings counted but only the security warning in the transcript:\n%s", text)
 	}
@@ -341,11 +342,11 @@ func TestPlanStatusRowMeasuresTerminalCells(t *testing.T) {
 	fields := map[state.StatusLineSegmentID]statusField{
 		state.StatusLineHint:     {full: "開く開く開く開く"},
 		state.StatusLineMode:     {full: "[plan]"},
-		state.StatusLineWarnings: {full: "⚠ 1 warning", compact: "⚠ 1"},
+		state.StatusLineWarnings: {full: "󰀦 1 warning", compact: "󰀦 1"},
 	}
 
 	parts, gap := planStatusRow(20, false, row, fields, "")
-	if len(parts) != 3 || parts[0].text == fields[state.StatusLineHint].full || parts[2].text != "⚠ 1" {
+	if len(parts) != 3 || parts[0].text == fields[state.StatusLineHint].full || parts[2].text != "󰀦 1" {
 		t.Fatalf("expected compact warning and truncated wide hint, got %+v", parts)
 	}
 
@@ -356,5 +357,37 @@ func TestPlanStatusRowMeasuresTerminalCells(t *testing.T) {
 
 	if width > 20 {
 		t.Fatalf("planned row uses %d cells", width)
+	}
+}
+
+func TestStatusLineWarningIconModes(t *testing.T) {
+	t.Cleanup(func() { icon.SetMode(icon.ModeNerd) })
+
+	st := testStore(t)
+	st.Workspace.Update(func(w *state.WorkspaceState) {
+		w.SetRestricted(true)
+		w.SetWarnings(state.WorkspaceWarnings{Warnings: []string{"warn"}})
+	})
+
+	cases := []struct {
+		mode icon.Mode
+		want string
+	}{
+		{icon.ModeNerd, icon.WarningGlyph.Nerd},
+		{icon.ModeUnicode, "!"},
+		{icon.ModeASCII, "!"},
+	}
+
+	for _, tc := range cases {
+		icon.SetMode(tc.mode)
+
+		out := testutils.Render(t, controller.Provider(st, StatusLine()), 100, 6)
+		if strings.Contains(out, "⚠") {
+			t.Fatalf("mode %q rendered warning emoji:\n%s", tc.mode, out)
+		}
+
+		if !strings.Contains(out, tc.want+" restricted (/setup)") || !strings.Contains(out, tc.want+" 1 warning") {
+			t.Fatalf("mode %q missing expected warning glyph %q:\n%s", tc.mode, tc.want, out)
+		}
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
+	"github.com/masterkeysrd/tasksmith/internal/ui/components/icon"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
@@ -201,6 +202,7 @@ var SummaryUsageTab = kx.FC("SummaryUsageTab", func(scope usageTab) kx.Node {
 var QuotaUsageTab = kx.FC("QuotaUsageTab", func(_ kx.NoProps) kx.Node {
 	st := controller.Use()
 	_ = state.UseQuota()
+	_ = icon.UseMode()
 	winSize := term.UseViewportSize()
 	showModels, setShowModels := kx.UseState(false)
 	offset, setOffset := kx.UseState(0)

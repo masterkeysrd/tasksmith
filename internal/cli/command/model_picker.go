@@ -13,6 +13,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
+	"github.com/masterkeysrd/tasksmith/internal/ui/components/icon"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 )
@@ -279,11 +280,13 @@ type ModelQuotaDiagnosticRowProps struct {
 // provider's quota could not be fetched.
 var ModelQuotaDiagnosticRow = kx.FC("ModelQuotaDiagnosticRow", func(props ModelQuotaDiagnosticRowProps) kx.Node {
 	common := styles.UseCommon()
+	warnIcon := icon.UseGlyph(icon.WarningGlyph)
 
 	headline, hint, isAuth := modelQuotaDiagnosticText(
 		props.Model,
 		props.QuotaErrors,
 		props.QuotaLoadError,
+		warnIcon,
 	)
 	if headline == "" {
 		return nil
@@ -418,6 +421,7 @@ func modelQuotaDiagnosticText(
 	model api.Model,
 	quotaErrors map[string]api.QuotaError,
 	loadErr string,
+	warnIcon string,
 ) (headline, hint string, isAuth bool) {
 	if model.QuotaBilled {
 		if qe, ok := quotaErrors[model.Provider]; ok {
@@ -426,7 +430,7 @@ func modelQuotaDiagnosticText(
 				msg = "quota unavailable"
 			}
 
-			return fmt.Sprintf("  ⚠ %s quota: %s", model.Provider, msg),
+			return fmt.Sprintf("  %s %s quota: %s", warnIcon, model.Provider, msg),
 				formatQuotaHintLine(components.FormatQuotaErrorHint(qe, model.Provider)),
 				qe.Kind == api.QuotaErrorAuth
 		}
@@ -439,7 +443,7 @@ func modelQuotaDiagnosticText(
 				msg = "quota unavailable"
 			}
 
-			return fmt.Sprintf("  ⚠ %s quota: %s", prov, msg),
+			return fmt.Sprintf("  %s %s quota: %s", warnIcon, prov, msg),
 				formatQuotaHintLine(components.FormatQuotaErrorHint(qe, prov)),
 				qe.Kind == api.QuotaErrorAuth
 		}
@@ -448,13 +452,13 @@ func modelQuotaDiagnosticText(
 	if len(quotaErrors) > 1 {
 		names := slices.Sorted(maps.Keys(quotaErrors))
 
-		return fmt.Sprintf("  ⚠ Quota unavailable for %s — see /usage quotas", strings.Join(names, ", ")),
+		return fmt.Sprintf("  %s Quota unavailable for %s — see /usage quotas", warnIcon, strings.Join(names, ", ")),
 			"",
 			false
 	}
 
 	if loadErr != "" {
-		return "  ⚠ Could not check quota status: " + loadErr, "", false
+		return "  " + warnIcon + " Could not check quota status: " + loadErr, "", false
 	}
 
 	return "", "", false

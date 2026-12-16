@@ -10,58 +10,54 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
-// LspKindIcon resolves a Nerd Font icon and theme color for a given LSP symbol kind.
+type lspKindGlyphProps struct {
+	Glyph Glyph
+}
+
+var lspKindGlyph = kx.FC("LspKindGlyph", func(props lspKindGlyphProps) kx.Node {
+	return kx.Text(props.Glyph.For(UseMode()))
+})
+
+// LspKindIcon resolves a mode-aware icon and theme color for a given LSP symbol kind.
 func LspKindIcon(kind string, t *theme.Scheme) (kx.Node, color.Color) {
 	if t == nil {
 		t = theme.UseTheme()
 	}
-	var glyph string
-	var col color.Color
 
+	g, col := lspKindGlyphAndColor(kind, t)
+
+	return term.Span.Style(style.S().Foreground(col), lspKindGlyph.Props(lspKindGlyphProps{Glyph: g})), col
+}
+
+func lspKindGlyphAndColor(kind string, t *theme.Scheme) (Glyph, color.Color) {
 	switch strings.ToLower(kind) {
 	case "file":
-		glyph = "󰈔"
-		col = t.Color.Text.Primary
+		return Glyph{Nerd: "󰈔", Unicode: "▪", ASCII: "-"}, t.Color.Text.Primary
 	case "module", "namespace", "package":
-		glyph = "󰏗" // Package icon
-		col = t.Color.Icon.Info
+		return Glyph{Nerd: "󰏗", Unicode: "▪", ASCII: "#"}, t.Color.Icon.Info
 	case "class":
-		glyph = "󰠱" // Class
-		col = t.Color.Syntax.Type
+		return Glyph{Nerd: "󰠱", Unicode: "◆", ASCII: "C"}, t.Color.Syntax.Type
 	case "method":
-		glyph = "󰆧" // Method/cube
-		col = t.Color.Syntax.Function
+		return Glyph{Nerd: "󰆧", Unicode: "▸", ASCII: "m"}, t.Color.Syntax.Function
 	case "property", "field":
-		glyph = "󰫧" // Field
-		col = t.Color.Text.Secondary
+		return Glyph{Nerd: "󰫧", Unicode: "▪", ASCII: "p"}, t.Color.Text.Secondary
 	case "constructor":
-		glyph = "󰡱" // Constructor
-		col = t.Color.Syntax.Function
+		return Glyph{Nerd: "󰡱", Unicode: "◆", ASCII: "c"}, t.Color.Syntax.Function
 	case "enum":
-		glyph = "󰦻" // Enum
-		col = t.Color.Syntax.Type
+		return Glyph{Nerd: "󰦻", Unicode: "◆", ASCII: "E"}, t.Color.Syntax.Type
 	case "interface":
-		glyph = "󰓡" // Interface / Connection
-		col = t.Color.Icon.Info
+		return Glyph{Nerd: "󰓡", Unicode: "◎", ASCII: "I"}, t.Color.Icon.Info
 	case "function":
-		glyph = "󰊕" // Function
-		col = t.Color.Syntax.Function
+		return Glyph{Nerd: "󰊕", Unicode: "ƒ", ASCII: "f"}, t.Color.Syntax.Function
 	case "variable":
-		glyph = "󰆦" // Variable
-		col = t.Color.Syntax.Variable
+		return Glyph{Nerd: "󰆦", Unicode: "•", ASCII: "v"}, t.Color.Syntax.Variable
 	case "constant":
-		glyph = "󰏿" // Tag / Constant
-		col = t.Color.Syntax.Number
+		return Glyph{Nerd: "󰏿", Unicode: "κ", ASCII: "k"}, t.Color.Syntax.Number
 	case "struct":
-		glyph = "󰆼" // Struct / database/structure icon
-		col = t.Color.Syntax.Type
+		return Glyph{Nerd: "󰆼", Unicode: "◆", ASCII: "S"}, t.Color.Syntax.Type
 	case "typeparameter":
-		glyph = "󰗄" // Type parameter
-		col = t.Color.Syntax.Type
+		return Glyph{Nerd: "󰗄", Unicode: "τ", ASCII: "T"}, t.Color.Syntax.Type
 	default:
-		glyph = "󰚞" // Diamond
-		col = t.Color.Text.Muted
+		return Glyph{Nerd: "󰚞", Unicode: "◆", ASCII: "*"}, t.Color.Text.Muted
 	}
-
-	return term.Span.Style(style.S().Foreground(col), kx.Text(glyph)), col
 }

@@ -109,7 +109,7 @@ func TestWarningsView(t *testing.T) {
 	}))
 	st.Workspace.Update(kites.Bind((*state.WorkspaceState).SetMCPServers, []api.MCPServer{auth}))
 	app.WaitFor(func(out string) bool {
-		return strings.Contains(out, "2 unresolved") && strings.Contains(out, "❯ ⚠ Provider configuration warning") &&
+		return strings.Contains(out, "2 unresolved") && strings.Contains(out, "❯ 󰀦 Provider configuration warning") &&
 			strings.Contains(out, `MCP server "notes"`) && strings.Contains(out, "Fix: /mcp restart notes")
 	})
 
@@ -120,11 +120,11 @@ func TestWarningsView(t *testing.T) {
 		{key.Key{Code: 'j', Text: "j"}, key.Key{Code: 'k', Text: "k"}},
 		{key.Key{Code: 'n', Text: "n", Mod: key.ModCtrl}, key.Key{Code: 'p', Text: "p", Mod: key.ModCtrl}},
 	} {
-		if out := app.Press(keys.down); !strings.Contains(out, `❯ ⚠ MCP server "notes"`) {
+		if out := app.Press(keys.down); !strings.Contains(out, `❯ 󰀦 MCP server "notes"`) {
 			t.Fatalf("%v did not select the MCP warning:\n%s", keys.down, out)
 		}
 
-		if out := app.Press(keys.up); !strings.Contains(out, "❯ ⚠ Provider configuration warning") {
+		if out := app.Press(keys.up); !strings.Contains(out, "❯ 󰀦 Provider configuration warning") {
 			t.Fatalf("%v did not select the workspace warning:\n%s", keys.up, out)
 		}
 	}
@@ -138,7 +138,7 @@ func TestWarningsView(t *testing.T) {
 
 	if out := app.Press(
 		escape,
-	); !strings.Contains(out, "❯ ⚠ Provider configuration warning") ||
+	); !strings.Contains(out, "❯ 󰀦 Provider configuration warning") ||
 		st.Slot.Get().Active == nil {
 		t.Fatalf("Escape did not return to the warning list:\n%s", out)
 	}
@@ -186,12 +186,12 @@ func TestWarningsViewShowsExplanationsAndFixes(t *testing.T) {
 
 	out := strings.Join(testutils.TrimmedLines(testutils.SurfaceTextKeepBlanks(app.Backend)), "\n")
 	for _, want := range []string{
-		"❯ ⚠ Provider \"openai\" is missing configuration\n" +
+		"❯ 󰀦 Provider \"openai\" is missing configuration\n" +
 			"    missing required environment variable \"OPENAI_API_KEY\"\n" +
 			"    Fix: Set the required variable. See /providers for provider configuration.",
-		"  ⚠ skill review could not load\n    .agents/skills/review/SKILL.md has invalid front matter\n" +
+		"  󰀦 skill review could not load\n    .agents/skills/review/SKILL.md has invalid front matter\n" +
 			"    Fix: Correct the front matter and reload the workspace.",
-		"  ⚠ MCP server \"github\" requires authentication\n" +
+		"  󰀦 MCP server \"github\" requires authentication\n" +
 			"    Authorization is required before the server can connect.\n    Fix: /mcp auth github",
 	} {
 		if !strings.Contains(out, want) {
@@ -199,7 +199,7 @@ func TestWarningsViewShowsExplanationsAndFixes(t *testing.T) {
 		}
 	}
 
-	if !strings.Contains(out, "See /providers for provider configuration.\n\n  ⚠ skill review") {
+	if !strings.Contains(out, "See /providers for provider configuration.\n\n  󰀦 skill review") {
 		t.Fatalf("expected a blank line between warning cards:\n%s", out)
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components"
+	"github.com/masterkeysrd/tasksmith/internal/ui/components/icon"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -382,7 +383,8 @@ var PermissionUnsandboxedWarning = kx.FC(
 			trail.Newline(1),
 			term.Box.Style(sheet.Row,
 				term.Span.Style(sheet.Warning,
-					kx.Text("⚠ UNSANDBOXED — runs directly on the host, outside the OS sandbox"),
+					icon.Warning(),
+					kx.Text(" UNSANDBOXED — runs directly on the host, outside the OS sandbox"),
 				),
 			),
 		)

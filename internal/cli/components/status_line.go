@@ -13,6 +13,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
+	"github.com/masterkeysrd/tasksmith/internal/ui/components/icon"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -88,6 +89,7 @@ var StatusLine = kx.FC("StatusLine", func(_ kx.NoProps) kx.Node {
 	model := state.UseSession(state.SessionState.ModelLabels)
 	effort := state.UseSession(func(s state.SessionState) string { return s.Thinking })
 	warningCount := len(state.UseWarnings())
+	warnIcon := icon.UseGlyph(icon.WarningGlyph)
 
 	switch {
 	case ctrlCPending:
@@ -99,7 +101,7 @@ var StatusLine = kx.FC("StatusLine", func(_ kx.NoProps) kx.Node {
 	fields := map[state.StatusLineSegmentID]statusField{
 		state.StatusLineHint:     {full: hint, tone: secondary},
 		state.StatusLineCost:     statusCost(usage, quota, billed, quotaNow, sheet),
-		state.StatusLineWarnings: statusWarningCount(warningCount, sheet),
+		state.StatusLineWarnings: statusWarningCount(warningCount, warnIcon, sheet),
 	}
 
 	if mode != "" {
@@ -139,9 +141,9 @@ var StatusLine = kx.FC("StatusLine", func(_ kx.NoProps) kx.Node {
 		if i == 0 && restricted {
 			const badge state.StatusLineSegmentID = "restricted"
 
-			label := "⚠ restricted (/setup)"
+			label := warnIcon + " restricted (/setup)"
 			if width > 0 && width < 32 {
-				label = ansi.Truncate("⚠ restricted", width, "")
+				label = ansi.Truncate(warnIcon+" restricted", width, "")
 			}
 
 			fields[badge] = statusField{full: label, tone: sheet.Restricted}
@@ -262,11 +264,11 @@ func statusCost(
 	return statusField{full: full, compact: pct, tone: col}
 }
 
-func statusWarningCount(count int, sheet *StatusLineStyles) statusField {
+func statusWarningCount(count int, warnIcon string, sheet *StatusLineStyles) statusField {
 	if count == 0 {
 		return statusField{}
 	}
-	short := fmt.Sprintf("⚠ %d", count)
+	short := fmt.Sprintf("%s %d", warnIcon, count)
 
 	label := " warnings"
 	if count == 1 {

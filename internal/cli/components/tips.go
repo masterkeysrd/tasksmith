@@ -104,6 +104,7 @@ var TipBar = kx.FC("TipBar", func(props TipBarProps) kx.Node {
 	draftGen := state.UseSession(state.SessionState.SelectDraftGen)
 	hasAgentsMD := state.UseWorkspace(state.WorkspaceState.SelectHasAgentsMD)
 	warningCount := len(state.UseWarnings())
+	usingIconFallback := state.UseUsingIconFallback()
 
 	selector := kx.UseMemo(func() *tips.Selector {
 		if props.Selector != nil {
@@ -151,9 +152,10 @@ var TipBar = kx.FC("TipBar", func(props TipBarProps) kx.Node {
 	}, tickInterval)
 
 	tipCtx := tips.Context{
-		HasAgentsMD:  hasAgentsMD,
-		WarningCount: warningCount,
-		HasHistory:   hasSession && frozen,
+		HasAgentsMD:       hasAgentsMD,
+		WarningCount:      warningCount,
+		HasHistory:        hasSession && frozen,
+		UsingIconFallback: usingIconFallback,
 	}
 
 	if isDraft {

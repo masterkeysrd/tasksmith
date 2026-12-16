@@ -29,7 +29,7 @@ This is the default layout. The top row places the shortcut hint on the left and
 | `mode` | Permission mode badge. Do not remove unless the user explicitly asks. | `[edits]` for accept edits; other modes are unchanged. |
 | `model` | Active model with its provider when known, e.g. `Gemini 4 Neon (antigravity)`. | Model only; also used when space is tight. |
 | `effort` | Thinking setting, or `default effort` when the provider chooses. | Unchanged. |
-| `warnings` | Active workspace and MCP warning count (`⚠ N warnings`); hidden at zero. | `⚠ N` |
+| `warnings` | Active workspace and MCP warning count (warning icon + `N warnings`, e.g. `! N warnings`); hidden at zero. | Warning icon + `N` (e.g. `! N`). |
 | `context` | Context window usage, e.g. `Context 109.5k/400.0k (27%)`. | `27%` |
 | `cost` | Session cost, or remaining quota with its reset countdown for subscription-billed models, when available. Do not invent a dollar cost or reset time for a subscription. | Amount or remaining quota, without the label or countdown. |
 | `tokens` | Session token totals, with `↑` for input (including cached tokens) and `↓` for output. | Same totals without the `Tokens` label. |
@@ -130,13 +130,17 @@ Interactive tips render as a single left-bordered muted line above the composer 
 
 ## Settings Editor (`/settings` / `/config`)
 
-Interactive four-tab editor over global (`~/.config/tasksmith/settings.json`; `%LOCALAPPDATA%\tasksmith\settings.json` on Windows) and project (`$XDG_DATA_HOME/tasksmith/workspaces/<hash>/settings.json`) `settings.json` preferences, backed by `/v1/settings`. Changes live-refresh open sessions on the next turn and sync `cli.tips` immediately to the tip bar.
+Interactive four-tab editor over global (`~/.config/tasksmith/settings.json`; `%LOCALAPPDATA%\tasksmith\settings.json` on Windows) and project (`$XDG_DATA_HOME/tasksmith/workspaces/<hash>/settings.json`) `settings.json` preferences, backed by `/v1/settings`. Changes live-refresh open sessions on the next turn and sync `cli.tips` and `cli.icons` immediately to the running CLI.
 
 | Tab | Manages | Keys |
 | :--- | :--- | :--- |
-| `1 General` | `attribution.commit`, `attribution.pr`, global-only `cli.tips`, and `shell.program` | `Space`/`Enter`/`t` toggle or cycle `shell.program` presets (`auto`/`pwsh`/`powershell`/`git-bash` on Windows, `auto`/`bash`/`sh` on Unix), `e` inline edit attribution or custom `shell.program` path, `r`/`x`/`Backspace`/`Delete` reset/inherit, `s` switch scope (`Project` ↔ `Global`) |
+| `1 General` | `attribution.commit`, `attribution.pr`, global-only `cli.tips` and `cli.icons`, and `shell.program` | `Space`/`Enter`/`t` toggle, cycle `cli.icons` (`auto` → `nerd` → `unicode` → `ascii`), or cycle `shell.program` presets (`auto`/`pwsh`/`powershell`/`git-bash` on Windows, `auto`/`bash`/`sh` on Unix), `e` inline edit attribution or custom `shell.program` path, `r`/`x`/`Backspace`/`Delete` reset/inherit, `s` switch scope (`Project` ↔ `Global`) |
 | `2 Prompts` | Dynamic built-in `prompts.features` (`mermaid`, `math`, etc.) | `Space`/`Enter`/`t` toggle, `r`/`x`/`Backspace`/`Delete` reset/inherit, `s` switch scope |
 | `3 Instructions (<n>)` | `prompts.append` instruction lines (with global preview in Project scope) | `a` add, `e` edit, `d`/`Backspace`/`Delete` delete, `r`/`x` reset all, `s` switch scope |
 | `4 Effective` | Read-only scrollable merged view + file paths | `↑`/`↓`/`PgUp`/`PgDn`/`Space`/`g`/`G` scroll |
 
-Use `Tab` / `Shift+Tab` / `←` / `→` / `1`–`4` to switch tabs and `Esc` to close (or cancel an active inline input). `cli.tips` is locked in `Project` scope (`global-only`) — press `s` to edit it in `Global` scope.
+Use `Tab` / `Shift+Tab` / `←` / `→` / `1`–`4` to switch tabs and `Esc` to close (or cancel an active inline input). `cli.tips` and `cli.icons` are locked in `Project` scope (`global-only`) — press `s` to edit them in `Global` scope.
+
+### Icon mode (`cli.icons`)
+
+`cli.icons` in `$XDG_CONFIG_HOME/tasksmith/settings.json` defaults to `"auto"` and accepts `"auto"`, `"nerd"`, `"unicode"`, or `"ascii"`. `"auto"` short-circuits to single-cell BMP Unicode over SSH or on `dumb`/`linux` terminals, fast-paths Ghostty and WezTerm to Nerd Font, inspects Windows Terminal / kitty / Alacritty configs, and scans local OS font directories for Nerd Font filenames before falling back to Unicode.

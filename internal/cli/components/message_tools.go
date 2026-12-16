@@ -725,7 +725,7 @@ var BashToolWidget = kx.FC("BashToolWidget", func(props MessageToolProps) kx.Nod
 
 	if cmd != "" {
 		line2Nodes := []kx.Node{
-			term.Span.Style(sheet.Secondary, icon.FontAwesomeTerminal, kx.Text(" ")),
+			term.Span.Style(sheet.Secondary, icon.FontAwesomeTerminal(), kx.Text(" ")),
 			term.Span.Style(
 				sheet.Command,
 				components.HighlightShellSpans(cmd, scheme, scheme.Color.Text.Secondary)...),
@@ -774,7 +774,7 @@ var WebFetchToolWidget = kx.FC("WebFetchToolWidget", func(props MessageToolProps
 	headerNodes := toolHeaderNodes(sheet, status, verb, hasTarget)
 
 	if hasTarget {
-		iconBox := term.Span.Style(sheet.Fixed, icon.Globe, kx.Text(" "))
+		iconBox := term.Span.Style(sheet.Fixed, icon.Globe(), kx.Text(" "))
 
 		urlSpan := term.Span.Style(sheet.TargetDetail, kx.Text(rawURL))
 
@@ -828,7 +828,7 @@ var WebSearchToolWidget = kx.FC("WebSearchToolWidget", func(props MessageToolPro
 	headerNodes := toolHeaderNodes(sheet, status, verb, hasTarget)
 
 	if hasTarget {
-		iconBox := term.Span.Style(sheet.Fixed, icon.Globe, kx.Text(" "))
+		iconBox := term.Span.Style(sheet.Fixed, icon.Globe(), kx.Text(" "))
 
 		querySpan := term.Span.Style(sheet.TargetDetail, kx.Text(query))
 

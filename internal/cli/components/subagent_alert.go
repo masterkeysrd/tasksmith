@@ -10,6 +10,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
+	"github.com/masterkeysrd/tasksmith/internal/ui/components/icon"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
@@ -76,11 +77,12 @@ var SubagentAlert = kx.FC("SubagentAlert", func(_ kx.NoProps) kx.Node {
 
 	if len(sub.PendingPermissions) > 0 {
 		req := sub.PendingPermissions[0]
-		// Line 1: ⚠ Subagent @<agent> (<title>) requires permission
+		// Line 1: <warning> Subagent @<agent> (<title>) requires permission
 		lines = append(lines, term.Box.Style(sheet.Header,
 			term.Span.Style(
 				sheet.Warning,
-				kx.Text("⚠ Subagent ")),
+				icon.Warning(),
+				kx.Text(" Subagent ")),
 			term.Span.Style(
 				agent, kx.Text("@"+agentName)),
 			term.Span.Style(
@@ -123,11 +125,12 @@ var SubagentAlert = kx.FC("SubagentAlert", func(_ kx.NoProps) kx.Node {
 		if len(sub.PendingPlanReviews) > 0 || sub.Status == api.StatusWaitingPlanReview {
 			message = "needs a plan review"
 		}
-		// Line 1: ⚠ Subagent @<agent> (<title>) is waiting for an answer
+		// Line 1: <warning> Subagent @<agent> (<title>) is waiting for an answer
 		lines = append(lines, term.Box.Style(sheet.Header,
 			term.Span.Style(
 				sheet.Warning,
-				kx.Text("⚠ Subagent ")),
+				icon.Warning(),
+				kx.Text(" Subagent ")),
 			term.Span.Style(
 				agent, kx.Text("@"+agentName)),
 			term.Span.Style(

@@ -620,7 +620,7 @@ func TestMCPStatusLabelsAndIcons(t *testing.T) {
 		wantText string
 	}{
 		{status: api.MCPStatusConnected, wantIcon: "✔", wantText: "connected"},
-		{status: api.MCPStatusAuthRequired, wantIcon: "⚠", wantText: "needs authentication"},
+		{status: api.MCPStatusAuthRequired, wantIcon: "󰀦", wantText: "needs authentication"},
 		{status: api.MCPStatusConnecting, wantIcon: "⟳", wantText: "connecting…"},
 		{status: api.MCPStatusError, wantIcon: "✘", wantText: "failed to connect"},
 		{status: api.MCPStatusDisconnected, wantIcon: "○", wantText: "disconnected"},
@@ -792,7 +792,7 @@ func TestMCPCardFieldsForAuthRequiredServer(t *testing.T) {
 		got[field.Label] = field.Value
 	}
 
-	if got["Status"] != "⚠ needs authentication" {
+	if got["Status"] != "󰀦 needs authentication" {
 		t.Errorf("Status = %q", got["Status"])
 	}
 
@@ -1542,7 +1542,7 @@ func TestMCPBrowserRendersListAndInspector(t *testing.T) {
 		"sentry",
 		// Status is an icon plus a plain-language label rather than a bracketed badge.
 		"✔",
-		"⚠",
+		"󰀦",
 		"2 tools (1 allowed) · 2 prompts (1 allowed) · 2 resources (1 allowed)",
 		"needs authentication",
 	} {
@@ -3239,7 +3239,7 @@ func TestMCPStatusIcons(t *testing.T) {
 		{status: api.MCPStatusConnected, icon: "✔", label: "connected", foreground: scheme.Color.Text.Success},
 		{
 			status:     api.MCPStatusAuthRequired,
-			icon:       "⚠",
+			icon:       "󰀦",
 			label:      "needs authentication",
 			foreground: scheme.Color.Text.Warning,
 		},

@@ -13,6 +13,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
+	"github.com/masterkeysrd/tasksmith/internal/ui/components/icon"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -227,7 +228,7 @@ func warningPreviewOption(
 
 	return uicomponents.Option{
 		Cells: []string{"", ""},
-		Icon:  term.Span.Style(sheet.Icon, kx.Text("⚠")),
+		Icon:  term.Span.Style(sheet.Icon, icon.Warning()),
 		CellNodes: []kx.Node{nil, term.Box.Style(
 			sheet.Preview, lines...)},
 	}

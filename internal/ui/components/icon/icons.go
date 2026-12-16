@@ -1,82 +1,168 @@
 package icon
 
-import kx "github.com/masterkeysrd/kite/kitex"
+import (
+	"sync"
+
+	"github.com/masterkeysrd/kite/kites"
+	kx "github.com/masterkeysrd/kite/kitex"
+)
+
+// Mode controls which glyph set the icon registry renders.
+type Mode string
+
+const (
+	// ModeAuto resolves to ModeNerd or ModeUnicode via terminal detection.
+	ModeAuto Mode = "auto"
+	// ModeNerd renders Nerd Font glyphs (requires a Nerd Font or built-in symbols).
+	ModeNerd Mode = "nerd"
+	// ModeUnicode renders single-cell BMP Unicode fallback glyphs.
+	ModeUnicode Mode = "unicode"
+	// ModeASCII renders pure 7-bit ASCII fallback glyphs.
+	ModeASCII Mode = "ascii"
+)
+
+var modeStore = sync.OnceValue(func() *kites.Store[Mode] {
+	return kites.Create(ModeNerd)
+})
+
+// ResolvedMode returns the currently active resolved icon mode (nerd, unicode, or ascii).
+func ResolvedMode() Mode {
+	return modeStore().Get()
+}
+
+// UseMode subscribes a component to the active resolved icon mode.
+func UseMode() Mode {
+	return kites.Use(modeStore(), func(m Mode) Mode {
+		return m
+	})
+}
+
+// UseGlyph subscribes a component to the active icon mode and returns the resolved string for g.
+func UseGlyph(g Glyph) string {
+	return g.For(UseMode())
+}
+
+// SetMode updates the active icon mode. ModeAuto runs terminal auto-detection.
+func SetMode(m Mode) {
+	resolved := m
+	if m == ModeAuto {
+		resolved = DetectMode()
+	}
+
+	switch resolved {
+	case ModeNerd, ModeUnicode, ModeASCII:
+	default:
+		resolved = ModeNerd
+	}
+
+	modeStore().Set(func(Mode) Mode {
+		return resolved
+	})
+}
+
+// Glyph defines the three representation variants for a UI icon.
+type Glyph struct {
+	Nerd    string
+	Unicode string
+	ASCII   string
+}
+
+// For returns the glyph string corresponding to mode.
+func (g Glyph) For(mode Mode) string {
+	switch mode {
+	case ModeUnicode:
+		return g.Unicode
+	case ModeASCII:
+		return g.ASCII
+	default:
+		return g.Nerd
+	}
+}
+
+func iconFC(name string, g Glyph) kx.Component[kx.NoProps] {
+	return kx.FC(name, func(_ kx.NoProps) kx.Node {
+		return kx.Text(g.For(UseMode()))
+	})
+}
+
+// WarningGlyph is the mode-aware glyph used for warning indicators.
+var WarningGlyph = Glyph{Nerd: "󰀦", Unicode: "!", ASCII: "!"}
 
 var (
-	// Check is a success icon (✔).
-	Check = kx.Text("✔")
-	// Info is an information icon (ℹ).
-	Info = kx.Text("ℹ")
-	// Warning is a warning icon (⚠).
-	Warning = kx.Text("⚠")
-	// Error is an error icon (✖).
-	Error = kx.Text("✖")
-	// ChevronRight is a right-pointing chevron (▶).
-	ChevronRight = kx.Text("▶")
-	// ChevronDown is a down-pointing chevron (▼).
-	ChevronDown = kx.Text("▼")
-	// Calendar is a calendar icon (󰃭).
-	Calendar = kx.Text("󰃭")
-	// History is a history clock icon (󰑮).
-	History = kx.Text("󰑮")
-	// Robot is a robot icon (󰚩).
-	Robot = kx.Text("󰚩")
-	// Pencil is a pencil/ruler icon (󰅩).
-	Pencil = kx.Text("󰅩")
-	// File is a default file/document icon (󰈔).
-	File = kx.Text("󰈔")
-	// Wrench is a wrench/hammer icon (󰦌).
-	Wrench = kx.Text("󰦌")
-	// Package is a package/box icon (󰏗).
-	Package = kx.Text("󰏗")
-	// Network is a network node / MCP icon (󰚯).
-	Network = kx.Text("󰚯")
-	// Folder is a folder/project icon (󰉋).
-	Folder = kx.Text("󰉋")
-	// AppleKeyboardCommand is a terminal/command icon (󰘳).
-	AppleKeyboardCommand = kx.Text("󰘳")
-	// Plugin is a plugin/puzzle icon (󰚰).
-	Plugin = kx.Text("󰚰")
-	// Cog is a settings gear icon (󰒓).
-	Cog = kx.Text("󰒓")
-	// Shield is a shield/security icon (󰒃).
-	Shield = kx.Text("󰒃")
-	// Lock is a lock/strict icon (󰌆).
-	Lock = kx.Text("󰌆")
-	// Fire is an analytics/fire icon (󰈸).
-	Fire = kx.Text("󰈸")
-	// Exit is an exit/quit icon (󰗼).
-	Exit = kx.Text("󰗼")
-	// Checkmark is a Nerd Font checkmark icon (󰄬).
-	Checkmark = kx.Text("󰄬")
-	// Alert is a Nerd Font alert icon (󰀦).
-	Alert = kx.Text("󰀦")
-	// Database is a database/provider icon (󰒋).
-	Database = kx.Text("󰒋")
-	// GitBranch is a git branch icon ().
-	GitBranch = kx.Text("")
-	// Server is a server icon (󰟀).
-	Server = kx.Text("󰟀")
-	// CPU is a cpu icon (󰍛).
-	CPU = kx.Text("󰍛")
-	// User is a user/profile icon ().
-	User = kx.Text("")
-	// MoveDown is an input/download arrow icon (↓).
-	MoveDown = kx.Text("↓")
-	// MoveUp is an output/upload arrow icon (↑).
-	MoveUp = kx.Text("↑")
-	// Lightning is a lightning/fast icon (󱐋).
-	Lightning = kx.Text("󱐋")
-	// Plus is an add/plus icon (  ).
-	Plus = kx.Text("")
-	// Search is a search/magnifying glass icon ().
-	Search = kx.Text("")
-	// Directory is a directory/folder icon ().
-	Directory = kx.Text("")
-	// DirectoryOpen is an open directory/folder icon ().
-	DirectoryOpen = kx.Text("")
-	// FontAwesomeTerminal ().
-	FontAwesomeTerminal = kx.Text("")
-	// Globe is a globe/web/internet icon (󰖟).
-	Globe = kx.Text("󰖟")
+	// Check is a success icon.
+	Check = iconFC("IconCheck", Glyph{Nerd: "✔", Unicode: "✓", ASCII: "+"})
+	// Info is an information icon.
+	Info = iconFC("IconInfo", Glyph{Nerd: "ℹ", Unicode: "i", ASCII: "i"})
+	// Warning is a warning icon.
+	Warning = iconFC("IconWarning", WarningGlyph)
+	// Error is an error icon.
+	Error = iconFC("IconError", Glyph{Nerd: "✖", Unicode: "×", ASCII: "x"})
+	// ChevronRight is a right-pointing chevron.
+	ChevronRight = iconFC("IconChevronRight", Glyph{Nerd: "▶", Unicode: "▸", ASCII: ">"})
+	// ChevronDown is a down-pointing chevron.
+	ChevronDown = iconFC("IconChevronDown", Glyph{Nerd: "▼", Unicode: "▾", ASCII: "v"})
+	// Calendar is a calendar icon.
+	Calendar = iconFC("IconCalendar", Glyph{Nerd: "󰃭", Unicode: "▪", ASCII: "#"})
+	// History is a history clock icon.
+	History = iconFC("IconHistory", Glyph{Nerd: "󰑮", Unicode: "↺", ASCII: "@"})
+	// Robot is a robot icon.
+	Robot = iconFC("IconRobot", Glyph{Nerd: "󰚩", Unicode: "◆", ASCII: "*"})
+	// Pencil is a pencil/ruler icon.
+	Pencil = iconFC("IconPencil", Glyph{Nerd: "󰅩", Unicode: "✎", ASCII: "*"})
+	// File is a default file/document icon.
+	File = iconFC("IconFile", Glyph{Nerd: "󰈔", Unicode: "▪", ASCII: "-"})
+	// Wrench is a wrench/hammer icon.
+	Wrench = iconFC("IconWrench", Glyph{Nerd: "󰦌", Unicode: "⚙", ASCII: "*"})
+	// Package is a package/box icon.
+	Package = iconFC("IconPackage", Glyph{Nerd: "󰏗", Unicode: "▪", ASCII: "#"})
+	// Network is a network node / MCP icon.
+	Network = iconFC("IconNetwork", Glyph{Nerd: "󰚯", Unicode: "◎", ASCII: "@"})
+	// Folder is a folder/project icon.
+	Folder = iconFC("IconFolder", Glyph{Nerd: "󰉋", Unicode: "▸", ASCII: "d"})
+	// AppleKeyboardCommand is a terminal/command icon.
+	AppleKeyboardCommand = iconFC("IconCommand", Glyph{Nerd: "󰘳", Unicode: "⌘", ASCII: ">"})
+	// Plugin is a plugin/puzzle icon.
+	Plugin = iconFC("IconPlugin", Glyph{Nerd: "󰚰", Unicode: "◆", ASCII: "*"})
+	// Cog is a settings gear icon.
+	Cog = iconFC("IconCog", Glyph{Nerd: "󰒓", Unicode: "⚙", ASCII: "*"})
+	// Shield is a shield/security icon.
+	Shield = iconFC("IconShield", Glyph{Nerd: "󰒃", Unicode: "◆", ASCII: "#"})
+	// Lock is a lock/strict icon.
+	Lock = iconFC("IconLock", Glyph{Nerd: "󰌆", Unicode: "▪", ASCII: "#"})
+	// Fire is an analytics/fire icon.
+	Fire = iconFC("IconFire", Glyph{Nerd: "󰈸", Unicode: "◆", ASCII: "*"})
+	// Exit is an exit/quit icon.
+	Exit = iconFC("IconExit", Glyph{Nerd: "󰗼", Unicode: "›", ASCII: ">"})
+	// Checkmark is a checkmark icon.
+	Checkmark = iconFC("IconCheckmark", Glyph{Nerd: "󰄬", Unicode: "✓", ASCII: "+"})
+	// Alert is an alert icon.
+	Alert = iconFC("IconAlert", WarningGlyph)
+	// Database is a database/provider icon.
+	Database = iconFC("IconDatabase", Glyph{Nerd: "󰒋", Unicode: "◎", ASCII: "#"})
+	// GitBranch is a git branch icon.
+	GitBranch = iconFC("IconGitBranch", Glyph{Nerd: "", Unicode: "⎇", ASCII: "*"})
+	// Server is a server icon.
+	Server = iconFC("IconServer", Glyph{Nerd: "󰟀", Unicode: "◎", ASCII: "@"})
+	// CPU is a cpu icon.
+	CPU = iconFC("IconCPU", Glyph{Nerd: "󰍛", Unicode: "▪", ASCII: "*"})
+	// User is a user/profile icon.
+	User = iconFC("IconUser", Glyph{Nerd: "", Unicode: "◎", ASCII: "@"})
+	// MoveDown is an input/download arrow icon.
+	MoveDown = iconFC("IconMoveDown", Glyph{Nerd: "↓", Unicode: "↓", ASCII: "v"})
+	// MoveUp is an output/upload arrow icon.
+	MoveUp = iconFC("IconMoveUp", Glyph{Nerd: "↑", Unicode: "↑", ASCII: "^"})
+	// Lightning is a lightning/fast icon.
+	Lightning = iconFC("IconLightning", Glyph{Nerd: "󱐋", Unicode: "›", ASCII: "!"})
+	// Plus is an add/plus icon.
+	Plus = iconFC("IconPlus", Glyph{Nerd: "", Unicode: "+", ASCII: "+"})
+	// Search is a search/magnifying glass icon.
+	Search = iconFC("IconSearch", Glyph{Nerd: "", Unicode: "◎", ASCII: "?"})
+	// Directory is a directory/folder icon.
+	Directory = iconFC("IconDirectory", Glyph{Nerd: "", Unicode: "▸", ASCII: "d"})
+	// DirectoryOpen is an open directory/folder icon.
+	DirectoryOpen = iconFC("IconDirectoryOpen", Glyph{Nerd: "", Unicode: "▾", ASCII: "d"})
+	// FontAwesomeTerminal is a terminal prompt icon.
+	FontAwesomeTerminal = iconFC("IconTerminal", Glyph{Nerd: "", Unicode: "›", ASCII: ">"})
+	// Globe is a globe/web/internet icon.
+	Globe = iconFC("IconGlobe", Glyph{Nerd: "󰖟", Unicode: "◎", ASCII: "@"})
 )

@@ -175,7 +175,7 @@ var AttachmentRefPill = kx.FC("AttachmentRefPill", func(p AttachmentRefPillProps
 		}
 
 		if isDir {
-			iconNode = term.Span.Style(p.Sheet.Directory, icon.Directory)
+			iconNode = term.Span.Style(p.Sheet.Directory, icon.Directory())
 		} else {
 			iconNode = icon.FileIcon.Props(icon.FileIconProps{Path: cmp.Or(p.Ref.Target, p.Ref.Label)})
 		}
@@ -188,13 +188,13 @@ var AttachmentRefPill = kx.FC("AttachmentRefPill", func(p AttachmentRefPillProps
 		}
 		labelText = p.Ref.Label
 	case "skill":
-		iconNode = term.Span.Style(p.Sheet.Info, icon.Plugin)
+		iconNode = term.Span.Style(p.Sheet.Info, icon.Plugin())
 		labelText = p.Ref.Label
 	case "rule":
-		iconNode = term.Span.Style(p.Sheet.Info, icon.Shield)
+		iconNode = term.Span.Style(p.Sheet.Info, icon.Shield())
 		labelText = p.Ref.Label
 	case "mcp":
-		iconNode = term.Span.Style(p.Sheet.Info, icon.Network)
+		iconNode = term.Span.Style(p.Sheet.Info, icon.Network())
 		labelText = p.Ref.Label
 	case "media":
 		iconNode = icon.FileIcon.Props(icon.FileIconProps{Path: cmp.Or(p.Ref.Target, "image.png")})

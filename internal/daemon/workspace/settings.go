@@ -451,17 +451,8 @@ func GetSettings(rootDir string, portablePath func(string) string) (*api.Setting
 	globalDoc := api.Settings{
 		Attribution: globalSettings.Attribution.Clone(),
 		Prompts:     globalSettings.Prompts.Clone(),
+		CLI:         globalSettings.CLI.Clone(),
 		Shell:       globalSettings.Shell.Clone(),
-	}
-	if globalSettings.CLI != nil {
-		var tipsCopy *bool
-
-		if globalSettings.CLI.Tips != nil {
-			v := *globalSettings.CLI.Tips
-			tipsCopy = &v
-		}
-
-		globalDoc.CLI = &api.CLISettings{Tips: tipsCopy}
 	}
 
 	projectDoc := api.Settings{
@@ -486,6 +477,7 @@ func GetSettings(rootDir string, portablePath func(string) string) (*api.Setting
 	commit := effAttr.Commit
 	pr := effAttr.PR
 	tips := globalSettings.CLI.TipsEnabled()
+	icons := globalSettings.CLI.IconsMode()
 
 	return &api.SettingsResponse{
 		Global:  globalDoc,
@@ -500,7 +492,8 @@ func GetSettings(rootDir string, portablePath func(string) string) (*api.Setting
 				Append:   appendOut,
 			},
 			CLI: &api.CLISettings{
-				Tips: &tips,
+				Tips:  &tips,
+				Icons: &icons,
 			},
 			Shell: &api.ShellSettings{
 				Program: &effShell,
@@ -511,6 +504,7 @@ func GetSettings(rootDir string, portablePath func(string) string) (*api.Setting
 			PRAttribution:     api.DefaultPRAttribution,
 			PromptFeatures:    BuiltinPromptFeatures(),
 			TipsDefault:       api.DefaultTipsEnabled,
+			IconsDefault:      api.DefaultIconsMode,
 			ShellDefault:      api.DefaultShell,
 		},
 		Paths: api.SettingsPaths{
@@ -542,7 +536,7 @@ func UpdateSettings(rootDir string, req api.UpdateSettingsRequest) error {
 		}
 
 		if req.CLI != nil {
-			if err := applyCLIPatch(doc, req.CLI); err != nil {
+			if err := applyCLIPatch(doc, req.CLI, patch.cliIcons); err != nil {
 				return err
 			}
 		}
@@ -569,6 +563,7 @@ type validatedSettingsPatch struct {
 	targetPath  string
 	features    map[string]*bool
 	appendLines []string
+	cliIcons    string
 	shellVal    string
 }
 
@@ -605,12 +600,30 @@ func validateSettingsUpdate(
 		)
 	}
 
-	if req.CLI != nil && req.Scope != api.ScopeGlobal {
-		return out, errs.E(
-			errs.Invalid,
-			api.ErrCodeBadRequest,
-			"cli settings are only supported in global scope",
-		)
+	if req.CLI != nil {
+		if req.Scope != api.ScopeGlobal {
+			return out, errs.E(
+				errs.Invalid,
+				api.ErrCodeBadRequest,
+				"cli settings are only supported in global scope",
+			)
+		}
+
+		if req.CLI.Icons.Set && req.CLI.Icons.Value != nil {
+			norm := strings.ToLower(strings.TrimSpace(*req.CLI.Icons.Value))
+			if !api.IconMode(norm).Valid() {
+				return out, errs.E(
+					errs.Invalid,
+					api.ErrCodeBadRequest,
+					fmt.Sprintf(
+						"invalid cli.icons %q: expected auto, nerd, unicode, or ascii",
+						*req.CLI.Icons.Value,
+					),
+				)
+			}
+
+			out.cliIcons = norm
+		}
 	}
 
 	if req.Prompts != nil {
@@ -745,7 +758,7 @@ func applyPromptsPatch(
 	})
 }
 
-func applyCLIPatch(doc map[string]json.RawMessage, patch *api.CLIPatch) error {
+func applyCLIPatch(doc map[string]json.RawMessage, patch *api.CLIPatch, normalizedIcons string) error {
 	return updateJSONSection(doc, "cli", func(sec map[string]json.RawMessage) error {
 		if patch.Tips.Set {
 			if patch.Tips.Value == nil {
@@ -757,6 +770,19 @@ func applyCLIPatch(doc map[string]json.RawMessage, patch *api.CLIPatch) error {
 				}
 
 				sec["tips"] = raw
+			}
+		}
+
+		if patch.Icons.Set {
+			if patch.Icons.Value == nil {
+				delete(sec, "icons")
+			} else {
+				raw, err := fsutils.MarshalRawJSON(normalizedIcons)
+				if err != nil {
+					return fmt.Errorf("workspace: marshal cli.icons: %w", err)
+				}
+
+				sec["icons"] = raw
 			}
 		}
 
