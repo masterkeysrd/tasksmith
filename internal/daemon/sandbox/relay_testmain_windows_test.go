@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	osexec "os/exec"
 	"os/signal"
@@ -123,10 +124,17 @@ func runWinSandboxTestHelper(action string, args []string) int {
 			return 2
 		}
 
+		proxyFn := http.ProxyFromEnvironment
+		if rawProxy := os.Getenv("HTTP_PROXY"); rawProxy != "" {
+			if parsed, err := url.Parse(rawProxy); err == nil {
+				proxyFn = http.ProxyURL(parsed)
+			}
+		}
+
 		client := &http.Client{
 			Timeout: 5 * time.Second,
 			Transport: &http.Transport{
-				Proxy: http.ProxyFromEnvironment,
+				Proxy: proxyFn,
 			},
 		}
 

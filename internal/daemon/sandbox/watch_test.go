@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -158,6 +159,10 @@ func TestWatcher_SymlinkEscapeRejection(t *testing.T) {
 	// Attempt to symlink an outside directory inside the sandbox
 	evilSymlink := filepath.Join(dir, "evil")
 	if err := os.Symlink(outsideDir, evilSymlink); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("symlinks unsupported: %v", err)
+		}
+
 		t.Fatalf("Symlink creation failed: %v", err)
 	}
 

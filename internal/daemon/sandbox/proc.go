@@ -153,6 +153,10 @@ func (p *sandboxProc) buildEnv(cmdEnv map[string]string, workDir string, unsandb
 			if _, ok := getEnv("USERPROFILE"); !ok {
 				setEnv("USERPROFILE", filepath.Join(p.s.tempDir, "home"))
 			}
+
+			if _, ok := getEnv("LOCALAPPDATA"); !ok {
+				setEnv("LOCALAPPDATA", filepath.Join(p.s.tempDir, "appdata", "local"))
+			}
 		}
 
 		if _, ok := getEnv("XDG_CACHE_HOME"); !ok {
