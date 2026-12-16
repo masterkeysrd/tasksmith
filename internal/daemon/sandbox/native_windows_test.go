@@ -220,6 +220,22 @@ func TestWindowsAppContainerFileIsolation(t *testing.T) {
 			t.Fatalf("PSModulePath first entry = %q (full %q), want %q", first, got, sysMod)
 		}
 	})
+
+	t.Run("allows reading and writing NUL device inside AppContainer", func(t *testing.T) {
+		res, err := sbx.Proc().Exec(t.Context(), Command{
+			Name: helper,
+			Args: []string{os.DevNull, "discard"},
+			Env:  map[string]string{winHelperEnv: "write"},
+		})
+		if err != nil || res.ExitCode != 0 {
+			t.Fatalf(
+				"writing to NUL inside AppContainer failed: err=%v exit=%d stderr=%s",
+				err,
+				res.ExitCode,
+				res.Stderr,
+			)
+		}
+	})
 }
 
 func TestWindowsAppContainerOfflineBlocksNetwork(t *testing.T) {
