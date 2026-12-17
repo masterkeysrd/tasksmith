@@ -63,8 +63,13 @@ detect_os() {
   case "$uname_s" in
     Darwin) echo "Darwin" ;;
     Linux)  echo "Linux" ;;
+    MINGW*|MSYS*|CYGWIN*)
+      echo "error: on Windows, use the PowerShell installer:" >&2
+      echo "  irm https://github.com/${REPO}/releases/latest/download/install.ps1 | iex" >&2
+      exit 1
+      ;;
     *)
-      echo "error: unsupported operating system '$uname_s' (TaskSmith supports macOS and Linux)" >&2
+      echo "error: unsupported operating system '$uname_s' (TaskSmith supports macOS, Linux, and Windows)" >&2
       exit 1
       ;;
   esac

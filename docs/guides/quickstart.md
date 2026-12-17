@@ -21,7 +21,7 @@ brew tap masterkeysrd/tasksmith https://github.com/masterkeysrd/tasksmith
 brew install masterkeysrd/tasksmith/tasksmith
 ```
 
-**Release binary** without Homebrew: the shell installer downloads the prebuilt binary,
+**Release binary** without Homebrew (macOS & Linux): the shell installer downloads the prebuilt binary,
 verifies its SHA-256 checksum, and installs it in `~/.local/bin`.
 
 ```bash
@@ -34,7 +34,14 @@ If your shell doesn't search that directory, add it for this terminal:
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-**From source** with Go 1.26 or later:
+**Release binary** on Windows (PowerShell): downloads the prebuilt `.zip` archive, verifies its SHA-256
+checksum, and installs `tasksmith.exe` into `%LOCALAPPDATA%\tasksmith\bin`.
+
+```powershell
+irm https://github.com/masterkeysrd/tasksmith/releases/latest/download/install.ps1 | iex
+```
+
+**From source** with Go 1.27 or later:
 
 ```bash
 go install github.com/masterkeysrd/tasksmith/cmd/tasksmith@latest

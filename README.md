@@ -77,8 +77,8 @@ Built-in driver support and presets include:
 Follow the [Quickstart](./docs/guides/quickstart.md) for a guided first session.
 
 ### Prerequisites
-- **Operating System**: macOS or Linux
-- **Go**: Version 1.26 or later *(only required when installing via `go install` or building from source)*
+- **Operating System**: macOS, Linux, or Windows
+- **Go**: Version 1.27 or later *(only required when installing via `go install` or building from source)*
 - **Optional**: [ripgrep](https://github.com/BurntSushi/ripgrep) for ultra-fast code search, [Ollama](https://ollama.com) for local offline inference
 
 ### 1. Installation
@@ -94,6 +94,12 @@ Install via **Shell script** (macOS & Linux — installs to `~/.local/bin` and v
 
 ```bash
 curl -fsSL https://github.com/masterkeysrd/tasksmith/releases/latest/download/install.sh | sh
+```
+
+Install via **PowerShell** (Windows — installs to `%LOCALAPPDATA%\tasksmith\bin` and verifies SHA-256 checksums):
+
+```powershell
+irm https://github.com/masterkeysrd/tasksmith/releases/latest/download/install.ps1 | iex
 ```
 
 Install via **`go install`**:

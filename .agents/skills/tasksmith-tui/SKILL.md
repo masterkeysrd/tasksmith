@@ -35,7 +35,7 @@ Four core packages sit under `github.com/masterkeysrd/kite`. Use the one that ma
 | --- | --- | --- | --- |
 | App runtime | `kite/trail` | Inline lifecycle (`Run`, `New`), `UseApp`, `UseInput`, `UseFocus`, `UseFocusManager`, `UseStdout`, `Static` scrollback, `Spacer`, `Newline` | Handling keys, focus, scrollback, exiting |
 | Reactive primitives | `kite/kitex` | `Node`, `FC`/`FCC`/`NoProps`, `Text`/`Textf`, `Fragment`/`If`/`Map`, `ErrorBoundary`, hooks (`UseState`, `UseRef`, `UseEffect`, `UseAsyncEffect`, `UseMemo`, `UseCallback`, `UseInterval`, `UseTimeout`) | Declaring components, control flow, local state and effects |
-| Terminal host & elements | `kite/term` (+ `kite/term/style`) | Elements (`Box`, `Span`, `Button`, `Input`, `Label`, `TextArea`, `Table`/`TR`/`TD`, `Form`), terminal hooks (`UseViewportSize`, `UseTitle`, `UseProgressBar`, `UseProgramResume`, `UseBell`, `UseWindowFocus`, `UseDocument`, `UseTerminal`), `style.Style` (`style.Cells`, `style.Pct`) | Rendering terminal elements, styling, viewport/terminal integration |
+| Terminal UI & host | `kite/term/ui` (+ `kite/term`, `kite/term/style`) | Elements (`Box`, `Span`, `Button`, `Input`, `Label`, `TextArea`, `Table`/`TR`/`TD`, `Form`), terminal hooks (`UseViewportSize`, `UseTitle`, `UseProgressBar`, `UseProgramResume`, `UseBell`, `UseWindowFocus`, `UseDocument`, `UseTerminal`), `CreateRoot`; host/protocol types in `kite/term` (`Engine`, `Terminal`, `Clipboard`, `ProgramStatus`, `ProgressBarState`); `style.Style` (`style.Cells`, `style.Pct`) | Rendering terminal elements, styling, viewport/terminal integration |
 | External state | `kite/kites` | `Store[T]` + selector subscriptions | App-wide state outside one component |
 
 ## The layer rules
@@ -54,19 +54,21 @@ Four core packages sit under `github.com/masterkeysrd/kite`. Use the one that ma
 - **Inline runtime, input, focus, and scrollback come from `trail`.** `trail.Run`, `trail.New`,
   `trail.UseApp`, `trail.UseInput`, `trail.UseFocus`, `trail.UseFocusManager`, `trail.UseStdout`,
   `trail.Static`, `trail.Spacer`, `trail.Newline`.
-- **Elements and terminal hooks come from `term` (`kite/term`), while text nodes come from `kitex`.**
-  `term.Box`, `term.Span`, `term.Button`, `term.Input` (with native `Password`/`Mask`),
-  `term.Label` (`For` + control `ID`), `term.TextArea`, `term.Table`/`TR`/`TD`, `term.Form`, plus
-  `kx.Text`, `kx.Textf`. Prefer `term.Box.Style(s, children...)` and
-  `term.Span.Style(s, children...)` when only `Style` is set. Use typed capture-phase and
+- **Elements, terminal hooks, and `CreateRoot` come from `ui` (`kite/term/ui`), while text nodes come from `kitex`.**
+  `ui.Box`, `ui.Span`, `ui.Button`, `ui.Input` (with native `Password`/`Mask`),
+  `ui.Label` (`For` + control `ID`), `ui.TextArea`, `ui.Table`/`TR`/`TD`, `ui.Form`, plus
+  `kx.Text`, `kx.Textf`. Prefer `ui.Box.Style(s, children...)` and
+  `ui.Span.Style(s, children...)` when only `Style` is set. Use typed capture-phase and
   selection props (`OnKeyDownCapture`, `OnPasteCapture`, `OnSelectionChange`) instead of
-  imperative `AddEventListener` effects.
+  imperative `AddEventListener` effects. Reserve `term` (`kite/term`) for engine, host, and
+  protocol types (`term.Engine`, `term.Terminal`, `term.Clipboard`, `term.ProgramStatus`,
+  `term.ProgressBarState`).
 - **Props must be immutable.** Kite auto-memoizes complex components and short-circuits
   pointer/slice/map equality by identity — replace pointers/slices instead of mutating them in
   place.
-- **Never call `term.Render` in application code.** The app mounts once via `trail.Run`
-  (`internal/cli/cli.go`). The only allowed call site is `internal/tui/testutils`; everything else
-  renders through it.
+- **Never call `ui.CreateRoot` in application code.** The app mounts once via `trail.Run`
+  (`internal/cli/cli.go`). The only allowed call site is `internal/tui/testutils` (or
+  `kite/term/ui/uitest` in tests); everything else renders through it.
 - **Never import `kite/internal/**`.** It is not a public API.
 
 Use `Panel` for view chrome, `KVList` for aligned metadata, and `Badge` for status text
@@ -109,7 +111,7 @@ var Spinner = kx.FC("Spinner", func(props SpinnerProps) kx.Node {
 		})
 	}, 80*time.Millisecond)
 
-	return term.Span.Style(
+	return ui.Span.Style(
 		sheet.Accent,
 		kx.Textf("%s %s", SpinnerFrames[frame()], props.Text),
 	)
@@ -168,10 +170,11 @@ return uicomponents.KeyboardHint(uicomponents.KeyboardHintProps{Bindings: bindin
 
 - `kx.UseRef[T](nil)` holds a mutable value (typically a `dom.Element`) without triggering a
   re-render. Reading `.Current` does not make the UI reactive.
-- Terminal integration hooks (`term.UseTitle`, `term.UseProgressBar`, `term.UseProgramResume`,
-  `term.UseBell`, `term.UseWindowFocus`, `term.UseDocument`, `term.UseTerminal`) are
+- Terminal integration hooks (`ui.UseTitle`, `ui.UseProgressBar`, `ui.UseProgramResume`,
+  `ui.UseBell`, `ui.UseWindowFocus`, `ui.UseDocument`, `ui.UseTerminal`) are
   capability-gated by Kite's engine; see `internal/cli/components/terminal_status.go` for
-  OSC 2 / 9;4 / 7501 / 7577 usage.
+  OSC 2 / 9;4 / 7501 / 7577 usage (protocol/state types such as `term.ProgramStatus` and
+  `term.ProgressBarState` stay in `kite/term`).
 
 ## App-wide state and daemon operations
 
@@ -186,14 +189,14 @@ See [state and controllers](references/state.md) for examples and ownership rule
 
 - **Text width is a real constraint.** Truncate or ellipsize anything derived from user or
   daemon data before it reaches `kx.Text` / `kx.Textf`. Never pad by assuming a fixed
-  terminal width; read `term.UseViewportSize()` (casting its `float32` `Width`/`Height` to `int`)
+  terminal width; read `ui.UseViewportSize()` (casting its `float32` `Width`/`Height` to `int`)
   when layout depends on it.
 - `trail.Static` writes finished rows into native scrollback **once** and never re-renders them.
   Anything in `Static` must be immutable; changing it produces duplicated output, not an update.
 - Layout is flexbox: `style.FlexRow`/`FlexColumn`, `FlexGrow`, `MinWidth(style.Cells(0))`,
   `Width(style.Pct(100))`. `MinWidth(style.Cells(0))` is what lets a row shrink below its content.
-- Use `term.Box.Style(s, ...)` / `term.Span.Style(s, ...)` when only setting `Style`, and
-  `term.Box(term.BoxProps{...}, ...)` when setting `Key`, `ID`, `Ref`, or event handlers.
+- Use `ui.Box.Style(s, ...)` / `ui.Span.Style(s, ...)` when only setting `Style`, and
+  `ui.Box(ui.BoxProps{...}, ...)` when setting `Key`, `ID`, `Ref`, or event handlers.
 - Prefer `kx.Fragment`, `kx.If`, `kx.Map` over building `[]kx.Node` by hand.
   `nil` children are ignored, so a conditional branch can return `nil`.
 - **`kx.IfElse` evaluates both branches eagerly.** Use `kx.If` with a closure (or

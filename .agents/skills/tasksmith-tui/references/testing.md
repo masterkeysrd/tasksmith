@@ -1,6 +1,7 @@
 # Testing rendered components
 
-UI tests are **headless**: `termtest` (`kite/term/termtest`) runs the engine against a mock backend in memory, so there is
+UI tests are **headless**: `termtest` (`kite/term/termtest`) runs the engine against a mock backend in memory
+and `uitest` (`kite/term/ui/uitest`) mounts Kitex trees via `ui.CreateRoot`, so there is
 no real terminal, no alternate screen, and no flake from terminal size. Assert on the **rendered
 text**, which is what a user sees, rather than on internal node structure.
 
@@ -12,8 +13,8 @@ components have different needs:
 ```go
 import "github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 
-// Headless (default): termtest.Harness on termtest.Environment. Fast, deterministic, enough for
-// anything that only reads props and kitex state.
+// Headless (default): termtest.Environment with a ui.CreateRoot-mounted tree (mirroring uitest.Render).
+// Fast, deterministic, enough for anything that only reads props and kitex state.
 out := testutils.Render(t, MyComponent(props), 100, 24)
 
 // Live runtime: a real trail instance on a mock backend. Needed for trail.UseApp,
@@ -32,8 +33,8 @@ written against: interior lines keep their right padding so column-aligned outpu
 That behavior is pinned by `TestRenderKeepsInteriorPadding`; use `testutils.TrimmedLinesText` or
 `testutils.TrimmedLines` when trailing padding gets in the way.
 
-`term.Render` is legitimate **only** inside this package. Production code mounts through
-`trail.Run`. `NewEnv`, `NewApp`, and `StartApp` automatically wrap the rendered tree in a
+`ui.CreateRoot` is legitimate **only** inside this package (or `uitest.Render` from `kite/term/ui/uitest`).
+Production code mounts through `trail.Run`. `NewEnv`, `NewApp`, and `StartApp` automatically wrap the rendered tree in a
 `wind.Provider` (closed on `t.Cleanup`), so views using `wind.Use`, `wind.UseMutation`, and
 `wind.UseStream` work out of the box in standalone tests.
 
@@ -119,9 +120,12 @@ env.Press(key.Key{Code: key.KeyEnter})
 - Set `Text` for printable characters (`key.Key{Code: '3', Text: "3"}`), since a handler matching on
   the typed rune needs it. Named keys use `key.KeyUp`, `key.KeyEnter`, `key.KeyEscape`.
 - `env.KeyPress("esc")`, `env.Type("hello")`, and `env.Press` all return the resulting text.
-- `Env` embeds `*termtest.Harness`: use `GetByText` for mounted text, `FindByText` for asynchronous
+- `Env` embeds `*termtest.Environment` (constructed via `termtest.New(t, termtest.Config{Width: w, Height: h})`
+  and mounted with `ui.CreateRoot`): use `GetByText` for mounted text, `FindByText` for asynchronous
   updates, `ClickByText` / `ClickByID` for targeting controls, and `Play` for key sequences.
-  Assert with `env.Expect(node)` or `env.ExpectScreen().ToContainText("ready")`.
+  Assert with `env.Expect(node)` or `env.ExpectScreen().ToContainText("ready")`. When using
+  `kite/term/ui/uitest` directly, `uitest.Render(tb, node, termtest.Config{Width: w, Height: h})` returns
+  a `*uitest.Harness` with the same helpers.
 - The underlying `*termtest.Environment` remains available, so `env.Click(x, y)`, `env.Wheel(...)`, `env.Resize(w, h)`,
   `env.Flush()`, `env.DumpText()`, and `env.DumpANSI()` are all available directly.
 - `env.QuerySelector(sel)`, `env.GetNodeByID(id)`, and `termtest.ByID[*element.BoxElement](t, env.Environment, id)`
@@ -194,7 +198,7 @@ directly (returning all scrollback before any `Clear()` and only post-clear scro
 and `testutils.ClearCount(b)` reports how many times `Clear()` ran.
 
 For clipboard-dependent component tests, inject a stub provider at environment construction via
-`testutils.NewEnv(t, w, h, testutils.WithClipboard(cb))` (or `trail.WithEngineOptions(engine.Options{Clipboard: cb})`
+`testutils.NewEnv(t, w, h, testutils.WithClipboard(cb))` (or `trail.WithEngineOptions(term.Options{Clipboard: cb})`
 on a live `trail.Instance`) rather than mutating the document after mount.
 
 ## What to cover for any UI change

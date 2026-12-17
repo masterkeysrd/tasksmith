@@ -13,11 +13,10 @@ builds:
   - main: ./cmd/tasksmith/
     env:
       - CGO_ENABLED=0
-    # Windows is unsupported: the daemon relies on POSIX process groups and
-    # flock (internal/core/sys, internal/daemon/sandbox/proc.go).
     goos:
       - linux
       - darwin
+      - windows
     goarch:
       - amd64
       - arm64
@@ -26,6 +25,9 @@ builds:
 
 archives:
   - formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
     # this name template makes the OS and Arch compatible with the results of `uname`.
     name_template: >-
       {{ .ProjectName }}_
@@ -73,6 +75,7 @@ release:
   mode: keep-existing
   extra_files:
     - glob: ./scripts/install.sh
+    - glob: ./scripts/install.ps1
   footer: >-
 
     ---

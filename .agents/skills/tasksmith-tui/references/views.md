@@ -147,7 +147,7 @@ returns to the list and only closing at the root removes the slot. A directly mo
 accept another `OnClose` without depending on a navigator.
 
 When a routed screen swaps between conditional branches (for example, an empty/loading state and a
-`Filterable: true` `Picker`), wrap both branches in a stable outer `term.Box` so `flight.Stack`'s
+`Filterable: true` `Picker`), wrap both branches in a stable outer `ui.Box` so `flight.Stack`'s
 focus scope stays anchored to a mounted root element.
 
 ## 5. Async, `wind` queries, and long operations

@@ -31,7 +31,7 @@ git diff | tasksmith -p "review this diff"
 | **`sandbox status`** | `tasksmith sandbox status` | Reports native OS kernel sandbox backend availability, one-time host setup status (on Windows, whether the traverse capability ACE is installed on system root ancestors), and remediation guidance when unavailable. |
 | **`sandbox setup`** | `tasksmith sandbox setup` | Performs one-time host preparation for native OS sandboxing. On Windows, grants the fixed TaskSmith traverse capability SID non-inheritable traverse metadata access on `C:\` and `C:\Users`, plus read/write access on `\\.\NUL` when not already granted to `ALL APPLICATION PACKAGES` (requires an elevated Administrator terminal once per machine; never needed per chat). |
 | **`sandbox teardown`** | `tasksmith sandbox teardown` | Removes machine-level sandbox host permissions installed by `tasksmith sandbox setup` (requires an elevated Administrator terminal on Windows). |
-| **`version`** | `tasksmith version` | Prints the client build version and, when reachable without spawning, the running daemon's version. |
+| **`version`** | `tasksmith version [--check]` | Prints the client build version, the running daemon's version (when reachable without spawning), and any cached update notice. Pass `--check` to probe GitHub Releases immediately, bypassing the 12-hour cache. |
 | **`auth login`** | `tasksmith auth login [provider] [--no-browser] [--paste]` | Starts the provider's browser sign-in and waits for it to settle. Antigravity prints the URL and supports `--no-browser` and `--paste`. Codex, Claude Code, and GitHub Copilot require browser sign-in on the daemon host and do not support those flags. Name the provider when multiple OAuth presets are available. |
 | **`auth status`** | `tasksmith auth status [provider] [--json]` | With a name, shows provider, auth type, status and available account, scope, default model, model count and error details. Without a name, lists `PROVIDER / AUTH / STATUS / ACCOUNT / SCOPE`. `--json` writes an indented object for one provider or an array for the full list. |
 | **`auth logout`** | `tasksmith auth logout [provider]` | Removes the daemon-stored OAuth credentials for one provider and reports `Signed out of <provider>` or `<provider> was not signed in`. |
@@ -104,6 +104,7 @@ Headless execution has its own reference page: [Headless Execution Reference](..
 | `XDG_CACHE_HOME` | `~/.cache` (Unix) / `%TEMP%` (Windows) | Cache base directory. |
 | `TASKSMITH_APPNAME` | `tasksmith` | Application directory name under the XDG bases. |
 | `TASKSMITH_SHELL` | Unset (uses `settings.json` `shell.program`, defaulting to `auto`) | Overrides the shell executable or preset (`auto`, `pwsh`, `powershell`, `git-bash`, or custom path) for the `bash` tool. |
+| `TASKSMITH_NO_UPDATE_CHECK` | Unset (enabled in interactive runs; disabled when `CI=true`) | Set to `1` or `true` to disable the 12-hour cached release update check (`$XDG_CACHE_HOME/tasksmith/update-check.json`). |
 | `NO_COLOR` | Unset | A nonempty value disables ANSI color in the REPL exit summary. |
 
 ## See Also
