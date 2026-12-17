@@ -11,6 +11,7 @@ import (
 	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components/icon"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
@@ -438,7 +439,7 @@ type PermissionSubtitleProps struct {
 
 var PermissionSubtitle = kx.FC("PermissionSubtitle", func(props PermissionSubtitleProps) kx.Node {
 	sheet := styles.Use(NewPermissionPromptStyles)
-	scheme := theme.UseTheme()
+	shellFlavor := state.UseWorkspace(state.WorkspaceState.SelectShellFlavor)
 
 	targetText := strings.TrimSpace(props.Request.Target)
 	if targetText == "" {
@@ -462,8 +463,11 @@ var PermissionSubtitle = kx.FC("PermissionSubtitle", func(props PermissionSubtit
 		),
 		kx.If(targetText != "", func() kx.Node {
 			if props.Request.ToolName == "bash" {
-				return term.Span.Style(sheet.Shell,
-					components.HighlightShellSpans(targetText, scheme, scheme.Color.Text.Primary)...)
+				return components.ShellHighlight.Props(components.ShellHighlightProps{
+					Command: targetText,
+					Flavor:  shellFlavor,
+					Style:   sheet.Shell,
+				})
 			}
 
 			return term.Span.Style(sheet.Target, kx.Text(targetText))

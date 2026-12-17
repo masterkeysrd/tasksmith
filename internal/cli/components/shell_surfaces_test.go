@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/masterkeysrd/kite/kites"
 	kx "github.com/masterkeysrd/kite/kitex"
 	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
@@ -83,4 +84,71 @@ func TestShellSurfaces(t *testing.T) {
 			t.Fatalf("expected single truncated command line in narrower box, got %d lines:\n%s", len(lines), out)
 		}
 	})
+}
+
+func TestShellSurfacesPowerShellFlavor(t *testing.T) {
+	st := testStore(t)
+	st.Workspace.Update(kites.Bind((*state.WorkspaceState).SetShellFlavor, "powershell"))
+
+	const cmd = `$env:GOOS = 'linux'; Get-ChildItem -Recurse src`
+	c := theme.Get().Color
+
+	widget := MessageTool(MessageToolProps{
+		Tool: state.ToolPart{
+			Call: &api.ToolCall{
+				Name: "bash",
+				Args: map[string]any{"command": cmd, "description": "List files"},
+			},
+		},
+	})
+
+	for _, tc := range []struct {
+		name string
+		node kx.Node
+		base color.Color
+	}{
+		{
+			name: "permission",
+			node: PermissionPrompt.Props(PermissionPromptProps{
+				Request: api.PermissionRequest{ToolName: "bash", Target: cmd},
+			}),
+			base: c.Text.Primary,
+		},
+		{
+			name: "permission_part",
+			node: PermissionPartHighlight.Props(PermissionPartHighlightProps{
+				ToolName: "bash",
+				Command:  cmd,
+			}),
+			base: c.Text.Primary,
+		},
+		{
+			name: "transcript",
+			node: BashCommand.Props(api.CommandRecord{Command: cmd}),
+			base: c.Text.Primary,
+		},
+		{
+			name: "widget",
+			node: widget,
+			base: c.Text.Secondary,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := testutils.NewEnv(t, 100, 20)
+			env.Render(controller.Provider(st, tc.node))
+
+			for text, want := range map[string]color.Color{
+				"$env:GOOS":     c.Syntax.Variable,
+				"'linux'":       c.Syntax.String,
+				"Get-ChildItem": c.Syntax.Function,
+				"-Recurse":      c.Syntax.Type,
+				"src":           tc.base,
+			} {
+				cell, _ := questionCell(t, env.Backend, text)
+				if cell.Fg != want {
+					t.Errorf("%q foreground = %v, want %v", text, cell.Fg, want)
+				}
+			}
+		})
+	}
 }

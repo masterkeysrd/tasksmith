@@ -602,6 +602,7 @@ func (s *Controller) refreshWorkspace(ctx context.Context, c *client.Client) err
 	s.workspaceSandboxMode = api.SandboxMode(strings.ToLower(strings.TrimSpace(string(ws.SandboxMode))))
 	s.sessMu.Unlock()
 	s.Workspace.Update(kites.Bind((*uistate.WorkspaceState).SetDefaultAgent, strings.TrimSpace(ws.DefaultAgent)))
+	s.Workspace.Update(kites.Bind((*uistate.WorkspaceState).SetShellFlavor, ws.ShellFlavor))
 	// A reload re-syncs MCP connections, so health captured before it is stale.
 	if servers, err := c.ListMCPs(ctx); err == nil {
 		s.Workspace.Update(kites.Bind((*uistate.WorkspaceState).SetMCPServers, servers))

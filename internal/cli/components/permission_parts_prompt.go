@@ -10,6 +10,7 @@ import (
 	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
@@ -260,7 +261,7 @@ type PermissionPartHighlightProps struct {
 // PermissionPartHighlight renders the active uncovered command with step progress.
 var PermissionPartHighlight = kx.FC("PermissionPartHighlight", func(props PermissionPartHighlightProps) kx.Node {
 	partsSheet := styles.Use(NewPermissionPartsStyles)
-	scheme := theme.UseTheme()
+	shellFlavor := state.UseWorkspace(state.WorkspaceState.SelectShellFlavor)
 
 	label := "Needs approval: "
 
@@ -271,9 +272,11 @@ var PermissionPartHighlight = kx.FC("PermissionPartHighlight", func(props Permis
 		term.Span.Style(partsSheet.PartLabel, kx.Text(label)),
 		kx.IfElseFn(props.ToolName == "bash",
 			func() kx.Node {
-				return term.Span.Style(partsSheet.Shell,
-					components.HighlightShellSpans(cmdText, scheme, scheme.Color.Text.Primary)...,
-				)
+				return components.ShellHighlight.Props(components.ShellHighlightProps{
+					Command: cmdText,
+					Flavor:  shellFlavor,
+					Style:   partsSheet.Shell,
+				})
 			},
 			func() kx.Node {
 				return term.Span.Style(partsSheet.Command, kx.Text(cmdText))

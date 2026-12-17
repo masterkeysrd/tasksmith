@@ -406,6 +406,7 @@ func (s *Controller) resyncDaemonState(ctx context.Context, c *client.Client, lc
 		s.Workspace.Update(
 			kites.Bind((*uistate.WorkspaceState).SetDefaultAgent, strings.TrimSpace(ws.DefaultAgent)),
 		)
+		s.Workspace.Update(kites.Bind((*uistate.WorkspaceState).SetShellFlavor, ws.ShellFlavor))
 	}
 	// A resync follows a daemon restart, so MCP connections are starting over and
 	// the cached health is stale; re-list and keep watching while they settle.

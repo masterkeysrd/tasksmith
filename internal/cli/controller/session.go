@@ -259,6 +259,7 @@ func (s *Controller) InitSession(ctx context.Context, c *client.Client, opts Ini
 		s.Workspace.Update(
 			kites.Bind((*uistate.WorkspaceState).SetDefaultAgent, strings.TrimSpace(ws.DefaultAgent)),
 		)
+		s.Workspace.Update(kites.Bind((*uistate.WorkspaceState).SetShellFlavor, ws.ShellFlavor))
 	}
 
 	if opts.WorkspaceStatus != nil {

@@ -659,6 +659,7 @@ const maxBashCommandRunes = 160
 var BashToolWidget = kx.FC("BashToolWidget", func(props MessageToolProps) kx.Node {
 	scheme := theme.UseTheme()
 	sheet := styles.Use(NewMessageToolStyles)
+	shellFlavor := state.UseWorkspace(state.WorkspaceState.SelectShellFlavor)
 	tool := props.Tool
 	input := tool.Input[api.BashInput]()
 	output := tool.Output[api.BashOutput]()
@@ -726,9 +727,12 @@ var BashToolWidget = kx.FC("BashToolWidget", func(props MessageToolProps) kx.Nod
 	if cmd != "" {
 		line2Nodes := []kx.Node{
 			term.Span.Style(sheet.Secondary, icon.FontAwesomeTerminal(), kx.Text(" ")),
-			term.Span.Style(
-				sheet.Command,
-				components.HighlightShellSpans(cmd, scheme, scheme.Color.Text.Secondary)...),
+			components.ShellHighlight.Props(components.ShellHighlightProps{
+				Command: cmd,
+				Flavor:  shellFlavor,
+				Style:   sheet.Command,
+				Base:    scheme.Color.Text.Secondary,
+			}),
 		}
 		if input.Dir != "" && input.Dir != "." {
 			line2Nodes = append(line2Nodes, term.Span.Style(sheet.Secondary, kx.Text(" (in "+input.Dir+")")))

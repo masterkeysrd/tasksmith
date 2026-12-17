@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/tasksmith/internal/core/shell"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -82,8 +82,11 @@ func TestShellHighlight(t *testing.T) {
 		t.Run(tc.cmd, func(t *testing.T) {
 			env := testutils.NewEnv(t, 120, 8)
 			out := env.Render(
-				term.Span.Style(style.S().WhiteSpace(style.WhiteSpacePreWrap),
-					components.HighlightShellSpans(tc.cmd, scheme, base)...),
+				components.ShellHighlight.Props(components.ShellHighlightProps{
+					Command: tc.cmd,
+					Style:   style.S().WhiteSpace(style.WhiteSpacePreWrap),
+					Base:    base,
+				}),
 			)
 
 			lines := testutils.TrimmedLines(out)
@@ -104,6 +107,121 @@ func TestShellHighlight(t *testing.T) {
 					if got := frame.CellAt(x, y).Fg; got != want {
 						t.Fatalf("%q col %d: got %v want %v", token, x, got, want)
 					}
+					x++
+				}
+			}
+		})
+	}
+}
+
+func TestPowerShellHighlight(t *testing.T) {
+	scheme := theme.Get()
+	s := scheme.Color.Syntax
+	base := scheme.Color.Text.Secondary
+
+	for _, tc := range []struct {
+		cmd    string
+		tokens map[string]color.Color
+	}{
+		{
+			`$env:GOOS = 'linux'; Get-ChildItem -Recurse src | Where-Object { $_.Name -like '*.go' } 2>&1 >> out.log # end`,
+			map[string]color.Color{
+				"$env:GOOS":     s.Variable,
+				"=":             s.Operator,
+				"'linux'":       s.String,
+				";":             s.Operator,
+				"Get-ChildItem": s.Function,
+				"-Recurse":      s.Type,
+				"src":           base,
+				"|":             s.Operator,
+				"Where-Object":  s.Function,
+				"{":             s.Operator,
+				"$_":            s.Variable,
+				"-like":         s.Operator,
+				"'*.go'":        s.String,
+				"}":             s.Operator,
+				"2>&1":          s.Operator,
+				">>":            s.Operator,
+				"# end":         s.Comment,
+			},
+		},
+		{
+			`Write-Output "pre $var $(Get-Date) post" && & git commit -m 'msg'`,
+			map[string]color.Color{
+				"Write-Output": s.Function,
+				"\"pre":        s.String,
+				"$var":         s.Variable,
+				"$(":           s.Operator,
+				"Get-Date":     s.Function,
+				")":            s.Operator,
+				"post\"":       s.String,
+				"&&":           s.Operator,
+				"&":            s.Operator,
+				"git":          s.Function,
+				"-m":           s.Type,
+				"'msg'":        s.String,
+			},
+		},
+		{
+			`if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } else { [System.Environment]::NewLine }`,
+			map[string]color.Color{
+				"if":                   s.Keyword,
+				"$LASTEXITCODE":        s.Variable,
+				"-ne":                  s.Operator,
+				"exit":                 s.Keyword,
+				"else":                 s.Keyword,
+				"[System.Environment]": s.Type,
+				"::":                   s.Operator,
+			},
+		},
+		{
+			`Get-Content -Path:README.md; Write-Output ('hi'.Trim())`,
+			map[string]color.Color{
+				"Get-Content": s.Function,
+				"-Path:":      s.Type,
+				"README.md":   base,
+				"Trim":        s.Function,
+			},
+		},
+		{
+			`Get-Content "unterminated && rm -rf build`,
+			map[string]color.Color{
+				"Get-Content": s.Function,
+			},
+		},
+	} {
+		t.Run(tc.cmd, func(t *testing.T) {
+			env := testutils.NewEnv(t, 120, 8)
+			out := env.Render(
+				components.ShellHighlight.Props(components.ShellHighlightProps{
+					Command: tc.cmd,
+					Flavor:  shell.ShellFlavorPowerShell,
+					Style:   style.S().WhiteSpace(style.WhiteSpacePreWrap),
+					Base:    base,
+				}),
+			)
+
+			lines := testutils.TrimmedLines(out)
+			if strings.Join(lines, "\n") != tc.cmd {
+				t.Fatalf("text changed: %q", out)
+			}
+
+			frame := env.Backend.LastFrame().Surface
+
+			for token, want := range tc.tokens {
+				prefix, _, found := strings.Cut(tc.cmd, token)
+				if !found {
+					t.Fatalf("fixture missing token %q", token)
+				}
+
+				y := strings.Count(prefix, "\n")
+				x := len([]rune(prefix[strings.LastIndexByte(prefix, '\n')+1:]))
+
+				for range token {
+					if got := frame.CellAt(x, y).Fg; got != want {
+						t.Fatalf("%q col %d: got %v want %v", token, x, got, want)
+					}
+
 					x++
 				}
 			}

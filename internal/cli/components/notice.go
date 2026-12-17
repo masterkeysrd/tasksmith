@@ -144,12 +144,15 @@ type BashCommandProps = api.CommandRecord
 // BashCommand renders a completed direct user shell command (!) from the timeline.
 var BashCommand = kx.FC("BashCommand", func(record BashCommandProps) kx.Node {
 	sheet := styles.Use(NewBashCommandStyles)
-	scheme := theme.UseTheme()
+	shellFlavor := state.UseWorkspace(state.WorkspaceState.SelectShellFlavor)
 
 	headerChildren := []kx.Node{
 		term.Span.Style(sheet.Marker, kx.Text("! ")),
-		term.Span.Style(sheet.Command,
-			uicomponents.HighlightShellSpans(record.Command, scheme, scheme.Color.Text.Primary)...),
+		uicomponents.ShellHighlight.Props(uicomponents.ShellHighlightProps{
+			Command: record.Command,
+			Flavor:  shellFlavor,
+			Style:   sheet.Command,
+		}),
 	}
 	if record.ExitCode != 0 {
 		headerChildren = append(headerChildren, term.Span.Style(

@@ -7,6 +7,7 @@ import (
 
 	"github.com/masterkeysrd/kite/kites"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/shell"
 )
 
 var WorkspaceCtx = kites.NewContext(WorkspaceState{})
@@ -27,6 +28,7 @@ type WorkspaceState struct {
 	MCPServers   []api.MCPServer
 	DefaultAgent string
 	HasAgentsMD  bool
+	ShellFlavor  shell.ShellFlavor
 }
 
 // UseWorkspace subscribes a component to a selection from WorkspaceState.
@@ -71,6 +73,10 @@ func (state *WorkspaceState) SetDefaultAgent(agent string) {
 
 func (state *WorkspaceState) SetHasAgentsMD(has bool) {
 	state.HasAgentsMD = has
+}
+
+func (state *WorkspaceState) SetShellFlavor(flavor string) {
+	state.ShellFlavor = shell.ShellFlavor(strings.ToLower(strings.TrimSpace(flavor)))
 }
 
 type WarningItem struct {
@@ -150,6 +156,8 @@ func (s WorkspaceState) SelectMCPServers() []api.MCPServer { return s.MCPServers
 func (s WorkspaceState) SelectDefaultAgent() string { return s.DefaultAgent }
 
 func (s WorkspaceState) SelectHasAgentsMD() bool { return s.HasAgentsMD }
+
+func (s WorkspaceState) SelectShellFlavor() shell.ShellFlavor { return s.ShellFlavor }
 
 func (s *WorkspaceState) SetRestricted(restricted bool) bool {
 	changed := s.IsRestricted != restricted

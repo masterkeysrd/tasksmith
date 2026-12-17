@@ -2,45 +2,111 @@ package components
 
 import (
 	"image/color"
-	"strings"
 
 	"github.com/alecthomas/chroma/v3"
 	"github.com/alecthomas/chroma/v3/lexers"
 	kx "github.com/masterkeysrd/kite/kitex"
 	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/tasksmith/internal/core/shell"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
-	"mvdan.cc/sh/v3/syntax"
 )
 
-func HighlightShellSpans(cmd string, scheme *theme.Scheme, base color.Color) []kx.Node {
+// ShellHighlightProps configures syntax highlighting for a shell command span.
+type ShellHighlightProps struct {
+	Command string
+	Flavor  shell.ShellFlavor // Defaults to POSIX/Bash when empty
+	Style   style.Style       // Outer span style (wrap, flex, truncation)
+	Base    color.Color       // Default token foreground; defaults to Text.Primary when nil
+}
+
+// ShellHighlight renders a syntax-highlighted shell command span using
+// mvdan.cc/sh/v3/syntax for POSIX/Bash or github.com/masterkeysrd/pwsh/syntax
+// for PowerShell, falling back to Chroma on parse error.
+var ShellHighlight = kx.FC("ShellHighlight", func(props ShellHighlightProps) kx.Node {
+	scheme := theme.UseTheme()
+
+	base := props.Base
+	if base == nil {
+		base = scheme.Color.Text.Primary
+	}
+
+	return term.Span.Style(
+		props.Style,
+		highlightShellSpans(props.Command, props.Flavor, scheme, base)...,
+	)
+})
+
+func highlightShellSpans(
+	cmd string,
+	flavor shell.ShellFlavor,
+	scheme *theme.Scheme,
+	base color.Color,
+) []kx.Node {
+	kinds := make([]chroma.TokenType, len(cmd))
+
+	var ok bool
+	var fallbackLexer string
+
+	if flavor == shell.ShellFlavorPowerShell {
+		ok = highlightPwsh(cmd, kinds)
+		fallbackLexer = "powershell"
+	} else {
+		ok = highlightSh(cmd, kinds)
+		fallbackLexer = "bash"
+	}
+
+	if !ok {
+		return highlightChromaFallback(cmd, fallbackLexer, scheme, base)
+	}
+
+	return renderHighlightSpans(cmd, kinds, scheme, base)
+}
+
+func renderHighlightSpans(
+	cmd string,
+	kinds []chroma.TokenType,
+	scheme *theme.Scheme,
+	base color.Color,
+) []kx.Node {
+	var spans []kx.Node
+
+	for i := 0; i < len(cmd); {
+		j := i + 1
+		for j < len(cmd) && kinds[j] == kinds[i] {
+			j++
+		}
+
+		spans = append(spans, term.Span.Style(resolveTokenStyle(scheme, kinds[i], base), kx.Text(cmd[i:j])))
+		i = j
+	}
+
+	return spans
+}
+
+func highlightChromaFallback(
+	cmd string,
+	lexerName string,
+	scheme *theme.Scheme,
+	base color.Color,
+) []kx.Node {
 	span := func(text string, kind chroma.TokenType) kx.Node {
 		return term.Span.Style(resolveTokenStyle(scheme, kind, base), kx.Text(text))
 	}
-	parser := syntax.NewParser(syntax.KeepComments(true), syntax.Variant(syntax.LangBash))
-	file, err := parser.Parse(strings.NewReader(cmd), "")
-	var spans []kx.Node
 
-	if err != nil {
-		iter, err := chroma.Coalesce(lexers.Get("bash")).Tokenise(cmd, chroma.WithState("root"))
-		if err != nil {
-			return []kx.Node{span(cmd, chroma.Text)}
-		}
-
-		for tok := range iter {
-			spans = append(spans, span(tok.Value, tok.Type))
-		}
-
-		return spans
+	lexer := lexers.Get(lexerName)
+	if lexer == nil {
+		return []kx.Node{span(cmd, chroma.Text)}
 	}
-	h := shellHighlight{cmd, make([]chroma.TokenType, len(cmd))}
-	syntax.Walk(file, h.visit)
-	for i := 0; i < len(cmd); {
-		j := i + 1
-		for j < len(cmd) && h.kinds[j] == h.kinds[i] {
-			j++
-		}
-		spans = append(spans, span(cmd[i:j], h.kinds[i]))
-		i = j
+
+	iter, err := chroma.Coalesce(lexer).Tokenise(cmd, chroma.WithState("root"))
+	if err != nil {
+		return []kx.Node{span(cmd, chroma.Text)}
+	}
+
+	var spans []kx.Node
+	for tok := range iter {
+		spans = append(spans, span(tok.Value, tok.Type))
 	}
 
 	return spans
@@ -52,143 +118,11 @@ type shellHighlight struct {
 }
 
 func (h shellHighlight) paint(start, end int, kind chroma.TokenType) {
+	if start < 0 {
+		start = 0
+	}
+
 	for i := start; i < min(end, len(h.kinds)); i++ {
 		h.kinds[i] = kind
-	}
-}
-func (h shellHighlight) node(n syntax.Node, k chroma.TokenType) {
-	h.paint(int(n.Pos().Offset()), int(n.End().Offset()), k)
-}
-func (h shellHighlight) token(p syntax.Pos, k chroma.TokenType, choices ...string) {
-	if !p.IsValid() {
-		return
-	}
-
-	i := int(p.Offset())
-	for _, s := range choices {
-		if strings.HasPrefix(h.cmd[i:], s) {
-			h.paint(i, i+len(s), k)
-			return
-		}
-	}
-}
-func (h shellHighlight) visit(n syntax.Node) bool {
-	const op = chroma.Operator
-	const kw = chroma.KeywordReserved
-	switch v := n.(type) {
-	case *syntax.CallExpr:
-		h.call(v)
-	case *syntax.Assign:
-		if v.Name != nil {
-			h.node(v.Name, chroma.NameVariable)
-		}
-	case *syntax.ParamExp:
-		h.node(v, chroma.NameVariable)
-	case *syntax.SglQuoted, *syntax.DblQuoted:
-		h.node(n, chroma.LiteralString)
-	case *syntax.Comment:
-		h.node(v, chroma.Comment)
-	case *syntax.Stmt:
-		if v.Negated {
-			h.token(v.Position, kw, "!")
-		}
-		h.token(v.Semicolon, op, ";", "&")
-	case *syntax.BinaryCmd:
-		h.token(v.OpPos, op, v.Op.String())
-	case *syntax.Redirect:
-		h.token(v.OpPos, op, v.Op.String())
-
-		if v.N != nil {
-			h.node(v.N, op)
-		}
-
-		if v.Op == syntax.DplOut || v.Op == syntax.DplIn {
-			h.node(v.Word, op)
-		}
-
-		if v.Hdoc != nil {
-			h.node(v.Hdoc, chroma.LiteralString)
-		}
-	case *syntax.CmdSubst:
-		h.node(v, chroma.Text)
-		h.token(v.Left, op, "$(", "`", "${")
-		h.token(v.Right, op, ")", "`", "}")
-	case *syntax.Subshell:
-		h.token(v.Lparen, op, "(")
-		h.token(v.Rparen, op, ")")
-	case *syntax.IfClause:
-		h.token(v.Position, kw, "if", "elif", "else")
-		h.token(v.ThenPos, kw, "then")
-		h.token(v.FiPos, kw, "fi")
-	case *syntax.ForClause:
-		h.token(v.ForPos, kw, "for", "select")
-		h.token(v.DoPos, kw, "do")
-		h.token(v.DonePos, kw, "done")
-	case *syntax.WordIter:
-		h.token(v.InPos, kw, "in")
-	case *syntax.WhileClause:
-		h.token(v.WhilePos, kw, "while", "until")
-		h.token(v.DoPos, kw, "do")
-		h.token(v.DonePos, kw, "done")
-	case *syntax.CaseClause:
-		h.token(v.Case, kw, "case")
-		h.token(v.In, kw, "in")
-		h.token(v.Esac, kw, "esac")
-	case *syntax.CaseItem:
-		h.token(v.OpPos, op, v.Op.String())
-	case *syntax.FuncDecl:
-		if v.RsrvWord {
-			h.token(v.Position, kw, "function")
-		}
-	case *syntax.TimeClause:
-		h.token(v.Time, kw, "time")
-	case *syntax.TestClause:
-		h.token(v.Left, kw, "[[")
-		h.token(v.Right, kw, "]]")
-	}
-
-	return true
-}
-
-func (h shellHighlight) call(call *syntax.CallExpr) {
-	command, wrapper, optionArg := true, "", false
-
-	for _, arg := range call.Args {
-		word := arg.Lit()
-		first, _ := arg.Parts[0].(*syntax.Lit)
-
-		flag := first != nil && strings.HasPrefix(first.Value, "-")
-		switch {
-		case optionArg:
-			optionArg = false
-		case flag && (!command || wrapper != ""):
-			h.node(arg, chroma.KeywordType)
-
-			if command {
-				switch wrapper + ":" + word {
-				case "sudo:-u",
-					"sudo:--user",
-					"sudo:-g",
-					"sudo:--group",
-					"env:-u",
-					"env:--unset",
-					"env:-C",
-					"env:--chdir":
-					optionArg = true
-				}
-			}
-		case command:
-			if wrapper != "" && first != nil {
-				if name, _, ok := strings.Cut(first.Value, "="); ok && syntax.ValidName(name) {
-					i := int(first.Pos().Offset())
-					h.paint(i, i+len(name), chroma.NameVariable)
-
-					continue
-				}
-			}
-			h.node(arg, chroma.NameFunction)
-			wrapper = word
-			command = word == "sudo" || word == "env"
-		}
 	}
 }

@@ -2,6 +2,7 @@ package command
 
 import (
 	"errors"
+	"runtime"
 
 	"github.com/masterkeysrd/kite/kites"
 	kx "github.com/masterkeysrd/kite/kitex"
@@ -10,6 +11,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
+	"github.com/masterkeysrd/tasksmith/internal/core/shell"
 )
 
 func (r *Registry) registerSettingsCommands() {
@@ -61,6 +63,18 @@ var SettingsBrowser = kx.FC("SettingsBrowser", func(props SlotProps) kx.Node {
 		setErrMsg("")
 		st.App.Update(kites.Bind((*state.AppState).SetTipsEnabled, resp.Effective.CLI.TipsEnabled()))
 		state.ApplyIconMode(st.App, resp.Effective.CLI.IconsMode())
+
+		shellPref := resp.Defaults.ShellDefault
+		if resp.Effective.Shell != nil &&
+			resp.Effective.Shell.Program != nil &&
+			*resp.Effective.Shell.Program != "" {
+			shellPref = *resp.Effective.Shell.Program
+		}
+
+		st.Workspace.Update(kites.Bind(
+			(*state.WorkspaceState).SetShellFlavor,
+			string(shell.InferFlavor(shellPref, runtime.GOOS)),
+		))
 	})
 
 	kx.UseEffect(func() {
