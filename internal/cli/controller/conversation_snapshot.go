@@ -308,9 +308,11 @@ func inFlightTurnStart(sess *api.Session, entries []api.TimelineEntry) time.Time
 			api.TimelineKindAgent,
 			api.TimelineKindMode,
 			api.TimelineKindCompacted,
-			api.TimelineKindForked:
-			// Idle configuration changes, finished compactions, and fork
-			// markers sit between turns.
+			api.TimelineKindForked,
+			api.TimelineKindSubagentCompleted,
+			api.TimelineKindTaskCompleted:
+			// Idle configuration changes, finished compactions, fork markers,
+			// and background completion markers sit between turns.
 		default:
 			if start.IsZero() {
 				start = timelineEntryTime(entry)

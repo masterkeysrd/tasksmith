@@ -293,6 +293,9 @@ func (t *translation) entry(e api.TimelineEntry, replay bool) (out []sdk.Session
 		return append(out, sdk.UpdateAgentMessageText(fmt.Sprintf("%s\n(exit %d)", rec.Output, rec.ExitCode)))
 	}
 
+	// Non-message timeline markers (including TimelineKindSubagentCompleted,
+	// already reflected via SubagentUpdate state updates, and
+	// TimelineKindTaskCompleted, which has no ACP editor card) are omitted.
 	m := e.Message
 	if m == nil {
 		return

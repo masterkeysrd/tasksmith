@@ -362,3 +362,76 @@ func TestSubagentAlert(t *testing.T) {
 		t.Fatalf("expected manage hint, got %q", got)
 	}
 }
+
+func TestSubagentCompletedTimelineRendering(t *testing.T) {
+	st := testStore(t)
+	render := renderComponent(t, st, 120)
+
+	t.Run("completed with model and duration", func(t *testing.T) {
+		got := render(TimelineEvent.Props(api.TimelineEntry{
+			ID:   "tl-sub-ok",
+			Kind: api.TimelineKindSubagentCompleted,
+			SubagentCompleted: &api.SubagentCompletedRecord{
+				SessionID:  "sub-1",
+				Agent:      "explore",
+				Title:      "Inspect auth flow",
+				Model:      "anthropic/claude-sonnet-4",
+				ModelLabel: "Sonnet 4",
+				Status:     api.SubagentStatusCompleted,
+				DurationMs: 14000,
+			},
+		}))
+
+		if !strings.Contains(got, "● @explore [Sonnet 4] Inspect auth flow (completed, 14s)") {
+			t.Fatalf("unexpected completed subagent output:\n%s", got)
+		}
+
+		if strings.Contains(got, "⎿") {
+			t.Fatalf("completed subagent should not render a preview subline:\n%s", got)
+		}
+	})
+
+	t.Run("failed renders error subline", func(t *testing.T) {
+		got := render(TimelineEvent.Props(api.TimelineEntry{
+			ID:   "tl-sub-fail",
+			Kind: api.TimelineKindSubagentCompleted,
+			SubagentCompleted: &api.SubagentCompletedRecord{
+				SessionID:  "sub-2",
+				Agent:      "code-reviewer",
+				Title:      "Review provider changes",
+				Status:     api.SubagentStatusFailed,
+				DurationMs: 8000,
+				Error:      "provider returned 429 rate limit exceeded",
+			},
+		}))
+
+		if !strings.Contains(got, "● @code-reviewer Review provider changes (failed, 8.0s)") {
+			t.Fatalf("unexpected failed subagent header:\n%s", got)
+		}
+
+		if !strings.Contains(got, "⎿  ✗ provider returned 429 rate limit exceeded") {
+			t.Fatalf("expected failed subagent error subline:\n%s", got)
+		}
+	})
+
+	t.Run("canceled renders dim circle and falls back to session id when untitled", func(t *testing.T) {
+		got := render(TimelineEvent.Props(api.TimelineEntry{
+			ID:   "tl-sub-cancel",
+			Kind: api.TimelineKindSubagentCompleted,
+			SubagentCompleted: &api.SubagentCompletedRecord{
+				SessionID:  "sub-3",
+				Agent:      "general",
+				Status:     api.SubagentStatusCanceled,
+				DurationMs: 3000,
+			},
+		}))
+
+		if !strings.Contains(got, "○ @general sub-3 (canceled, 3.0s)") {
+			t.Fatalf("unexpected canceled subagent output:\n%s", got)
+		}
+
+		if strings.Contains(got, "⎿") {
+			t.Fatalf("canceled subagent should not render sublines:\n%s", got)
+		}
+	})
+}

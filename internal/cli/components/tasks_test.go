@@ -86,3 +86,132 @@ func TestTasksComponent(t *testing.T) {
 		t.Fatalf("expected spacing between Agent(...) and activity, got %q", got)
 	}
 }
+
+func TestTaskCompletedTimelineRendering(t *testing.T) {
+	st := testStore(t)
+	render := renderComponent(t, st, 120)
+
+	t.Run("completed mirrors BashToolWidget with title header and command subline", func(t *testing.T) {
+		got := render(TimelineEvent.Props(api.TimelineEntry{
+			ID:   "tl-task-ok",
+			Kind: api.TimelineKindTaskCompleted,
+			TaskCompleted: &api.TaskCompletedRecord{
+				TaskID:     "task-1",
+				Kind:       "bash",
+				Title:      "Run full Go test suite",
+				Command:    "go test -count=1 ./...",
+				Status:     api.TaskStatusCompleted,
+				DurationMs: 12000,
+			},
+		}))
+
+		if !strings.Contains(got, "● Task Run full Go test suite (completed, 12s)") {
+			t.Fatalf("unexpected completed task header:\n%s", got)
+		}
+
+		if !strings.Contains(got, "⎿") || !strings.Contains(got, "go test -count=1 ./...") {
+			t.Fatalf("expected command subline:\n%s", got)
+		}
+	})
+
+	t.Run("failed renders exit code, command subline, and error subline", func(t *testing.T) {
+		got := render(TimelineEvent.Props(api.TimelineEntry{
+			ID:   "tl-task-fail",
+			Kind: api.TimelineKindTaskCompleted,
+			TaskCompleted: &api.TaskCompletedRecord{
+				TaskID:     "task-2",
+				Kind:       "bash",
+				Title:      "Build release binary",
+				Command:    "go build ./cmd/tasksmith",
+				Status:     api.TaskStatusFailed,
+				ExitCode:   2,
+				DurationMs: 4000,
+				Error:      "exit status 2",
+			},
+		}))
+
+		if !strings.Contains(got, "● Task Build release binary (failed, exit 2, 4.0s)") {
+			t.Fatalf("unexpected failed task header:\n%s", got)
+		}
+
+		if !strings.Contains(got, "├") || !strings.Contains(got, "go build ./cmd/tasksmith") {
+			t.Fatalf("expected command mid-subline:\n%s", got)
+		}
+
+		if !strings.Contains(got, "⎿  ✗ exit status 2") {
+			t.Fatalf("expected error last-subline:\n%s", got)
+		}
+	})
+
+	t.Run("canceled renders dim circle with command subline and no error subline", func(t *testing.T) {
+		got := render(TimelineEvent.Props(api.TimelineEntry{
+			ID:   "tl-task-cancel",
+			Kind: api.TimelineKindTaskCompleted,
+			TaskCompleted: &api.TaskCompletedRecord{
+				TaskID:     "task-3",
+				Kind:       "bash",
+				Title:      "Dev server",
+				Command:    "npm run dev",
+				Status:     api.TaskStatusCanceled,
+				DurationMs: 80000,
+				Error:      "context canceled",
+			},
+		}))
+
+		if !strings.Contains(got, "○ Task Dev server (canceled, 1m 20s)") {
+			t.Fatalf("unexpected canceled task header:\n%s", got)
+		}
+
+		if !strings.Contains(got, "⎿") || !strings.Contains(got, "npm run dev") {
+			t.Fatalf("expected command subline:\n%s", got)
+		}
+
+		if strings.Contains(got, "context canceled") {
+			t.Fatalf("canceled task must not render error subline:\n%s", got)
+		}
+	})
+
+	t.Run("untitled shell task promotes command to header without duplicate subline", func(t *testing.T) {
+		got := render(TimelineEvent.Props(api.TimelineEntry{
+			ID:   "tl-task-untitled",
+			Kind: api.TimelineKindTaskCompleted,
+			TaskCompleted: &api.TaskCompletedRecord{
+				TaskID:     "task-4",
+				Kind:       "bash",
+				Command:    "sleep 5",
+				Status:     api.TaskStatusCompleted,
+				DurationMs: 5000,
+			},
+		}))
+
+		if !strings.Contains(got, "● Task sleep 5 (completed, 5.0s)") {
+			t.Fatalf("unexpected untitled task header:\n%s", got)
+		}
+
+		if strings.Contains(got, "⎿") {
+			t.Fatalf("untitled task should not duplicate command on subline:\n%s", got)
+		}
+	})
+
+	t.Run("non-shell task omits command subline", func(t *testing.T) {
+		got := render(TimelineEvent.Props(api.TimelineEntry{
+			ID:   "tl-task-custom",
+			Kind: api.TimelineKindTaskCompleted,
+			TaskCompleted: &api.TaskCompletedRecord{
+				TaskID:     "task-5",
+				Kind:       "custom",
+				Title:      "Index workspace symbols",
+				Status:     api.TaskStatusCompleted,
+				DurationMs: 2000,
+			},
+		}))
+
+		if !strings.Contains(got, "● Task Index workspace symbols (completed, 2.0s)") {
+			t.Fatalf("unexpected custom task header:\n%s", got)
+		}
+
+		if strings.Contains(got, "⎿") {
+			t.Fatalf("non-shell task should not render command subline:\n%s", got)
+		}
+	})
+}

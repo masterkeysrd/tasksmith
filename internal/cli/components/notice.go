@@ -10,6 +10,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
+	"github.com/masterkeysrd/tasksmith/internal/ui/components/icon"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -309,6 +310,18 @@ var TimelineEvent = kx.FC("TimelineEvent", func(entry TimelineEventProps) kx.Nod
 		}
 
 		return Notice.Props(state.NoticeData{Text: text})
+	case api.TimelineKindSubagentCompleted:
+		if entry.SubagentCompleted != nil {
+			return SubagentCompleted.Props(*entry.SubagentCompleted)
+		}
+
+		return nil
+	case api.TimelineKindTaskCompleted:
+		if entry.TaskCompleted != nil {
+			return TaskCompleted.Props(*entry.TaskCompleted)
+		}
+
+		return nil
 	default:
 		text = "Timeline event: " + string(entry.Kind)
 	}
@@ -319,3 +332,206 @@ var TimelineEvent = kx.FC("TimelineEvent", func(entry TimelineEventProps) kx.Nod
 
 	return Notice.Props(state.NoticeData{Text: text})
 })
+
+const (
+	maxCompletedTitleRunes = 100
+	maxCompletedErrorRunes = 160
+)
+
+type SubagentCompletedProps = api.SubagentCompletedRecord
+
+// SubagentCompleted renders a concise completion entry when a child subagent finishes.
+var SubagentCompleted = kx.FC("SubagentCompleted", func(rec SubagentCompletedProps) kx.Node {
+	sheet := styles.Use(NewMessageToolStyles)
+
+	dotChar, dotStyle, statusLabel := completionStatusStyle(sheet, rec.Status)
+
+	agentName := strings.TrimSpace(rec.Agent)
+	if agentName == "" {
+		agentName = "subagent"
+	}
+
+	title := format.CompactSingleLine(rec.Title, maxCompletedTitleRunes)
+	if title == "" {
+		title = strings.TrimSpace(rec.SessionID)
+	}
+
+	var durStr string
+	if rec.DurationMs > 0 {
+		durStr = format.DurationMilis(rec.DurationMs)
+	}
+
+	headerNodes := []kx.Node{
+		term.Span.Style(dotStyle, kx.Text(dotChar+" ")),
+		term.Span.Style(sheet.agentStyle(agentName), kx.Text("@"+agentName)),
+	}
+
+	if badge := subagentModelBadge(sheet, rec.ModelLabel, rec.Model); badge != nil {
+		headerNodes = append(headerNodes, badge)
+	}
+
+	if title != "" {
+		headerNodes = append(headerNodes, term.Span.Style(sheet.TargetDetail, kx.Text(" "+title)))
+	}
+
+	headerNodes = append(headerNodes, completionSuffixNodes(sheet, statusLabel, 0, durStr)...)
+
+	var sublines []*ToolSublineData
+
+	if rec.Status == api.SubagentStatusFailed {
+		if errText := format.CompactSingleLine(rec.Error, maxCompletedErrorRunes); errText != "" {
+			sublines = append(sublines, &ToolSublineData{
+				Nodes: []kx.Node{
+					term.Span.Style(sheet.ErrorDetail, kx.Text("✗ "+errText)),
+				},
+			})
+		}
+	}
+
+	return renderCompletedTimelineEntry(sheet, headerNodes, sublines)
+})
+
+type TaskCompletedProps = api.TaskCompletedRecord
+
+// TaskCompleted renders a concise completion entry when a background task ends,
+// mirroring BashToolWidget with the title on the header row and shell command on a subline.
+var TaskCompleted = kx.FC("TaskCompleted", func(rec TaskCompletedProps) kx.Node {
+	scheme := theme.UseTheme()
+	sheet := styles.Use(NewMessageToolStyles)
+
+	dotChar, dotStyle, statusLabel := completionStatusStyle(sheet, string(rec.Status))
+
+	title := format.CompactSingleLine(rec.Title, maxCompletedTitleRunes)
+	cmd := format.CompactSingleLine(rec.Command, maxBashCommandRunes)
+
+	target := title
+	showCmdSubline := cmd != "" && cmd != title
+
+	if target == "" {
+		target = cmd
+		showCmdSubline = false
+	}
+
+	if target == "" {
+		target = strings.TrimSpace(rec.TaskID)
+	}
+
+	var durStr string
+	if rec.DurationMs > 0 {
+		durStr = format.DurationMilis(rec.DurationMs)
+	}
+
+	verbText := "Task"
+	if target != "" {
+		verbText = "Task "
+	}
+
+	headerNodes := []kx.Node{
+		term.Span.Style(dotStyle, kx.Text(dotChar+" ")),
+		term.Span.Style(sheet.Verb, kx.Text(verbText)),
+	}
+
+	if target != "" {
+		headerNodes = append(headerNodes, term.Span.Style(sheet.TargetDetail, kx.Text(target)))
+	}
+
+	exitCode := 0
+	if rec.Status == api.TaskStatusFailed && rec.ExitCode != 0 {
+		exitCode = rec.ExitCode
+	}
+
+	headerNodes = append(headerNodes, completionSuffixNodes(sheet, statusLabel, exitCode, durStr)...)
+
+	var sublines []*ToolSublineData
+	if showCmdSubline {
+		sublines = append(sublines, &ToolSublineData{
+			Nodes: []kx.Node{
+				term.Span.Style(sheet.Secondary, icon.FontAwesomeTerminal(), kx.Text(" ")),
+				term.Span.Style(
+					sheet.Command,
+					uicomponents.HighlightShellSpans(cmd, scheme, scheme.Color.Text.Secondary)...,
+				),
+			},
+		})
+	}
+
+	if rec.Status == api.TaskStatusFailed {
+		if errText := format.CompactSingleLine(rec.Error, maxCompletedErrorRunes); errText != "" {
+			sublines = append(sublines, &ToolSublineData{
+				Nodes: []kx.Node{
+					term.Span.Style(sheet.ErrorDetail, kx.Text("✗ "+errText)),
+				},
+			})
+		}
+	}
+
+	return renderCompletedTimelineEntry(sheet, headerNodes, sublines)
+})
+
+func completionStatusStyle(sheet *MessageToolStyles, status string) (string, style.Style, string) {
+	switch status {
+	case api.SubagentStatusFailed:
+		return "●", sheet.Error, api.SubagentStatusFailed
+	case api.SubagentStatusCanceled:
+		return "○", sheet.Secondary, api.SubagentStatusCanceled
+	default:
+		return "●", sheet.Success, api.SubagentStatusCompleted
+	}
+}
+
+func completionSuffixNodes(sheet *MessageToolStyles, statusLabel string, exitCode int, durStr string) []kx.Node {
+	if statusLabel == api.SubagentStatusFailed {
+		nodes := []kx.Node{
+			term.Span.Style(sheet.Secondary, kx.Text(" (")),
+			term.Span.Style(sheet.Error, kx.Text(statusLabel)),
+		}
+
+		if exitCode != 0 {
+			nodes = append(
+				nodes,
+				term.Span.Style(sheet.Secondary, kx.Text(", ")),
+				term.Span.Style(sheet.Error, kx.Textf("exit %d", exitCode)),
+			)
+		}
+
+		if durStr != "" {
+			nodes = append(nodes, term.Span.Style(sheet.Secondary, kx.Text(", "+durStr)))
+		}
+
+		nodes = append(nodes, term.Span.Style(sheet.Secondary, kx.Text(")")))
+
+		return nodes
+	}
+
+	suffix := " (" + statusLabel
+	if durStr != "" {
+		suffix += ", " + durStr
+	}
+
+	suffix += ")"
+
+	return []kx.Node{term.Span.Style(sheet.Secondary, kx.Text(suffix))}
+}
+
+func renderCompletedTimelineEntry(
+	sheet *MessageToolStyles,
+	headerNodes []kx.Node,
+	sublines []*ToolSublineData,
+) kx.Node {
+	rows := make([]kx.Node, 0, len(sublines)+1)
+	rows = append(rows, term.Box.Style(sheet.ClippedRow, headerNodes...))
+
+	for i, sub := range sublines {
+		prefix := toolSublineMidPrefix
+		if i == len(sublines)-1 {
+			prefix = toolSublineLastPrefix
+		}
+
+		rows = append(rows, ToolSubline.Props(ToolSublineProps{
+			Subline: sub,
+			Prefix:  prefix,
+		}))
+	}
+
+	return term.Box.Style(sheet.Column.MarginBottom(1), rows...)
+}

@@ -50,6 +50,9 @@ func (t *turnTracker) observe(ev api.Event) {
 			return
 		}
 
+		// Non-message timeline entries (including TimelineKindSubagentCompleted
+		// and TimelineKindTaskCompleted) pass through verbatim in JSONL mode and
+		// are intentionally omitted from text/json final-answer accumulation.
 		if p.Entry.Kind != api.TimelineKindMessage || p.Entry.Message == nil {
 			return
 		}

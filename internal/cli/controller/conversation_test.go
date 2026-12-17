@@ -2848,3 +2848,102 @@ func TestPlanReviewEventsHydrationAndSubmit(t *testing.T) {
 		t.Fatal("successful submission did not remove slot")
 	}
 }
+
+func TestCompletionTimelineEntriesLiveAndResume(t *testing.T) {
+	uiStore := testStore(t)
+	uiStore.FreezeTranscript()
+
+	acc := uiStore.newConversationAccumulator()
+	acc.setSessionID("sess-bg")
+
+	subEntry := api.TimelineEntry{
+		ID:        "tl-sub-1",
+		SessionID: "sess-bg",
+		Kind:      api.TimelineKindSubagentCompleted,
+		CreatedAt: time.Date(2026, 4, 1, 10, 0, 0, 0, time.UTC),
+		SubagentCompleted: &api.SubagentCompletedRecord{
+			SessionID:  "sub-1",
+			Agent:      "explore",
+			Title:      "Inspect auth flow",
+			ModelLabel: "Sonnet 4",
+			Status:     api.SubagentStatusCompleted,
+			DurationMs: 14000,
+		},
+	}
+	taskEntry := api.TimelineEntry{
+		ID:        "tl-task-1",
+		SessionID: "sess-bg",
+		Kind:      api.TimelineKindTaskCompleted,
+		CreatedAt: time.Date(2026, 4, 1, 10, 0, 5, 0, time.UTC),
+		TaskCompleted: &api.TaskCompletedRecord{
+			TaskID:     "task-1",
+			Kind:       "bash",
+			Title:      "Run unit tests",
+			Command:    "go test ./...",
+			Status:     api.TaskStatusFailed,
+			ExitCode:   2,
+			DurationMs: 4200,
+			Error:      "exit status 2",
+		},
+	}
+
+	// 1. Resume via loadTimeline flushes both entries in order.
+	acc.loadTimeline([]api.TimelineEntry{subEntry, taskEntry})
+
+	// 2. Re-delivering the same entries via live SSE must not duplicate them.
+	acc.applyEvent(api.Event{
+		Type:    api.EventEntryAdded,
+		Payload: api.EntryAddedEvent{SessionID: "sess-bg", Entry: subEntry},
+	})
+	acc.applyEvent(api.Event{
+		Type:    api.EventEntryAdded,
+		Payload: api.EntryAddedEvent{SessionID: "sess-bg", Entry: taskEntry},
+	})
+
+	// 3. A brand new live completion entry appends once.
+	liveSub := api.TimelineEntry{
+		ID:        "tl-sub-2",
+		SessionID: "sess-bg",
+		Kind:      api.TimelineKindSubagentCompleted,
+		CreatedAt: time.Date(2026, 4, 1, 10, 1, 0, 0, time.UTC),
+		SubagentCompleted: &api.SubagentCompletedRecord{
+			SessionID: "sub-2",
+			Agent:     "general",
+			Title:     "Refactor tests",
+			Status:    api.SubagentStatusCanceled,
+		},
+	}
+	acc.applyEvent(api.Event{
+		Type:    api.EventEntryAdded,
+		Payload: api.EntryAddedEvent{SessionID: "sess-bg", Entry: liveSub},
+	})
+
+	var timelineEntries []api.TimelineEntry
+
+	for _, item := range uiStore.Transcript.Get().Items {
+		if item.Kind == uistate.TranscriptKindTimeline {
+			if e, ok := item.Data.(api.TimelineEntry); ok {
+				timelineEntries = append(timelineEntries, e)
+			}
+		}
+	}
+
+	if len(timelineEntries) != 3 {
+		t.Fatalf(
+			"expected 3 deduplicated completion timeline items, got %d (%+v)",
+			len(timelineEntries),
+			timelineEntries,
+		)
+	}
+
+	if timelineEntries[0].ID != "tl-sub-1" ||
+		timelineEntries[1].ID != "tl-task-1" ||
+		timelineEntries[2].ID != "tl-sub-2" {
+		t.Fatalf("unexpected timeline order/IDs: %+v", timelineEntries)
+	}
+
+	// 4. Completion entries sit between turns and must not anchor inFlightTurnStart.
+	if got := inFlightTurnStart(nil, []api.TimelineEntry{subEntry, taskEntry}); !got.IsZero() {
+		t.Fatalf("inFlightTurnStart = %v, want zero for between-turn completion markers", got)
+	}
+}
