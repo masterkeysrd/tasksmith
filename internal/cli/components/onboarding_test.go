@@ -1094,6 +1094,10 @@ func TestOnboardingReviewStepSavingSpinnerAndLock(t *testing.T) {
 		t.Fatalf("Esc must not navigate away while saving, got step %v", draft.Get().Step)
 	}
 
+	app.WaitFor(func(_ string) bool {
+		return initCalls.Load() >= 1
+	})
+
 	if got := initCalls.Load(); got != 1 {
 		t.Fatalf("expected exactly 1 init request while locked, got %d", got)
 	}
