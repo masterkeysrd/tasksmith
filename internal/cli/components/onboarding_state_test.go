@@ -57,7 +57,29 @@ func TestStartOnboardingSteps(t *testing.T) {
 		t.Fatalf("expected StepProviderSrc, got %+v", s)
 	}
 
-	// 4. Trusted unconfigured without global providers starts at StepProviderPick
+	// 4. Trusted unconfigured with only unconfigured system presets starts at StepProviderPick
+	unconfiguredPresetsStatus := api.WorkspaceStatus{
+		Path:         "/workspace/test",
+		IsTrusted:    true,
+		IsConfigured: false,
+		GlobalProviders: []api.ProviderSummary{
+			{Name: "anthropic", HasKey: false, Scope: "system"},
+			{Name: "ollama", HasKey: false, Scope: "system"},
+		},
+	}
+	st = onboardingActions{
+		newOnboardingStore(state.OnboardingRequest{
+			Workspace: "/workspace/test",
+			Status:    unconfiguredPresetsStatus,
+		}),
+	}
+
+	s = st.Get()
+	if s.Step != StepProviderPick || s.Scope != "user" {
+		t.Fatalf("expected StepProviderPick with Scope=user when no presets are configured, got %+v", s)
+	}
+
+	// 5. Trusted unconfigured without global providers starts at StepProviderPick
 	emptyStatus := api.WorkspaceStatus{
 		Path:         "/workspace/test",
 		IsTrusted:    true,
@@ -70,6 +92,40 @@ func TestStartOnboardingSteps(t *testing.T) {
 	s = st.Get()
 	if s.Step != StepProviderPick || s.Scope != "user" {
 		t.Fatalf("expected StepProviderPick with Scope=user, got %+v", s)
+	}
+}
+
+func TestOnboardingCustomProviderDraftState(t *testing.T) {
+	st := onboardingActions{
+		newOnboardingStore(state.OnboardingRequest{
+			Workspace: "/workspace/test",
+			Status:    api.WorkspaceStatus{Path: "/workspace/test", IsTrusted: true},
+		}),
+	}
+
+	st.SetOnboardingProvider("custom")
+
+	s := st.Get()
+	if !s.CustomProvider || s.SelectedProvider != "" || s.ProviderType != "openai" {
+		t.Fatalf("unexpected custom provider initial state: %+v", s)
+	}
+
+	st.SetOnboardingCustomProvider(
+		"openrouter",
+		"openai",
+		"https://openrouter.ai/api/v1",
+		"openrouter_api_key",
+		"sk-or-123",
+	)
+
+	s = st.Get()
+	if !s.CustomProvider ||
+		s.SelectedProvider != "openrouter" ||
+		s.ProviderType != "openai" ||
+		s.Endpoint != "https://openrouter.ai/api/v1" ||
+		s.AuthEnv != "OPENROUTER_API_KEY" ||
+		s.APIKey != "sk-or-123" {
+		t.Fatalf("unexpected custom provider saved state: %+v", s)
 	}
 }
 

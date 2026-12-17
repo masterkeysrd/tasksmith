@@ -1,7 +1,11 @@
 package components
 
 import (
+	"encoding/json"
+	"io"
+	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/masterkeysrd/kite/core/key"
@@ -11,6 +15,37 @@ import (
 	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (fn roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return fn(req)
+}
+
+func mockOnboardingClient(t *testing.T, handler func(req *http.Request) (*http.Response, error)) *client.Client {
+	t.Helper()
+
+	cli, err := client.New(
+		"mock.sock",
+		client.WithCWD("/workspace/example"),
+		client.WithHTTPClient(&http.Client{Transport: roundTripFunc(handler)}),
+	)
+	if err != nil {
+		t.Fatalf("client.New: %v", err)
+	}
+
+	return cli
+}
+
+func jsonOKResponse(body any) *http.Response {
+	raw, _ := json.Marshal(body)
+
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{"Content-Type": []string{"application/json"}},
+		Body:       io.NopCloser(strings.NewReader(string(raw))),
+	}
+}
 
 func TestOnboardingHeaderAnimatesMascotAndShowsWorkspace(t *testing.T) {
 	fastMascotAnimation(t)
@@ -101,14 +136,18 @@ func TestOnboardingShowsChatGPTBrowserSignIn(t *testing.T) {
 	)
 	for _, description := range []string{
 		"OpenAI",
+		"API key (OPENAI_API_KEY)",
 		"Google GenAI",
-		"sign in with ChatGPT",
-		"gpt-6.2-sol, gpt-6.3-astra",
-		"neon, hydrogen, carbon, argon",
+		"API key (GOOGLE_API_KEY)",
+		"Continue with ChatGPT (browser sign-in)",
 	} {
 		if !strings.Contains(picker, description) {
 			t.Fatalf("provider picker omitted %q:\n%s", description, picker)
 		}
+	}
+
+	if strings.Contains(picker, "✓ running") {
+		t.Fatalf("provider picker must not fabricate ollama running status:\n%s", picker)
 	}
 
 	credentials := testutils.Render(t, controller.Provider(st, CredentialsStep.Props(CredentialsStepProps{
@@ -190,8 +229,8 @@ func TestOnboardingShowsSubscriptionProviders(t *testing.T) {
 	for _, tc := range []struct {
 		provider, label, description, loginLabel string
 	}{
-		{"claudecode", "Claude Code", "sign in with Claude on the daemon host", "Continue with Claude"},
-		{"github-copilot", "GitHub Copilot", "sign in with GitHub on the daemon host", "Continue with GitHub"},
+		{"claudecode", "Claude Code", "Continue with Claude (browser sign-in)", "Continue with Claude"},
+		{"github-copilot", "GitHub Copilot", "Continue with GitHub (browser sign-in)", "Continue with GitHub"},
 	} {
 		t.Run(tc.provider, func(t *testing.T) {
 			if !strings.Contains(picker, tc.label) || !strings.Contains(picker, tc.description) {
@@ -329,7 +368,7 @@ func TestOnboardingAttributionStepRenderAndSelection(t *testing.T) {
 		30,
 	)
 
-	if !strings.Contains(reviewOut, "settings.json (attribution: disabled)") {
+	if !strings.Contains(reviewOut, "Attribution:") || !strings.Contains(reviewOut, "disabled") {
 		t.Fatalf("ReviewStep missing attribution summary:\n%s", reviewOut)
 	}
 
@@ -339,21 +378,21 @@ func TestOnboardingAttributionStepRenderAndSelection(t *testing.T) {
 
 	reviewLines := testutils.TrimmedLines(reviewOut)
 	permLine := -1
-	attrLine := -1
+	settingsLine := -1
 
 	for i, line := range reviewLines {
 		if strings.Contains(line, "permissions.json") {
 			permLine = i
 		}
 
-		if strings.Contains(line, "settings.json (attribution: disabled)") {
-			attrLine = i
+		if strings.Contains(line, "settings.json") {
+			settingsLine = i
 		}
 	}
 
-	if permLine < 0 || attrLine < 0 || permLine == attrLine {
-		t.Fatalf("expected ReviewStep summary entries on separate rows (perm=%d, attr=%d):\n%s",
-			permLine, attrLine, reviewOut)
+	if permLine < 0 || settingsLine < 0 || permLine == settingsLine {
+		t.Fatalf("expected ReviewStep file entries on separate rows (perm=%d, settings=%d):\n%s",
+			permLine, settingsLine, reviewOut)
 	}
 
 	// Re-running setup when already disabled highlights No as current.
@@ -416,7 +455,8 @@ func TestOnboardingWizardLiveNavigation(t *testing.T) {
 			t.Fatalf("expected ProviderSourceStep with esc cancel hint, got:\n%s", out)
 		}
 
-		// Down + Enter selects workspace scope -> ProviderPickStep.
+		// Down twice + Enter selects workspace scope -> ProviderPickStep.
+		app.Press(key.Key{Code: key.KeyDown})
 		app.Press(key.Key{Code: key.KeyDown})
 
 		out = app.Press(key.Key{Code: key.KeyEnter})
@@ -444,7 +484,7 @@ func TestOnboardingWizardLiveNavigation(t *testing.T) {
 
 		// Enter -> ReviewStep.
 		out = app.Press(key.Key{Code: key.KeyEnter})
-		if !strings.Contains(out, "Ready to write") || !strings.Contains(out, "esc back") {
+		if !strings.Contains(out, "Review & save") || !strings.Contains(out, "esc back") {
 			t.Fatalf("expected ReviewStep with esc back hint, got:\n%s", out)
 		}
 
@@ -519,7 +559,7 @@ func TestOnboardingWizardLiveNavigation(t *testing.T) {
 		}
 
 		out = app.Press(key.Key{Code: key.KeyEnter})
-		if !strings.Contains(out, "Ready to write") {
+		if !strings.Contains(out, "Review & save") {
 			t.Fatalf("expected ReviewStep, got:\n%s", out)
 		}
 
@@ -541,4 +581,510 @@ func TestOnboardingWizardLiveNavigation(t *testing.T) {
 			t.Fatalf("expected Backspace to return to ProviderSourceStep, got:\n%s", out)
 		}
 	})
+
+	t.Run("add new global provider option opens ProviderPickStep with user scope", func(t *testing.T) {
+		st := testStore(t)
+		req := uistate.OnboardingRequest{
+			ID:         3,
+			Workspace:  "/workspace/example",
+			IsSetupCmd: true,
+			Status: api.WorkspaceStatus{
+				Path:      "/workspace/example",
+				IsTrusted: true,
+				GlobalProviders: []api.ProviderSummary{
+					{Name: "anthropic", HasKey: true, AuthType: "bearer", AuthEnv: "ANTHROPIC_API_KEY"},
+					{Name: "openai", HasKey: false, AuthType: "bearer", AuthEnv: "OPENAI_API_KEY"},
+				},
+			},
+		}
+
+		app := testutils.NewApp(
+			t,
+			controller.Provider(st, OnboardingWizard.Props(OnboardingWizardProps{Request: req})),
+			100,
+			40,
+		)
+
+		out := app.Text()
+		if !strings.Contains(out, "Add a new global provider") {
+			t.Fatalf("expected Add a new global provider option:\n%s", out)
+		}
+
+		app.Press(key.Key{Code: key.KeyDown})
+		out = app.Press(key.Key{Code: key.KeyEnter})
+
+		if !strings.Contains(out, "Choose a provider") ||
+			!strings.Contains(out, "Scope: [User] · Workspace · Project") {
+			t.Fatalf("expected ProviderPickStep with user scope strip:\n%s", out)
+		}
+
+		if strings.Contains(out, "╭") || strings.Contains(out, "╰") {
+			t.Fatalf("WizardHeader should be borderless to avoid double chrome:\n%s", out)
+		}
+
+		if !strings.Contains(out, "✓ Trust ─ ● Provider ─ ○ Mode ─ ○ Attribution ─ ○ Review") {
+			t.Fatalf("expected tri-state user-scope breadcrumbs (omitting Tools):\n%s", out)
+		}
+
+		if !strings.Contains(out, "✓ key detected") {
+			t.Fatalf("expected live key status on anthropic:\n%s", out)
+		}
+	})
+}
+
+func TestOnboardingAPIKeyCredentialsVerificationAndSkip(t *testing.T) {
+	st := testStore(t)
+
+	var verifyCalls int
+	cli := mockOnboardingClient(t, func(req *http.Request) (*http.Response, error) {
+		verifyCalls++
+
+		var body api.VerifyProviderRequest
+		_ = json.NewDecoder(req.Body).Decode(&body)
+
+		if body.APIKey == "sk-bad" {
+			return jsonOKResponse(api.VerifyProviderResponse{
+				Valid:        false,
+				ErrorMessage: "Invalid API key (401)",
+			}), nil
+		}
+
+		return jsonOKResponse(api.VerifyProviderResponse{
+			Valid:       true,
+			ModelsCount: 3,
+		}), nil
+	})
+
+	req := uistate.OnboardingRequest{
+		ID:         10,
+		Workspace:  "/workspace/example",
+		IsSetupCmd: true,
+		Status: api.WorkspaceStatus{
+			Path:      "/workspace/example",
+			IsTrusted: true,
+			GlobalProviders: []api.ProviderSummary{
+				{Name: "openai", AuthType: "bearer", AuthEnv: "OPENAI_API_KEY", Models: []string{"gpt-5"}},
+			},
+		},
+	}
+
+	draft := onboardingActions{newOnboardingStore(req)}
+	draft.SetOnboardingProvider("openai")
+	draft.GoToStep(StepCredentials)
+
+	app := testutils.NewApp(
+		t,
+		controller.Provider(st, CredentialsStep.Props(CredentialsStepProps{
+			Draft:  draft,
+			Wizard: OnboardingWizardProps{Client: cli, Request: req},
+			State:  draft.Get(),
+		})),
+		100,
+		30,
+	)
+
+	out := app.Text()
+	for _, want := range []string{
+		"Configure OpenAI credentials",
+		"OPENAI_API_KEY",
+		"Verify & continue",
+		"Skip for now",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("APIKeyCredentialsStep missing %q:\n%s", want, out)
+		}
+	}
+
+	// Empty submit displays validation error and stays on step.
+	out = app.Press(key.Key{Code: key.KeyEnter})
+	if !strings.Contains(out, "Enter an API key for OpenAI") {
+		t.Fatalf("expected missing key error:\n%s", out)
+	}
+
+	if draft.Get().Step != StepCredentials {
+		t.Fatalf("expected to stay on StepCredentials, got %v", draft.Get().Step)
+	}
+
+	// Bad key fails verification asynchronously and stays on step with error.
+	app.Type("sk-bad")
+	app.Press(key.Key{Code: key.KeyEnter})
+	app.WaitFor(func(text string) bool { return strings.Contains(text, "Invalid API key (401)") })
+
+	if draft.Get().Step != StepCredentials {
+		t.Fatalf("expected failed verification to stay on StepCredentials, got %v", draft.Get().Step)
+	}
+
+	// Ctrl+S skips verification and advances to StepMode.
+	app.Press(key.Key{Code: 's', Mod: key.ModCtrl})
+
+	if draft.Get().Step != StepMode {
+		t.Fatalf("expected ctrl+s to advance to StepMode, got %v", draft.Get().Step)
+	}
+
+	// Valid key verifies and advances to StepMode.
+	draft2 := onboardingActions{newOnboardingStore(req)}
+	draft2.SetOnboardingProvider("openai")
+	draft2.GoToStep(StepCredentials)
+
+	app2 := testutils.NewApp(
+		t,
+		controller.Provider(st, CredentialsStep.Props(CredentialsStepProps{
+			Draft:  draft2,
+			Wizard: OnboardingWizardProps{Client: cli, Request: req},
+			State:  draft2.Get(),
+		})),
+		100,
+		30,
+	)
+	app2.Type("sk-good")
+	app2.Press(key.Key{Code: key.KeyEnter})
+	app2.WaitFor(func(_ string) bool { return draft2.Get().Step == StepMode })
+
+	if draft2.Get().APIKey != "sk-good" || verifyCalls < 2 {
+		t.Fatalf("expected verified key saved, got key=%q calls=%d", draft2.Get().APIKey, verifyCalls)
+	}
+}
+
+func TestOnboardingOllamaCredentialsStep(t *testing.T) {
+	st := testStore(t)
+
+	cli := mockOnboardingClient(t, func(req *http.Request) (*http.Response, error) {
+		return jsonOKResponse(api.VerifyProviderResponse{
+			Valid:        false,
+			ErrorMessage: "connection refused on localhost:11434",
+		}), nil
+	})
+
+	req := uistate.OnboardingRequest{
+		ID:         11,
+		Workspace:  "/workspace/example",
+		IsSetupCmd: true,
+		Status: api.WorkspaceStatus{
+			Path:      "/workspace/example",
+			IsTrusted: true,
+			GlobalProviders: []api.ProviderSummary{
+				{Name: "ollama", AuthType: "none"},
+			},
+		},
+	}
+
+	draft := onboardingActions{newOnboardingStore(req)}
+	draft.SetOnboardingProvider("ollama")
+	draft.GoToStep(StepCredentials)
+
+	app := testutils.NewApp(
+		t,
+		controller.Provider(st, CredentialsStep.Props(CredentialsStepProps{
+			Draft:  draft,
+			Wizard: OnboardingWizardProps{Client: cli, Request: req},
+			State:  draft.Get(),
+		})),
+		100,
+		30,
+	)
+
+	out := app.Text()
+	if !strings.Contains(out, "Configure Ollama") || !strings.Contains(out, defaultOllamaEndpoint) {
+		t.Fatalf("expected Ollama endpoint prompt:\n%s", out)
+	}
+
+	// Failed connection check stays on step and surfaces error.
+	app.Press(key.Key{Code: key.KeyEnter})
+	app.WaitFor(func(text string) bool { return strings.Contains(text, "connection refused") })
+
+	if draft.Get().Step != StepCredentials {
+		t.Fatalf("expected failed Ollama probe to stay on StepCredentials, got %v", draft.Get().Step)
+	}
+
+	// Ctrl+S skips test and advances to StepMode.
+	app.Press(key.Key{Code: 's', Mod: key.ModCtrl})
+
+	if draft.Get().Step != StepMode {
+		t.Fatalf("expected ctrl+s to skip Ollama test and advance to StepMode, got %v", draft.Get().Step)
+	}
+}
+
+func TestOnboardingCustomProviderStepAndReview(t *testing.T) {
+	st := testStore(t)
+	req := uistate.OnboardingRequest{
+		ID:         12,
+		Workspace:  "/workspace/example",
+		IsSetupCmd: true,
+		Status:     api.WorkspaceStatus{Path: "/workspace/example", IsTrusted: true},
+	}
+
+	draft := onboardingActions{newOnboardingStore(req)}
+	draft.SetOnboardingProvider("custom")
+	draft.GoToStep(StepCredentials)
+
+	app := testutils.NewApp(
+		t,
+		controller.Provider(st, CredentialsStep.Props(CredentialsStepProps{
+			Draft:  draft,
+			Wizard: OnboardingWizardProps{Request: req},
+			State:  draft.Get(),
+		})),
+		100,
+		36,
+	)
+
+	// Initial focus indicator sits exclusively on Name.
+	initial := app.Text()
+	if !strings.Contains(initial, "❯ Name") ||
+		strings.Contains(initial, "❯ Provider type") ||
+		strings.Contains(initial, "◀ [openai] ▶") {
+		t.Fatalf("expected initial focus indicator on Name only:\n%s", initial)
+	}
+
+	// Empty submit validates name.
+	out := app.Press(key.Key{Code: key.KeyEnter})
+	if !strings.Contains(out, "provider name is required") {
+		t.Fatalf("expected name validation error:\n%s", out)
+	}
+
+	// Type name -> Tab to Type (indicator + active pill arrows appear) -> Right selects anthropic.
+	app.Type("my-proxy")
+
+	onType := app.Press(key.Key{Code: key.KeyTab})
+	if !strings.Contains(onType, "❯ Provider type") ||
+		!strings.Contains(onType, "(←/→ to change)") ||
+		!strings.Contains(onType, "◀ [openai] ▶") ||
+		strings.Contains(onType, "❯ Name") {
+		t.Fatalf("expected clear focus cue on Provider type:\n%s", onType)
+	}
+
+	onAnthropic := app.Press(key.Key{Code: key.KeyRight})
+	if !strings.Contains(onAnthropic, "◀ [anthropic] ▶") {
+		t.Fatalf("expected Right arrow to update focused provider type:\n%s", onAnthropic)
+	}
+
+	onEndpoint := app.Press(key.Key{Code: key.KeyTab})
+	if !strings.Contains(onEndpoint, "❯ Endpoint") || strings.Contains(onEndpoint, "◀ [anthropic] ▶") {
+		t.Fatalf("expected focus indicator to move to Endpoint:\n%s", onEndpoint)
+	}
+
+	app.Type("https://proxy.example.com/v1")
+	app.Press(key.Key{Code: key.KeyTab})
+	app.Press(key.Key{Code: key.KeyTab})
+	app.Type("sk-proxy")
+	app.Press(key.Key{Code: key.KeyEnter})
+
+	saved := draft.Get()
+	if saved.Step != StepMode ||
+		saved.SelectedProvider != "my-proxy" ||
+		saved.ProviderType != "anthropic" ||
+		saved.Endpoint != "https://proxy.example.com/v1" ||
+		saved.AuthEnv != "MY_PROXY_API_KEY" ||
+		saved.APIKey != "sk-proxy" {
+		t.Fatalf("unexpected custom provider state after submit: %+v\nrendered:\n%s", saved, app.Text())
+	}
+
+	reviewOut := testutils.Render(
+		t,
+		controller.Provider(st, ReviewStep.Props(ReviewStepProps{
+			AppStore: st,
+			Draft:    draft,
+			Wizard:   OnboardingWizardProps{Request: req},
+			State:    saved,
+		})),
+		100,
+		30,
+	)
+	for _, want := range []string{
+		"Review & save",
+		"my-proxy (anthropic)",
+		"https://proxy.example.com/v1",
+		"API key → MY_PROXY_API_KEY",
+		"my-proxy.provider.yaml",
+	} {
+		if !strings.Contains(reviewOut, want) {
+			t.Fatalf("ReviewStep missing %q:\n%s", want, reviewOut)
+		}
+	}
+}
+
+func TestOnboardingOAuthWaiterPasteCallback(t *testing.T) {
+	st := testStore(t)
+
+	var gotCallback string
+	cli := mockOnboardingClient(t, func(req *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(req.URL.Path, "/auth/callback") {
+			var body api.ProviderAuthCallbackRequest
+			_ = json.NewDecoder(req.Body).Decode(&body)
+			gotCallback = body.CallbackURL
+
+			return jsonOKResponse(api.ProviderAuthResponse{
+				Provider: "antigravity",
+				Status:   "authenticated",
+				Account:  "dev@example.com",
+			}), nil
+		}
+
+		return jsonOKResponse(api.ProviderAuthResponse{
+			Provider: "antigravity",
+			Status:   "authorizing",
+		}), nil
+	})
+
+	req := uistate.OnboardingRequest{
+		ID:         13,
+		Workspace:  "/workspace/example",
+		IsSetupCmd: true,
+		Status:     api.WorkspaceStatus{Path: "/workspace/example", IsTrusted: true},
+	}
+
+	draft := onboardingActions{newOnboardingStore(req)}
+	draft.SetOnboardingProvider("antigravity")
+	draft.SetOnboardingOAuth("authorizing", "https://accounts.example.com/auth", "", "")
+
+	app := testutils.NewApp(
+		t,
+		controller.Provider(st, OAuthWaiter.Props(OAuthWaiterProps{
+			Draft:        draft,
+			Client:       cli,
+			Provider:     "antigravity",
+			OAuthAuthURL: "https://accounts.example.com/auth",
+		})),
+		100,
+		30,
+	)
+
+	out := app.Text()
+	for _, want := range []string{
+		"Authenticating with Antigravity",
+		"https://accounts.example.com/auth",
+		"URL >",
+		"ctrl+y Copy URL",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("OAuthWaiter missing %q:\n%s", want, out)
+		}
+	}
+
+	app.Type("http://127.0.0.1:8080/cb?code=xyz")
+	app.Press(key.Key{Code: key.KeyEnter})
+	app.WaitFor(func(_ string) bool { return draft.Get().Step == StepMode })
+
+	if gotCallback != "http://127.0.0.1:8080/cb?code=xyz" || draft.Get().OAuthAccount != "dev@example.com" {
+		t.Fatalf("unexpected callback state: cb=%q account=%q", gotCallback, draft.Get().OAuthAccount)
+	}
+}
+
+func TestOnboardingToolsStepGroupedAndCount(t *testing.T) {
+	st := testStore(t)
+	draft := onboardingActions{newOnboardingStore(uistate.OnboardingRequest{
+		Workspace: "/workspace/example",
+		Status:    api.WorkspaceStatus{Path: "/workspace/example", IsTrusted: true},
+	})}
+	draft.SetOnboardingScope("workspace")
+	draft.ToggleOnboardingTool("bash")
+
+	out := testutils.Render(
+		t,
+		controller.Provider(st, ToolsStep.Props(ToolsStepProps{
+			Draft:  draft,
+			Wizard: OnboardingWizardProps{},
+			State:  draft.Get(),
+		})),
+		100,
+		30,
+	)
+
+	for _, want := range []string{
+		"Which tools can agents use?",
+		"15 enabled · 1 disabled",
+		"Read",
+		"[x] view",
+		"Write",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("ToolsStep missing %q:\n%s", want, out)
+		}
+	}
+
+	if strings.Contains(out, "Group: Read") {
+		t.Fatalf("ToolsStep should use group headers instead of repeating 'Group: Read':\n%s", out)
+	}
+}
+
+func TestOnboardingReviewStepSavingSpinnerAndLock(t *testing.T) {
+	st := testStore(t)
+
+	release := make(chan struct{})
+	var initCalls atomic.Int32
+
+	cli := mockOnboardingClient(t, func(_ *http.Request) (*http.Response, error) {
+		initCalls.Add(1)
+		<-release
+
+		return jsonOKResponse(api.InitWorkspaceResponse{Status: "ok"}), nil
+	})
+
+	req := uistate.OnboardingRequest{
+		ID:         14,
+		Workspace:  "/workspace/example",
+		IsSetupCmd: true,
+		Status:     api.WorkspaceStatus{Path: "/workspace/example", IsTrusted: true},
+	}
+
+	draft := onboardingActions{newOnboardingStore(req)}
+	draft.SetOnboardingProvider("openai")
+	draft.SetOnboardingCredentials("sk-save", "", "bearer", "OPENAI_API_KEY")
+	draft.GoToStep(StepMode)
+	draft.GoToStep(StepReview)
+
+	finished := make(chan bool, 1)
+	app := testutils.NewApp(
+		t,
+		controller.Provider(st, ReviewStep.Props(ReviewStepProps{
+			AppStore: st,
+			Draft:    draft,
+			Wizard: OnboardingWizardProps{
+				Client:  cli,
+				Request: req,
+				OnFinish: func(offerInit bool) {
+					finished <- offerInit
+				},
+			},
+			State: draft.Get(),
+		})),
+		100,
+		30,
+	)
+
+	initial := app.Text()
+	for _, want := range []string{
+		"Review & save",
+		"OpenAI",
+		"API key → OPENAI_API_KEY",
+		"enter Save & start",
+	} {
+		if !strings.Contains(initial, want) {
+			t.Fatalf("ReviewStep missing %q:\n%s", want, initial)
+		}
+	}
+
+	// Pressing Enter starts saving: spinner appears, Keyboard hint hides, and Esc/Enter are locked out.
+	app.Press(key.Key{Code: key.KeyEnter})
+	saving := app.WaitFor(func(text string) bool {
+		return strings.Contains(text, "Saving configuration…")
+	})
+
+	if strings.Contains(saving, "enter Save & start") || strings.Contains(saving, "esc back") {
+		t.Fatalf("expected action bindings hidden while saving:\n%s", saving)
+	}
+
+	app.Press(key.Key{Code: key.KeyEscape})
+	app.Press(key.Key{Code: key.KeyEnter})
+
+	if draft.Get().Step != StepReview {
+		t.Fatalf("Esc must not navigate away while saving, got step %v", draft.Get().Step)
+	}
+
+	if got := initCalls.Load(); got != 1 {
+		t.Fatalf("expected exactly 1 init request while locked, got %d", got)
+	}
+
+	close(release)
+	app.WaitFor(func(_ string) bool { return len(finished) > 0 })
 }

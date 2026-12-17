@@ -533,6 +533,7 @@ func (d *Daemon) InitWorkspace(ctx context.Context, req api.InitWorkspaceRequest
 		Scope:         req.Scope,
 		ProjectName:   req.ProjectName,
 		Provider:      req.Provider,
+		ProviderType:  req.ProviderType,
 		APIKey:        req.APIKey,
 		Endpoint:      req.Endpoint,
 		AuthType:      req.AuthType,

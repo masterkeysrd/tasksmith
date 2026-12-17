@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -25,6 +26,7 @@ type InitOptions struct {
 	Scope            string                    `json:"scope,omitempty"` // "user", "workspace", "project"
 	ProjectName      string                    `json:"project_name,omitempty"`
 	Provider         string                    `json:"provider,omitempty"`
+	ProviderType     string                    `json:"provider_type,omitempty"`
 	SelectedProvider string                    `json:"selected_provider,omitempty"`
 	APIKey           string                    `json:"api_key,omitempty"`
 	Endpoint         string                    `json:"endpoint,omitempty"`
@@ -262,7 +264,7 @@ func Initialize(ctx context.Context, dir string, opts InitOptions) ([]api.Skippe
 			if _, err := os.Lstat(targetFile); os.IsNotExist(err) {
 				var providerSpec warp.ModelProviderSpec
 
-				providerSpec.Type = provName
+				providerSpec.Type = cmp.Or(strings.TrimSpace(opts.ProviderType), provName)
 				if baseProvider != nil {
 					providerSpec = *baseProvider.Spec.DeepCopy()
 					skipped = destination.FilterPresetAliases(provName, opts.Scope, &providerSpec, nil)
@@ -407,7 +409,7 @@ func Initialize(ctx context.Context, dir string, opts InitOptions) ([]api.Skippe
 		if baseProvider != nil {
 			providerSpec = *baseProvider.Spec.DeepCopy()
 		} else {
-			providerSpec.Type = provName
+			providerSpec.Type = cmp.Or(strings.TrimSpace(opts.ProviderType), provName)
 		}
 
 		if opts.Endpoint != "" {

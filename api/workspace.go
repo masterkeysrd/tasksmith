@@ -313,6 +313,7 @@ type InitWorkspaceRequest struct {
 	Scope         string               `json:"scope,omitempty"` // "user", "workspace", "project"
 	ProjectName   string               `json:"project_name,omitempty"`
 	Provider      string               `json:"provider,omitempty"`
+	ProviderType  string               `json:"provider_type,omitempty"`
 	APIKey        string               `json:"api_key,omitempty"`
 	Endpoint      string               `json:"endpoint,omitempty"`
 	AuthType      string               `json:"auth_type,omitempty"`

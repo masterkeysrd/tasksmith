@@ -3243,3 +3243,64 @@ spec:
 		t.Errorf("expected dangerous-tool to be stripped from catalog in restricted mode")
 	}
 }
+
+func TestInitializeCustomProviderType(t *testing.T) {
+	testutils.IsolateUserConfig(t)
+
+	for _, scope := range []string{"user", "workspace"} {
+		t.Run(scope, func(t *testing.T) {
+			dir := t.TempDir()
+			opts := workspace.InitOptions{
+				Scope:        scope,
+				Provider:     "openrouter",
+				ProviderType: "openai",
+				Endpoint:     "https://openrouter.ai/api/v1",
+				AuthEnv:      "OPENROUTER_API_KEY",
+				APIKey:       "sk-or-test",
+			}
+
+			if _, err := workspace.Initialize(t.Context(), dir, opts); err != nil {
+				t.Fatalf("Initialize(%s): %v", scope, err)
+			}
+
+			var manifestPath string
+
+			if scope == "user" {
+				cfgDir, err := xdg.SubConfigDir()
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				manifestPath = filepath.Join(cfgDir, "agents", "providers", "openrouter.provider.yaml")
+			} else {
+				manifestPath = filepath.Join(dir, ".agents", "providers", "openrouter.provider.yaml")
+			}
+
+			raw, err := os.ReadFile(manifestPath)
+			if err != nil {
+				t.Fatalf("ReadFile(%s): %v", manifestPath, err)
+			}
+
+			parsed, err := warp.Parse(manifestPath, string(raw))
+			if err != nil {
+				t.Fatalf("warp.Parse: %v", err)
+			}
+
+			prov, ok := parsed.Resource.(*warp.ModelProvider)
+			if !ok {
+				t.Fatalf("expected *warp.ModelProvider, got %T", parsed.Resource)
+			}
+
+			if prov.Metadata.Name != "openrouter" ||
+				prov.Spec.Type != "openai" ||
+				prov.Spec.Endpoint != "https://openrouter.ai/api/v1" {
+				t.Fatalf("unexpected custom provider manifest: name=%q type=%q endpoint=%q",
+					prov.Metadata.Name, prov.Spec.Type, prov.Spec.Endpoint)
+			}
+
+			if prov.Spec.Auth == nil || prov.Spec.Auth.Token != "${env:OPENROUTER_API_KEY}" {
+				t.Fatalf("unexpected custom provider auth: %+v", prov.Spec.Auth)
+			}
+		})
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 
@@ -38,6 +39,8 @@ type OnboardingState struct {
 	Status             api.WorkspaceStatus
 	Scope              string // "user", "workspace", "project"
 	SelectedProvider   string
+	ProviderType       string // explicit driver type for custom providers (e.g. "openai", "anthropic")
+	CustomProvider     bool
 	APIKey             string
 	Endpoint           string
 	AuthType           string
@@ -58,9 +61,10 @@ type OnboardingState struct {
 
 func newOnboardingStore(req state.OnboardingRequest) *kites.Store[OnboardingState] {
 	status := req.Status
+	hasGlobal := hasConfiguredGlobalProvider(status)
 
 	scope := "workspace"
-	if len(status.GlobalProviders) == 0 {
+	if !hasGlobal {
 		scope = "user"
 	}
 
@@ -71,7 +75,7 @@ func newOnboardingStore(req state.OnboardingRequest) *kites.Store[OnboardingStat
 		firstStep = StepTrust
 	case status.IsConfigured && len(status.MissingCredentials) > 0:
 		firstStep = StepCredentials
-	case len(status.GlobalProviders) > 0:
+	case hasGlobal:
 		firstStep = StepProviderSrc
 	}
 
@@ -96,9 +100,19 @@ func newOnboardingStore(req state.OnboardingRequest) *kites.Store[OnboardingStat
 	})
 }
 
+func hasConfiguredGlobalProvider(status api.WorkspaceStatus) bool {
+	for _, p := range status.GlobalProviders {
+		if p.HasKey || p.Scope == "user" {
+			return true
+		}
+	}
+
+	return false
+}
+
 func defaultProviderFromStatus(status api.WorkspaceStatus) string {
 	for _, p := range status.GlobalProviders {
-		if p.HasKey || p.Name == "ollama" {
+		if p.HasKey || p.Scope == "user" {
 			return p.Name
 		}
 	}
@@ -129,7 +143,55 @@ func (s onboardingActions) SetOnboardingProvider(provider string) {
 }
 
 func (state *OnboardingState) SetOnboardingProvider(provider string) {
+	state.VerifyError = ""
+	state.Verifying = false
+	state.OAuthStatus = "idle"
+	state.OAuthAuthURL = ""
+	state.OAuthError = ""
+
+	if provider == "custom" {
+		state.CustomProvider = true
+		state.SelectedProvider = ""
+		state.ProviderType = "openai"
+		state.AuthType = ""
+		state.AuthEnv = ""
+		state.Endpoint = ""
+		state.APIKey = ""
+
+		return
+	}
+
+	changed := state.CustomProvider || state.SelectedProvider != provider
+	state.CustomProvider = false
 	state.SelectedProvider = provider
+	state.ProviderType = ""
+
+	if changed {
+		state.APIKey = ""
+		state.Endpoint = ""
+	}
+
+	if summary := state.ProviderSummary(provider); summary != nil {
+		state.AuthType = summary.AuthType
+		state.AuthEnv = summary.AuthEnv
+	} else {
+		state.AuthType = ""
+		state.AuthEnv = ""
+	}
+}
+
+// SetOnboardingCustomProvider stores the custom provider configuration in the draft.
+func (s onboardingActions) SetOnboardingCustomProvider(name, providerType, endpoint, authEnv, apiKey string) {
+	s.Update(func(state *OnboardingState) {
+		state.CustomProvider = true
+		state.SelectedProvider = strings.TrimSpace(name)
+		state.ProviderType = strings.TrimSpace(providerType)
+		state.Endpoint = strings.TrimSpace(endpoint)
+		state.AuthEnv = strings.ToUpper(strings.TrimSpace(authEnv))
+		state.APIKey = strings.TrimSpace(apiKey)
+		state.AuthType = ""
+		state.VerifyError = ""
+	})
 }
 
 // SetOnboardingCredentials updates the API key / endpoint for the draft.
@@ -281,6 +343,7 @@ func CompleteOnboarding(
 		CWD:           state.Workspace,
 		Scope:         state.Scope,
 		Provider:      state.SelectedProvider,
+		ProviderType:  state.ProviderType,
 		APIKey:        state.APIKey,
 		Endpoint:      state.Endpoint,
 		AuthType:      state.AuthType,
@@ -306,11 +369,11 @@ func CompleteOnboarding(
 	return result.SkippedPresetAliases, nil
 }
 
-// IsProviderConfigured reports whether p has a detected key or is local ollama.
+// IsProviderConfigured reports whether p has detected credentials.
 func (s OnboardingState) IsProviderConfigured(providerName string) bool {
 	for _, p := range s.Status.GlobalProviders {
 		if p.Name == providerName {
-			return p.HasKey || p.Name == "ollama"
+			return p.HasKey
 		}
 	}
 

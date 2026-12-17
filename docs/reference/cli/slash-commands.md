@@ -347,9 +347,9 @@ The inspector shows the tool name with its scope, status, and estimated token co
 When TaskSmith is launched for the first time in an unconfigured directory, or when explicitly invoking `/setup`, the interactive wizard shows the animated TaskSmith mascot and the current workspace path in its header. It guides configuration across eight screens:
 
 1. **Trust Prompt**: Review detected executable configurations (`.agents/tools/`, `.agents/mcps/`, `.env`) and grant folder or parent trust, or proceed in restricted mode.
-2. **Provider Source**: Choose whether to reuse machine-wide global providers or configure project-specific credentials.
-3. **Provider & Scope**: Select upstream AI provider preset and target configuration scope (`User`, `Workspace`, or `Project`).
-4. **Credentials**: Enter and verify provider API keys, authenticate via browser OAuth (e.g. Google Cloud Code for Antigravity), or configure custom endpoints with real-time verification.
+2. **Provider Source**: Shown when at least one global provider is already configured; choose whether to reuse global providers, add a new global provider, or configure a provider for this workspace or monorepo project.
+3. **Provider & Scope**: Filter and select a built-in provider preset (with live credential status and model counts) or **Custom provider…**, and cycle target configuration scope (`User`, `Workspace`, or `Project`) with `Tab`.
+4. **Credentials**: Enter and verify masked API keys (`Ctrl+S` to skip), confirm and test an Ollama server URL, complete browser OAuth sign-in (with `Ctrl+Y` URL copy and manual callback URL paste for headless/SSH hosts), or configure a custom provider's slug, driver type (`openai`, `anthropic`, `google-genai`, `ollama`, `typesafe`), endpoint, and optional API key.
 5. **Default Mode**: Choose the initial permission mode (`default`, `accept_edits`, `plan`, `ask`, `auto`).
 6. **Tools & MCPs**: Selectively enable or disable built-in tools and global MCP servers. Skipped when the chosen provider scope is `User`, since these choices are recorded as repository `WORKSPACE.md` policy exclusions.
 7. **Git & PR Attribution**: Preview and choose whether to include TaskSmith's git commit trailer and PR body footer (enabled by default during first setup; can be disabled here or customized anytime in `$XDG_CONFIG_HOME/tasksmith/settings.json`).

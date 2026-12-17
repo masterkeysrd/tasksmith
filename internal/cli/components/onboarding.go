@@ -1,6 +1,7 @@
 package components
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -11,7 +12,6 @@ import (
 	kx "github.com/masterkeysrd/kite/kitex"
 	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
-	"github.com/masterkeysrd/loom/auth"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
@@ -23,31 +23,42 @@ import (
 )
 
 type OnboardingWizardStyles struct {
-	Error, Root, TitleBar, Column, Title, Muted, Accent, Primary, Header, Row, Summary style.Style
+	Error, Root, Column, Title, Muted, PreMuted, Secondary, Accent, Primary, Success, Warning style.Style
+	Header, Row, Summary, ScopeStrip, ActiveStep, FileSection                                 style.Style
 }
 
 func NewOnboardingWizardStyles(s *theme.Scheme) OnboardingWizardStyles {
 	c := styles.NewCommon(s)
+	pre := style.WhiteSpacePre
 
 	return OnboardingWizardStyles{
-		Error: c.Error,
-		Root:  c.Column.Width(style.Pct(100)),
-		TitleBar: c.Row.
+		Error:     c.Error,
+		Root:      c.Column.Width(style.Pct(100)),
+		Column:    c.Column.Display(style.DisplayFlex),
+		Title:     c.Title,
+		Muted:     c.Muted,
+		PreMuted:  c.Muted.WhiteSpace(pre),
+		Secondary: c.Secondary,
+		Accent:    c.Accent,
+		Primary:   c.Primary,
+		Success:   c.Success,
+		Warning:   c.Warning,
+		Header: c.Row.
 			Display(style.DisplayFlex).
+			MarginTop(1).
 			MarginBottom(1),
-		Column:  c.Column.Display(style.DisplayFlex),
-		Title:   c.Title,
-		Muted:   c.Muted,
-		Accent:  c.Accent,
-		Primary: c.Primary,
-		Header: c.Column.
-			Border(style.RoundedBorder().Color(s.Color.Border.Default)).
-			Padding(1).
-			MarginBottom(1),
-		Row: c.Row,
+		Row: c.Row.Display(style.DisplayFlex),
 		Summary: c.Column.
 			Display(style.DisplayFlex).
 			MarginBottom(1),
+		ScopeStrip: c.Row.
+			Display(style.DisplayFlex).
+			MarginTop(1).
+			MarginBottom(1),
+		ActiveStep: c.Primary.Bold(true),
+		FileSection: c.Column.
+			Display(style.DisplayFlex).
+			MarginTop(1),
 	}
 }
 
@@ -79,6 +90,7 @@ var OnboardingWizard = kx.FC("OnboardingWizard", func(props OnboardingWizardProp
 	frame := WizardHeader.Props(WizardHeaderProps{
 		Workspace: state.Workspace,
 		Step:      step,
+		Scope:     state.Scope,
 	})
 
 	var content kx.Node
@@ -153,59 +165,93 @@ var OnboardingWizard = kx.FC("OnboardingWizard", func(props OnboardingWizardProp
 type WizardHeaderProps struct {
 	Workspace string
 	Step      OnboardingStep
+	Scope     string
+}
+
+type wizardBreadcrumb struct {
+	step  OnboardingStep
+	label string
+}
+
+func wizardBreadcrumbs(scope string) []wizardBreadcrumb {
+	if scope == "user" {
+		return []wizardBreadcrumb{
+			{StepTrust, "Trust"},
+			{StepProviderPick, "Provider"},
+			{StepMode, "Mode"},
+			{StepAttribution, "Attribution"},
+			{StepReview, "Review"},
+		}
+	}
+
+	return []wizardBreadcrumb{
+		{StepTrust, "Trust"},
+		{StepProviderPick, "Provider"},
+		{StepMode, "Mode"},
+		{StepTools, "Tools"},
+		{StepAttribution, "Attribution"},
+		{StepReview, "Review"},
+	}
+}
+
+func wizardBreadcrumbIndex(step OnboardingStep, crumbs []wizardBreadcrumb) int {
+	canonical := step
+	switch step {
+	case StepProviderSrc, StepProviderPick, StepCredentials:
+		canonical = StepProviderPick
+	}
+
+	for i, c := range crumbs {
+		if c.step == canonical {
+			return i
+		}
+	}
+
+	return 0
 }
 
 var WizardHeader = kx.FC("WizardHeader", func(props WizardHeaderProps) kx.Node {
 	sheet := styles.Use(NewOnboardingWizardStyles)
 	shortPath := format.ShortenHomePath(props.Workspace)
 
-	stepIndex := 0
+	crumbs := wizardBreadcrumbs(props.Scope)
+	stepIndex := wizardBreadcrumbIndex(props.Step, crumbs)
 
-	switch props.Step {
-	case StepTrust:
-		stepIndex = 0
-	case StepProviderSrc, StepProviderPick, StepCredentials:
-		stepIndex = 1
-	case StepMode:
-		stepIndex = 2
-	case StepTools:
-		stepIndex = 3
-	case StepAttribution:
-		stepIndex = 4
-	case StepReview:
-		stepIndex = 5
-	}
+	breadcrumbs := kx.Map(crumbs, func(c wizardBreadcrumb, i int) kx.Node {
+		var dot string
+		var dotStyle, labelStyle style.Style
 
-	labels := []string{"Trust", "Provider", "Mode", "Tools", "Attribution", "Review"}
-	breadcrumbs := kx.Map(labels, func(label string, i int) kx.Node {
-		dot := "○ "
-		if i <= stepIndex {
+		switch {
+		case i < stepIndex:
+			dot = "✓ "
+			dotStyle = sheet.Success
+			labelStyle = sheet.Secondary
+		case i == stepIndex:
 			dot = "● "
+			dotStyle = sheet.Accent
+			labelStyle = sheet.ActiveStep
+		default:
+			dot = "○ "
+			dotStyle = sheet.Muted
+			labelStyle = sheet.Muted
 		}
 
 		return kx.Fragment(
-			kx.If(i > 0, func() kx.Node { return term.Span.Style(sheet.Muted, kx.Text(" ─ ")) }),
-			term.Span.Style(sheet.Muted.When(i <= stepIndex, sheet.Accent), kx.Text(dot)),
-			term.Span.Style(sheet.Primary, kx.Text(label)),
+			kx.If(i > 0, func() kx.Node { return term.Span.Style(sheet.PreMuted, kx.Text(" ─ ")) }),
+			term.Span.Style(dotStyle.WhiteSpace(style.WhiteSpacePre), kx.Text(dot)),
+			term.Span.Style(labelStyle, kx.Text(c.label)),
 		)
 	})
-	titleBar := term.Box.Style(
-		sheet.TitleBar,
-		AnimatedMascot.Props(AnimatedMascotProps{IdleWait: mascotIdleWait}),
-		term.Box.Style(
-			sheet.Column,
-			term.Box(term.BoxProps{}, term.Span.Style(
-				sheet.Title, kx.Text("TaskSmith setup"))),
-			term.Box(term.BoxProps{}, term.Span.Style(
-				sheet.Muted, kx.Text(shortPath))),
-		),
-	)
 
 	return term.Box.Style(
 		sheet.Header,
-		titleBar,
+		AnimatedMascot.Props(AnimatedMascotProps{IdleWait: mascotIdleWait}),
 		term.Box.Style(
-			sheet.Row, breadcrumbs),
+			sheet.Column,
+			term.Box(term.BoxProps{}, term.Span.Style(sheet.Title, kx.Text("TaskSmith setup"))),
+			term.Box(term.BoxProps{}, term.Span.Style(sheet.Muted, kx.Text(shortPath))),
+			term.Box.Style(sheet.Row, breadcrumbs),
+		),
 	)
 })
 
@@ -293,6 +339,11 @@ var ProviderSourceStep = kx.FC("ProviderSourceStep", func(props ProviderSourceSt
 			Description: "Nothing provider-related is written to the repo (recommended)",
 		},
 		{
+			Value:       "add_global",
+			Label:       "Add a new global provider",
+			Description: "Writes ~/.config/tasksmith/agents/providers/ (available in all workspaces)",
+		},
+		{
 			Value:       "workspace",
 			Label:       "Configure a provider for this workspace",
 			Description: "Writes .agents/providers/ + WORKSPACE.md (shared with team)",
@@ -315,6 +366,9 @@ var ProviderSourceStep = kx.FC("ProviderSourceStep", func(props ProviderSourceSt
 			case "global":
 				props.Draft.SetOnboardingScope("user")
 				props.Draft.GoToStep(StepMode)
+			case "add_global":
+				props.Draft.SetOnboardingScope("user")
+				props.Draft.GoToStep(StepProviderPick)
 			case "project":
 				props.Draft.SetOnboardingScope("project")
 				props.Draft.GoToStep(StepProviderPick)
@@ -338,63 +392,73 @@ type ProviderPickStepProps struct {
 }
 
 var ProviderPickStep = kx.FC("ProviderPickStep", func(props ProviderPickStepProps) kx.Node {
-	presetList := []struct {
-		name string
-		desc string
+	sheet := styles.Use(NewOnboardingWizardStyles)
+	presets := onboardingPresetSummaries(props.State.Status.GlobalProviders)
+	options := make([]uicomponents.Option, 0, len(presets)+1)
+
+	for _, p := range presets {
+		desc := onboardingPresetDescription(p)
+		if status := onboardingPresetStatus(p); status != "" {
+			desc = fmt.Sprintf("%s    [%s]", desc, status)
+		}
+
+		options = append(options, uicomponents.Option{
+			Value:       p.Name,
+			Label:       ProviderDisplayName(p.Name, p.DisplayName),
+			Description: desc,
+			Search:      strings.TrimSpace(p.Name + " " + p.DisplayName + " " + p.AuthEnv),
+		})
+	}
+
+	options = append(options, uicomponents.Option{
+		Value:       "custom",
+		Label:       "Custom provider…",
+		Description: "OpenAI-compatible, Anthropic, Gemini, Ollama, or TypeSafe",
+		Search:      "custom endpoint openai anthropic gemini ollama",
+	})
+
+	activeScope := cmp.Or(props.State.Scope, "user")
+	scopes := []struct {
+		id    string
+		label string
 	}{
-		{"anthropic", "claude-sonnet-5-5, opus-5-5, haiku-5-5"},
-		{"openai", "gpt-6.2-sol, gpt-6.3-astra"},
-		{"codex", "sign in with ChatGPT"},
-		{"claudecode", "sign in with Claude on the daemon host"},
-		{"github-copilot", "sign in with GitHub on the daemon host"},
-		{"google-genai", "neon, hydrogen, carbon, argon"},
-		{"antigravity", "gemini via Cloud Code"},
-		{"ollama", "local models (http://localhost:11434)"},
-		{"typesafe", "jev-latest"},
-		{"custom", "Custom endpoint…"},
+		{"user", "User"},
+		{"workspace", "Workspace"},
+		{"project", "Project"},
 	}
 
-	var options []uicomponents.Option
+	scopeStrip := term.Box.Style(
+		sheet.ScopeStrip,
+		term.Span.Style(sheet.PreMuted, kx.Text("Scope: ")),
+		kx.Map(scopes, func(sc struct{ id, label string }, i int) kx.Node {
+			text := sc.label
+			sty := sheet.PreMuted
 
-	for _, p := range presetList {
-		status := ""
-		if summary := props.State.ProviderSummary(p.name); summary != nil && summary.HasKey {
-			status = "✓ key detected"
-
-			if summary.AuthType == "oauth2" {
-				if summary.Account != "" {
-					status = fmt.Sprintf("✓ %s", summary.Account)
-				} else {
-					status = "✓ OAuth authenticated"
-				}
+			if sc.id == activeScope {
+				text = "[" + sc.label + "]"
+				sty = sheet.Accent.Bold(true).WhiteSpace(style.WhiteSpacePre)
 			}
-		} else if p.name == "ollama" {
-			status = "✓ running"
-		}
 
-		opt := uicomponents.Option{
-			Value:       p.name,
-			Label:       ProviderDisplayName(p.name, ""),
-			Description: p.desc,
-		}
-		if status != "" {
-			opt.Description = fmt.Sprintf("%s    [%s]", p.desc, status)
-		}
-		options = append(options, opt)
-	}
-
-	scopeHint := fmt.Sprintf("Scope: [%s]  (tab to change)", props.State.Scope)
+			return kx.Fragment(
+				kx.If(i > 0, func() kx.Node { return term.Span.Style(sheet.PreMuted, kx.Text(" · ")) }),
+				term.Span.Style(sty, kx.Text(text)),
+			)
+		}),
+		term.Span.Style(sheet.PreMuted, kx.Text("   (tab to switch)")),
+	)
 
 	return Picker.Props(PickerProps{
-		Title:    "Choose a provider",
-		Subtitle: scopeHint,
-		Options:  options,
+		Title:          "Choose a provider",
+		Header:         scopeStrip,
+		Options:        options,
+		Filterable:     true,
+		FilterSafeKeys: true,
 		Bindings: onboardingStepBindings(
 			props.State,
 			"select",
 			uicomponents.KeyBinding{Key: "tab", Label: "cycle scope"},
 		),
-		Keys: onboardingBackKeys(props.Draft, props.State, map[string]func(uicomponents.Option){
+		Keys: map[string]func(uicomponents.Option){
 			"tab": func(_ uicomponents.Option) {
 				switch props.State.Scope {
 				case "user":
@@ -405,264 +469,24 @@ var ProviderPickStep = kx.FC("ProviderPickStep", func(props ProviderPickStepProp
 					props.Draft.SetOnboardingScope("user")
 				}
 			},
-		}),
+		},
 		OnSelect: func(opt uicomponents.Option) {
 			props.Draft.SetOnboardingProvider(opt.Value)
-			summary := props.State.ProviderSummary(opt.Value)
 
-			isOAuth := (summary != nil && summary.AuthType == "oauth2") || props.State.AuthType == "oauth2"
-			if opt.Value == "ollama" || (props.State.IsProviderConfigured(opt.Value) && !isOAuth) {
-				props.Draft.GoToStep(StepMode)
-			} else {
+			if opt.Value == "custom" || opt.Value == "ollama" {
 				props.Draft.GoToStep(StepCredentials)
-			}
-		},
-		OnCancel: func() {
-			if !props.Draft.GoBack() && props.Wizard.OnExit != nil {
-				props.Wizard.OnExit()
-			}
-		},
-	})
-})
-
-type CredentialsStepProps struct {
-	Draft  onboardingActions
-	Wizard OnboardingWizardProps
-	State  OnboardingState
-}
-
-var CredentialsStep = kx.FC("CredentialsStep", func(props CredentialsStepProps) kx.Node {
-	prov := props.State.SelectedProvider
-	if prov == "" && len(props.State.Status.MissingCredentials) > 0 {
-		prov = props.State.Status.MissingCredentials[0]
-	}
-
-	summary := props.State.ProviderSummary(prov)
-	if props.State.AuthType == "oauth2" || (summary != nil && summary.AuthType == "oauth2") {
-		return OAuthCredentialsStep.Props(OAuthCredentialsStepProps(props))
-	}
-
-	options := []uicomponents.Option{
-		{
-			Value:       "verify",
-			Label:       "Verify & continue",
-			Description: "Verify credentials against the provider API",
-		},
-		{
-			Value:       "skip",
-			Label:       "Skip verification",
-			Description: "Proceed without testing credentials now",
-		},
-	}
-
-	return Picker.Props(PickerProps{
-		Title:    fmt.Sprintf("Configure %s credentials", ProviderDisplayName(prov, "")),
-		Subtitle: "Enter the required API key or credentials.",
-		Options:  options,
-		Bindings: onboardingStepBindings(props.State, "select"),
-		Keys:     onboardingBackKeys(props.Draft, props.State, nil),
-		InputActions: map[string]InputAction{
-			"key": {
-				Prompt: "API Key: ",
-				OnSubmit: func(_ uicomponents.Option, val string) {
-					props.Draft.SetOnboardingCredentials(
-						val,
-						props.State.Endpoint,
-						props.State.AuthType,
-						props.State.AuthEnv,
-					)
-				},
-			},
-		},
-		OnSelect: func(opt uicomponents.Option) {
-			if opt.Value == "verify" && props.State.APIKey != "" {
-				ctx := context.Background()
-
-				resp, err := props.Wizard.Client.VerifyProvider(ctx, api.VerifyProviderRequest{
-					Provider: props.State.SelectedProvider,
-					APIKey:   props.State.APIKey,
-				})
-				if err == nil && resp.Valid {
-					props.Draft.GoToStep(StepMode)
-					return
-				}
-			}
-			props.Draft.GoToStep(StepMode)
-		},
-		OnCancel: func() {
-			if !props.Draft.GoBack() && props.Wizard.OnExit != nil {
-				props.Wizard.OnExit()
-			}
-		},
-	})
-})
-
-type OAuthCredentialsStepProps struct {
-	Draft  onboardingActions
-	Wizard OnboardingWizardProps
-	State  OnboardingState
-}
-
-var OAuthCredentialsStep = kx.FC("OAuthCredentialsStep", func(props OAuthCredentialsStepProps) kx.Node {
-	prov := props.State.SelectedProvider
-	if prov == "" && len(props.State.Status.MissingCredentials) > 0 {
-		prov = props.State.Status.MissingCredentials[0]
-	}
-
-	titleName := ProviderDisplayName(prov, "")
-
-	envVar := props.State.AuthEnv
-	if envVar == "" {
-		envVar = strings.ToUpper(prov) + "_TOKEN"
-	}
-
-	if props.State.OAuthStatus == "authorizing" {
-		return OAuthWaiter.Props(OAuthWaiterProps{
-			Draft:        props.Draft,
-			Client:       props.Wizard.Client,
-			Provider:     prov,
-			OAuthAuthURL: props.State.OAuthAuthURL,
-		})
-	}
-
-	summary := props.State.ProviderSummary(prov)
-	browserOnly := summary != nil && summary.BrowserAuthLabel != ""
-	startLogin := func() {
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			defer cancel()
-
-			resp, err := props.Wizard.Client.StartProviderAuth(ctx, prov)
-			if err != nil {
-				props.Draft.SetOnboardingOAuth("error", "", "", err.Error())
 				return
 			}
-			props.Draft.SetOnboardingOAuth("authorizing", resp.AuthURL, "", "")
 
-			if resp.AuthURL != "" {
-				_ = auth.OpenBrowser(resp.AuthURL)
-			}
-		}()
-	}
-	isAuthenticated := (summary != nil && summary.HasKey) || props.State.OAuthStatus == "authenticated"
+			summary := props.State.ProviderSummary(opt.Value)
+			isOAuth := summary != nil && (summary.AuthType == "oauth2" || summary.BrowserAuthLabel != "")
 
-	currentAccount := ""
-	if summary != nil && summary.Account != "" {
-		currentAccount = summary.Account
-	} else if props.State.OAuthAccount != "" {
-		currentAccount = props.State.OAuthAccount
-	}
-
-	if isAuthenticated {
-		accountDesc := fmt.Sprintf("Authenticated via %s OAuth", titleName)
-		if currentAccount != "" {
-			accountDesc = fmt.Sprintf("Active Account: %s", currentAccount)
-		}
-
-		options := []uicomponents.Option{
-			{
-				Value:       "continue",
-				Label:       "Continue with active account",
-				Description: accountDesc,
-			},
-			{
-				Value:       "reauth",
-				Label:       "Switch account / Re-authenticate",
-				Description: "Opens browser to log in with a different account",
-			},
-			{
-				Value:       "env",
-				Label:       fmt.Sprintf("Use %s", envVar),
-				Description: "Provide an explicit static token",
-			},
-		}
-		if browserOnly {
-			options[1].Label = "Re-authenticate"
-			options[1].Description = "Opens the browser to renew sign-in"
-			options = options[:2]
-		}
-
-		return Picker.Props(PickerProps{
-			Title:    fmt.Sprintf("%s Credentials", titleName),
-			Subtitle: fmt.Sprintf("✓ %s", accountDesc),
-			Options:  options,
-			Bindings: onboardingStepBindings(props.State, "select"),
-			Keys:     onboardingBackKeys(props.Draft, props.State, nil),
-			InputActions: map[string]InputAction{
-				"env": {
-					Prompt: fmt.Sprintf("%s: ", envVar),
-					OnSubmit: func(_ uicomponents.Option, val string) {
-						props.Draft.SetOnboardingCredentials(val, props.State.Endpoint, "oauth2", envVar)
-						props.Draft.GoToStep(StepMode)
-					},
-				},
-			},
-			OnSelect: func(opt uicomponents.Option) {
-				switch opt.Value {
-				case "continue":
-					props.Draft.GoToStep(StepMode)
-				case "reauth":
-					startLogin()
-				}
-			},
-			OnCancel: func() {
-				if !props.Draft.GoBack() && props.Wizard.OnExit != nil {
-					props.Wizard.OnExit()
-				}
-			},
-		})
-	}
-
-	options := []uicomponents.Option{
-		{
-			Value:       "login",
-			Label:       fmt.Sprintf("Log in with %s (Browser)", titleName),
-			Description: fmt.Sprintf("Opens your browser to sign in with %s OAuth (PKCE)", titleName),
-		},
-	}
-	if browserOnly {
-		options[0].Label = summary.BrowserAuthLabel
-		options[0].Description = "Opens the browser on the daemon host"
-	} else {
-		options = append(options, uicomponents.Option{
-			Value:       "env",
-			Label:       fmt.Sprintf("Use %s", envVar),
-			Description: "Provide an explicit static environment token",
-		})
-	}
-	options = append(options, uicomponents.Option{
-		Value:       "skip",
-		Label:       "Skip for now",
-		Description: fmt.Sprintf("Configure %s credentials later", titleName),
-	})
-
-	subtitle := fmt.Sprintf("Authenticate with %s to access its models.", titleName)
-	if props.State.OAuthError != "" {
-		subtitle = fmt.Sprintf("Authentication error: %s. Try again:", props.State.OAuthError)
-	}
-
-	return Picker.Props(PickerProps{
-		Title:    fmt.Sprintf("Configure %s Credentials", titleName),
-		Subtitle: subtitle,
-		Options:  options,
-		Bindings: onboardingStepBindings(props.State, "select"),
-		Keys:     onboardingBackKeys(props.Draft, props.State, nil),
-		InputActions: map[string]InputAction{
-			"env": {
-				Prompt: fmt.Sprintf("%s: ", envVar),
-				OnSubmit: func(_ uicomponents.Option, val string) {
-					props.Draft.SetOnboardingCredentials(val, props.State.Endpoint, "oauth2", envVar)
-					props.Draft.GoToStep(StepMode)
-				},
-			},
-		},
-		OnSelect: func(opt uicomponents.Option) {
-			switch opt.Value {
-			case "login":
-				startLogin()
-			case "skip":
+			if props.State.IsProviderConfigured(opt.Value) && !isOAuth {
 				props.Draft.GoToStep(StepMode)
+				return
 			}
+
+			props.Draft.GoToStep(StepCredentials)
 		},
 		OnCancel: func() {
 			if !props.Draft.GoBack() && props.Wizard.OnExit != nil {
@@ -672,59 +496,67 @@ var OAuthCredentialsStep = kx.FC("OAuthCredentialsStep", func(props OAuthCredent
 	})
 })
 
-type OAuthWaiterProps struct {
-	Draft        onboardingActions
-	Client       *client.Client
-	Provider     string
-	OAuthAuthURL string
+func onboardingPresetSummaries(global []api.ProviderSummary) []api.ProviderSummary {
+	if len(global) > 0 {
+		return global
+	}
+
+	return []api.ProviderSummary{
+		{Name: "anthropic", AuthType: "bearer", AuthEnv: "ANTHROPIC_API_KEY"},
+		{Name: "openai", AuthType: "bearer", AuthEnv: "OPENAI_API_KEY"},
+		{Name: "codex", AuthType: "oauth2", BrowserAuthLabel: "Continue with ChatGPT"},
+		{Name: "claudecode", AuthType: "oauth2", BrowserAuthLabel: "Continue with Claude"},
+		{Name: "github-copilot", AuthType: "oauth2", BrowserAuthLabel: "Continue with GitHub"},
+		{Name: "google-genai", AuthType: "bearer", AuthEnv: "GOOGLE_API_KEY"},
+		{Name: "antigravity", AuthType: "oauth2"},
+		{Name: "ollama", AuthType: "none"},
+		{Name: "typesafe", AuthType: "bearer", AuthEnv: "TYPESAFE_API_KEY"},
+	}
 }
 
-var OAuthWaiter = kx.FC("OAuthWaiter", func(props OAuthWaiterProps) kx.Node {
-	st := props.Draft
-	kx.UseInterval(func() {
-		resp, err := props.Client.GetProviderAuthStatus(context.Background(), props.Provider)
-		if err == nil && resp != nil {
-			switch resp.Status {
-			case "authenticated":
-				st.SetOnboardingOAuth("authenticated", "", resp.Account, "")
-				st.GoToStep(StepMode)
-			case "error":
-				st.SetOnboardingOAuth("error", "", "", resp.Error)
-			}
+func onboardingPresetDescription(p api.ProviderSummary) string {
+	var base string
+
+	switch {
+	case p.BrowserAuthLabel != "":
+		base = p.BrowserAuthLabel + " (browser sign-in)"
+	case p.AuthType == "oauth2":
+		base = "Browser OAuth sign-in"
+	case p.Name == "ollama":
+		base = "Local models (" + defaultOllamaEndpoint + ")"
+	case strings.TrimSpace(p.AuthEnv) != "":
+		base = "API key (" + strings.TrimSpace(p.AuthEnv) + ")"
+	default:
+		base = strings.TrimSpace(p.AuthType)
+	}
+
+	if len(p.Models) > 0 {
+		label := "models"
+		if len(p.Models) == 1 {
+			label = "model"
 		}
-	}, 500*time.Millisecond)
 
-	options := []uicomponents.Option{
-		{
-			Value:       "cancel",
-			Label:       "Cancel authorization",
-			Description: "Abort browser login and return to provider options",
-		},
+		base = strings.TrimSpace(fmt.Sprintf("%s · %d %s", base, len(p.Models), label))
 	}
 
-	titleName := ProviderDisplayName(props.Provider, "")
+	return base
+}
 
-	subtitle := fmt.Sprintf("Waiting for %s authorization in the browser…", titleName)
-	if props.OAuthAuthURL != "" {
-		subtitle = fmt.Sprintf("If the browser did not open, visit:\n%s", props.OAuthAuthURL)
+func onboardingPresetStatus(p api.ProviderSummary) string {
+	if !p.HasKey {
+		return ""
 	}
 
-	return Picker.Props(PickerProps{
-		Title:    fmt.Sprintf("Authenticating with %s", titleName),
-		Subtitle: subtitle,
-		Options:  options,
-		Bindings: []uicomponents.KeyBinding{
-			{Key: "enter", Label: "cancel"},
-			{Key: "esc", Label: "back"},
-		},
-		OnSelect: func(_ uicomponents.Option) {
-			st.SetOnboardingOAuth("idle", "", "", "")
-		},
-		OnCancel: func() {
-			st.SetOnboardingOAuth("idle", "", "", "")
-		},
-	})
-})
+	if p.AuthType == "oauth2" || p.BrowserAuthLabel != "" {
+		if p.Account != "" {
+			return "✓ " + p.Account
+		}
+
+		return "✓ OAuth authenticated"
+	}
+
+	return "✓ key detected"
+}
 
 type ModeStepProps struct {
 	Draft  onboardingActions
@@ -789,59 +621,77 @@ var ToolsStep = kx.FC("ToolsStep", func(props ToolsStepProps) kx.Node {
 	availableTools := []struct {
 		name  string
 		group string
+		desc  string
 	}{
-		{"view", "Read"},
-		{"ls", "Read"},
-		{"glob", "Read"},
-		{"grep", "Read"},
-		{"tool_search", "Read"},
-		{"edit", "Write"},
-		{"write", "Write"},
-		{"remove", "Write"},
-		{"bash", "Execute"},
-		{"web_fetch", "Network"},
-		{"web_search", "Network"},
-		{"download", "Network"},
-		{"invoke_agent", "Agents"},
-		{"manage_agents", "Agents"},
-		{"todos", "Agents"},
-		{"tasks", "Agents"},
+		{"view", "Read", "Read files, images, and PDFs"},
+		{"ls", "Read", "List directory entries"},
+		{"glob", "Read", "Find files by wildcard pattern"},
+		{"grep", "Read", "Search file contents with regex"},
+		{"tool_search", "Read", "Discover deferred workspace and MCP tools"},
+		{"edit", "Write", "Apply targeted literal file edits"},
+		{"write", "Write", "Create or overwrite workspace files"},
+		{"remove", "Write", "Delete workspace files"},
+		{"bash", "Execute", "Run shell commands inside the sandbox"},
+		{"web_fetch", "Network", "Fetch web pages and APIs"},
+		{"web_search", "Network", "Search the web"},
+		{"download", "Network", "Download remote files into the workspace"},
+		{"invoke_agent", "Agents", "Spawn autonomous subagents"},
+		{"manage_agents", "Agents", "Monitor and steer subagent sessions"},
+		{"todos", "Agents", "Maintain session task checklists"},
+		{"tasks", "Agents", "Inspect and control background tasks"},
 	}
 
-	var options []uicomponents.Option
+	groupByValue := make(map[string]string, len(availableTools)+len(props.State.Status.GlobalMCPs))
+	options := make([]uicomponents.Option, 0, len(availableTools)+len(props.State.Status.GlobalMCPs))
+	enabledCount := 0
+	disabledCount := 0
 
 	for _, t := range availableTools {
 		enabled := !props.State.DisabledTools[t.name]
-
 		glyph := "[x] "
-		if !enabled {
+
+		if enabled {
+			enabledCount++
+		} else {
 			glyph = "[ ] "
+			disabledCount++
 		}
+
+		groupByValue[t.name] = t.group
 		options = append(options, uicomponents.Option{
 			Value:       t.name,
 			Label:       glyph + t.name,
-			Description: fmt.Sprintf("Group: %s", t.group),
+			Description: t.desc,
 		})
 	}
 
 	for _, m := range props.State.Status.GlobalMCPs {
 		enabled := !props.State.DisabledMCPs[m]
-
 		glyph := "[x] "
-		if !enabled {
+
+		if enabled {
+			enabledCount++
+		} else {
 			glyph = "[ ] "
+			disabledCount++
 		}
+
+		val := "mcp:" + m
+		groupByValue[val] = "MCP"
 		options = append(options, uicomponents.Option{
-			Value:       "mcp:" + m,
+			Value:       val,
 			Label:       glyph + m,
-			Description: "Group: MCP (Global server)",
+			Description: "Global MCP server",
 		})
 	}
 
 	return Picker.Props(PickerProps{
 		Title:    "Which tools can agents use?",
-		Subtitle: "space to toggle · enter to continue · esc to go back",
+		Subtitle: fmt.Sprintf("%d enabled · %d disabled", enabledCount, disabledCount),
 		Options:  options,
+		GroupLabel: func(opt uicomponents.Option) string {
+			return groupByValue[opt.Value]
+		},
 		Bindings: onboardingStepBindings(
 			props.State,
 			"continue",
@@ -956,25 +806,69 @@ var ReviewStep = kx.FC("ReviewStep", func(props ReviewStepProps) kx.Node {
 	writing, setWriting := kx.UseState(false)
 	writeError, setWriteError := kx.UseState("")
 
-	var changes []string
-	if props.State.Scope != "user" {
-		changes = append(changes, "+ WORKSPACE.md (defaultProvider: "+props.State.SelectedProvider+")")
+	type reviewChange struct {
+		prefix string
+		text   string
+		tone   style.Style
+	}
 
-		changes = append(changes, "+ .agents/providers/"+props.State.SelectedProvider+".yaml")
+	var changes []reviewChange
+
+	provFile := ""
+	if props.State.SelectedProvider != "" {
+		provFile = props.State.SelectedProvider + ".provider.yaml"
+	}
+
+	if props.State.Scope != "user" {
+		changes = append(changes, reviewChange{
+			prefix: "+ ",
+			text:   "WORKSPACE.md",
+			tone:   sheet.Success,
+		})
+
+		if provFile != "" {
+			changes = append(changes, reviewChange{
+				prefix: "+ ",
+				text:   ".agents/providers/" + provFile,
+				tone:   sheet.Success,
+			})
+		}
+
 		if props.State.APIKey != "" {
-			changes = append(changes, "~ .env (git-ignored automatically)")
-			changes = append(changes, "~ .gitignore (+ .env)")
+			changes = append(changes,
+				reviewChange{prefix: "~ ", text: ".env (git-ignored automatically)", tone: sheet.Warning},
+				reviewChange{prefix: "~ ", text: ".gitignore (+ .env)", tone: sheet.Warning},
+			)
 		}
 	} else {
-		changes = append(changes, "• ~/.config/tasksmith/agents/providers/"+props.State.SelectedProvider+".yaml")
+		if provFile != "" {
+			changes = append(changes, reviewChange{
+				prefix: "• ",
+				text:   "~/.config/tasksmith/agents/providers/" + provFile,
+				tone:   sheet.Secondary,
+			})
+		}
+
 		if props.State.APIKey != "" {
-			changes = append(changes, "• ~/.config/tasksmith/.env")
+			changes = append(changes, reviewChange{
+				prefix: "• ",
+				text:   "~/.config/tasksmith/.env",
+				tone:   sheet.Secondary,
+			})
 		}
 	}
 
-	changes = append(
-		changes,
-		"• ~/.config/tasksmith/permissions.json (defaultMode: "+string(props.State.DefaultMode)+")",
+	changes = append(changes,
+		reviewChange{
+			prefix: "• ",
+			text:   "~/.config/tasksmith/permissions.json",
+			tone:   sheet.Secondary,
+		},
+		reviewChange{
+			prefix: "• ",
+			text:   "~/.config/tasksmith/settings.json",
+			tone:   sheet.Secondary,
+		},
 	)
 
 	attrSummary := "disabled"
@@ -982,101 +876,121 @@ var ReviewStep = kx.FC("ReviewStep", func(props ReviewStepProps) kx.Node {
 		attrSummary = "enabled"
 	}
 
-	changes = append(
-		changes,
-		"• ~/.config/tasksmith/settings.json (attribution: "+attrSummary+")",
-	)
-	if excluded := countToggledOff(
-		props.State.DisabledTools,
-	) + countToggledOff(
-		props.State.DisabledMCPs,
-	); excluded > 0 &&
-		props.State.Scope != "user" {
-		changes = append(changes, fmt.Sprintf("+ WORKSPACE.md policies (%d tool/MCP exclusions)", excluded))
-	}
-	changes = append(changes, "• trust.json, workspace.json")
+	excluded := countToggledOff(props.State.DisabledTools) + countToggledOff(props.State.DisabledMCPs)
+	scopeSummary := onboardingScopeSummary(props.State.Scope)
 
-	writeLabel := "Write files and start"
-	writeDescription := "Apply configurations and begin session"
-
-	if writing() {
-		writeLabel = "Writing configuration…"
-		writeDescription = "Please wait while files are written"
+	providerSummary := ProviderDisplayName(props.State.SelectedProvider, "")
+	if props.State.CustomProvider && props.State.ProviderType != "" {
+		providerSummary = fmt.Sprintf("%s (%s)", props.State.SelectedProvider, props.State.ProviderType)
 	}
 
-	options := []uicomponents.Option{
+	kvItems := []uicomponents.KVItem{
+		{Label: "Scope", Value: scopeSummary},
+		{Label: "Provider", Value: providerSummary, OmitEmpty: true},
+		{Label: "Endpoint", Value: strings.TrimSpace(props.State.Endpoint), OmitEmpty: true},
+		{Label: "Credentials", Value: onboardingCredentialsSummary(props.State), OmitEmpty: true},
+		{Label: "Mode", Value: string(props.State.DefaultMode)},
+		{Label: "Attribution", Value: attrSummary},
+	}
+	if excluded > 0 && props.State.Scope != "user" {
+		kvItems = append(kvItems, uicomponents.KVItem{
+			Label: "Exclusions",
+			Value: fmt.Sprintf("%d tools/MCPs disabled", excluded),
+		})
+	}
+
+	startWrite := func() {
+		if writing() {
+			return
+		}
+
+		setWriting(true)
+		setWriteError("")
+
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+
+			skipped, err := CompleteOnboarding(ctx, props.Wizard.Client, props.Draft.Store)
+			if err != nil {
+				setWriting(false)
+				setWriteError("Could not write configuration: " + err.Error())
+
+				return
+			}
+
+			setWriting(false)
+			props.AppStore.AppendSkippedPresetAliasNotices(skipped)
+
+			if props.Wizard.OnFinish != nil {
+				props.Wizard.OnFinish(props.Draft.Get().OfferInit)
+			}
+		}()
+	}
+
+	goBack := func() {
+		if writing() {
+			return
+		}
+
+		if !props.Draft.GoBack() && props.Wizard.OnExit != nil {
+			props.Wizard.OnExit()
+		}
+	}
+
+	isSaving := writing()
+	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
 		{
-			Value:       "write",
-			Label:       writeLabel,
-			Description: writeDescription,
+			Keys:     []string{"enter"},
+			Hint:     "enter",
+			Label:    "Save & start",
+			Disabled: isSaving,
+			OnPress:  startWrite,
 		},
 		{
-			Value:       "back",
-			Label:       "Back",
-			Description: "Return to previous screen to edit settings",
+			Keys:     []string{"esc", "escape", "backspace"},
+			Hint:     "esc",
+			Label:    onboardingCancelBinding(props.State).Label,
+			Disabled: isSaving,
+			OnPress:  goBack,
 		},
+	}, !isSaving)
+
+	if isSaving {
+		bindings = nil
 	}
 
-	summaryNode := term.Box.Style(sheet.Summary, kx.Map(changes, func(change string, _ int) kx.Node {
-		return term.Box.Style(sheet.Row, term.Span.Style(sheet.Primary, kx.Textf("  %s", change)))
-	}))
-	headerNode := kx.Fragment(
-		summaryNode,
-		kx.If(writeError() != "", func() kx.Node {
-			return term.Span.Style(sheet.Error, kx.Text(writeError()))
-		}),
+	return uicomponents.Panel.Props(
+		uicomponents.PanelProps{
+			Title:    "Review & save",
+			Error:    writeError(),
+			Bindings: bindings,
+		},
+		term.Box.Style(
+			sheet.Summary,
+			uicomponents.KVList.Props(uicomponents.KVListProps{
+				Indent: 2,
+				Items:  kvItems,
+			}),
+			term.Box.Style(
+				sheet.FileSection,
+				term.Box.Style(sheet.Row, term.Span.Style(sheet.Muted, kx.Text("Files to update:"))),
+				kx.Map(changes, func(change reviewChange, _ int) kx.Node {
+					return term.Box.Style(
+						sheet.Row,
+						term.Span.Style(change.tone.WhiteSpace(style.WhiteSpacePre), kx.Text("  "+change.prefix)),
+						term.Span.Style(sheet.Primary, kx.Text(change.text)),
+					)
+				}),
+			),
+			kx.If(isSaving, func() kx.Node {
+				return term.Box.Style(
+					sheet.FileSection,
+					Spinner.Props(SpinnerProps{Text: "Saving configuration…"}),
+				)
+			}),
+		),
 	)
-
-	return Picker.Props(PickerProps{
-		Title: "Ready to write",
-		Subtitle: func() string {
-			if writing() {
-				return "Loading… Writing configuration to disk."
-			}
-
-			return "Review configuration before writing to disk."
-		}(),
-		Header:   headerNode,
-		Options:  options,
-		Bindings: onboardingStepBindings(props.State, "confirm"),
-		Keys:     onboardingBackKeys(props.Draft, props.State, nil),
-		OnSelect: func(opt uicomponents.Option) {
-			if opt.Value == "write" {
-				if writing() {
-					return
-				}
-				setWriting(true)
-				setWriteError("")
-
-				go func() {
-					ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-					defer cancel()
-
-					skipped, err := CompleteOnboarding(ctx, props.Wizard.Client, props.Draft.Store)
-					if err != nil {
-						setWriting(false)
-						setWriteError("Could not write configuration: " + err.Error())
-
-						return
-					}
-
-					setWriting(false)
-					props.AppStore.AppendSkippedPresetAliasNotices(skipped)
-
-					if props.Wizard.OnFinish != nil {
-						props.Wizard.OnFinish(props.Draft.Get().OfferInit)
-					}
-				}()
-			} else {
-				_ = props.Draft.GoBack()
-			}
-		},
-		OnCancel: func() {
-			if !props.Draft.GoBack() && props.Wizard.OnExit != nil {
-				props.Wizard.OnExit()
-			}
-		},
-	})
 })
 
 func nextStepAfterTrust(st onboardingActions, state OnboardingState, closeWizard func()) {
@@ -1087,7 +1001,7 @@ func nextStepAfterTrust(st onboardingActions, state OnboardingState, closeWizard
 		} else {
 			closeWizard()
 		}
-	case len(state.Status.GlobalProviders) > 0:
+	case hasConfiguredGlobalProvider(state.Status):
 		st.GoToStep(StepProviderSrc)
 	default:
 		st.GoToStep(StepProviderPick)
@@ -1097,6 +1011,63 @@ func nextStepAfterTrust(st onboardingActions, state OnboardingState, closeWizard
 // countToggledOff reports how many entries in an onboarding toggle map were
 // switched off, so the review step can state how many exclusions will be
 // written into WORKSPACE.md policies.
+func onboardingScopeSummary(scope string) string {
+	switch scope {
+	case "user":
+		return "User (~/.config/tasksmith)"
+	case "project":
+		return "Project (<project>/.agents)"
+	default:
+		return "Workspace (.agents)"
+	}
+}
+
+func onboardingCredentialsSummary(state OnboardingState) string {
+	prov := state.SelectedProvider
+	if prov == "" {
+		return ""
+	}
+
+	summary := state.ProviderSummary(prov)
+	if prov == "ollama" || (state.CustomProvider && state.ProviderType == "ollama") {
+		return "None (local)"
+	}
+
+	if state.APIKey != "" {
+		envVar := resolvePresetAuthEnv(prov, state.AuthEnv, summary)
+		return "API key → " + envVar
+	}
+
+	isOAuth := state.AuthType == "oauth2" ||
+		(summary != nil && (summary.AuthType == "oauth2" || summary.BrowserAuthLabel != ""))
+	if isOAuth {
+		if acct := cmp.Or(state.OAuthAccount, summaryAccount(summary)); acct != "" {
+			return "OAuth (" + acct + ")"
+		}
+
+		if state.OAuthStatus == "authenticated" || (summary != nil && summary.HasKey) {
+			return "OAuth authenticated"
+		}
+
+		return "Skipped (sign in later with /login)"
+	}
+
+	if summary != nil && summary.HasKey {
+		envVar := resolvePresetAuthEnv(prov, state.AuthEnv, summary)
+		return "Detected in environment (" + envVar + ")"
+	}
+
+	return "Skipped (configure later)"
+}
+
+func summaryAccount(summary *api.ProviderSummary) string {
+	if summary == nil {
+		return ""
+	}
+
+	return strings.TrimSpace(summary.Account)
+}
+
 func countToggledOff(m map[string]bool) int {
 	n := 0
 

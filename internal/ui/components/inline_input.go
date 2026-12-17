@@ -31,9 +31,14 @@ func NewInlineInputStyles(s *theme.Scheme) InlineInputStyles {
 		WhiteSpace(style.WhiteSpacePre)
 
 	return InlineInputStyles{
-		Outer:  common.Column.Width(style.Pct(100)),
-		Label:  primary,
-		Row:    common.Row.AlignItems(style.AlignCenter).Width(style.Pct(100)),
+		Outer: common.Column.
+			Display(style.DisplayFlex).
+			Width(style.Pct(100)),
+		Label: primary,
+		Row: common.Row.
+			Display(style.DisplayFlex).
+			AlignItems(style.AlignCenter).
+			Width(style.Pct(100)),
 		Prompt: primary,
 		Input: style.S().
 			Flex(1).
@@ -51,6 +56,7 @@ type InlineInputProps struct {
 	Helper      string
 	Error       string
 	Width       int
+	Password    bool
 	Disabled    bool
 	OnChange    func(string)
 	OnSubmit    func(string)
@@ -91,10 +97,12 @@ var InlineInput = kx.FC("InlineInput", func(props InlineInputProps) kx.Node {
 			sheet.Row,
 			term.Span.Style(sheet.Prompt, kx.Text("❯ ")),
 			term.Input(term.InputProps{
-				Ref:         inputRef,
-				Value:       val,
-				Placeholder: props.Placeholder,
-				Style:       sheet.Input,
+				Ref:              inputRef,
+				Value:            val,
+				Placeholder:      props.Placeholder,
+				PlaceholderStyle: sheet.Helper,
+				Password:         props.Password,
+				Style:            sheet.Input,
 				OnValueChange: func(next string) {
 					if props.Disabled {
 						return
