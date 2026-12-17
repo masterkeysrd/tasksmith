@@ -12,6 +12,7 @@ const INSTALL_METHODS = [
     id: 'brew',
     label: 'Homebrew',
     meta: 'macOS & Linux',
+    prompt: '$',
     lines: [
       'brew tap masterkeysrd/tasksmith https://github.com/masterkeysrd/tasksmith',
       'brew install masterkeysrd/tasksmith/tasksmith',
@@ -20,13 +21,22 @@ const INSTALL_METHODS = [
   {
     id: 'shell',
     label: 'Shell',
-    meta: 'POSIX sh · SHA-256 verified',
+    meta: 'macOS & Linux · SHA-256 verified',
+    prompt: '$',
     lines: ['curl -fsSL https://github.com/masterkeysrd/tasksmith/releases/latest/download/install.sh | sh'],
+  },
+  {
+    id: 'powershell',
+    label: 'PowerShell',
+    meta: 'Windows · SHA-256 verified',
+    prompt: 'PS>',
+    lines: ['irm https://github.com/masterkeysrd/tasksmith/releases/latest/download/install.ps1 | iex'],
   },
   {
     id: 'go',
     label: 'Go',
-    meta: 'Go 1.25+ toolchain',
+    meta: 'Go 1.27+ toolchain',
+    prompt: '$',
     lines: ['go install github.com/masterkeysrd/tasksmith/cmd/tasksmith@latest'],
   },
 ] as const;
@@ -83,12 +93,12 @@ const FEATURES: Feature[] = [
     badge: 'IPC + SSE',
     title: 'Client-Daemon Architecture',
     description:
-      'On-demand headless Brain Daemon over Unix domain sockets with multiplexed SSE token streaming, SQLite turn journaling, and instant session resumption.',
+      'On-demand headless Brain Daemon over Unix sockets and Windows Named Pipes with multiplexed SSE token streaming, SQLite turn journaling, and instant session resumption.',
     href: '/architecture/daemon',
     accent: '#2ac3de',
   },
   {
-    badge: 'Seatbelt & Bubblewrap',
+    badge: 'Seatbelt · Bubblewrap · AppContainer',
     title: 'OS Kernel Sandboxing & Shell AST',
     description:
       'Per-session native kernel confinement, host credential masking, capability dropping, and shellguard AST inspection before any command executes.',
@@ -197,7 +207,7 @@ const TOUR_SCENARIOS = [
     label: 'Sandbox & Shell Guard',
     windowTitle: 'Verify production database migration',
     caption:
-      'Every shell command passes shellguard AST analysis and workspace policy gates before executing inside macOS Seatbelt or Linux Bubblewrap.',
+      'Every shell command passes shellguard AST analysis and workspace policy gates before executing inside macOS Seatbelt, Linux Bubblewrap, or Windows AppContainer.',
     linkText: 'Read Permissions & Sandbox Spec →',
     linkHref: '/architecture/permissions',
   },
@@ -829,7 +839,7 @@ export default function HomePage() {
             <div className="ts-install-lines">
               {activeInstall.lines.map((line) => (
                 <div key={line} style={{ display: 'flex', gap: '0.55rem', whiteSpace: 'nowrap' }}>
-                  <span style={{ color: '#1abc9c', userSelect: 'none' }}>$</span>
+                  <span style={{ color: '#1abc9c', userSelect: 'none' }}>{activeInstall.prompt}</span>
                   <code style={{ color: '#e6edf3' }}>{line}</code>
                 </div>
               ))}
