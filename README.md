@@ -31,7 +31,7 @@ Unlike monolithic AI coding tools tied to a single vendor or unconfined host she
 ## Key Features
 
 ### 🖥️ Client-Daemon IPC & Real-Time Event Multiplexing
-- **Persistent Background Daemon**: The daemon runs as an on-demand, headless service communicating over a local Unix domain socket (`$XDG_RUNTIME_DIR/tasksmith/brain.sock`, falling back to `~/.local/state/tasksmith/run/brain.sock` when `XDG_RUNTIME_DIR` is unset).
+- **Persistent Background Daemon**: The daemon runs as an on-demand, headless service communicating over a local IPC endpoint (`$XDG_RUNTIME_DIR/tasksmith/brain.sock` on Unix, falling back to `~/.local/state/tasksmith/run/brain.sock`; owner-scoped Named Pipes `\\.\pipe\tasksmith-...` on Windows).
 - **Multiplexed SSE Bus**: Real-time token streaming, tool call start/finish events, interactive permission requests, and background task progress are streamed via Server-Sent Events (`/v1/events`).
 - **Seamless Session Resumption**: Detach from a long-running turn or open multiple terminal windows against the same workspace with instantaneous state synchronization.
 - **Durable Turn Journaling**: Backed by a transactional SQLite journal that ensures conversation turns and session history survive daemon restarts.
@@ -53,7 +53,7 @@ Built-in driver support and presets include:
 ### 🛡️ Capability-Isolated Sandbox & Shell AST Inspection
 - **Least-Privilege Capability Decomposition**: Tools receive only the specific capabilities they require—Filesystem (`FS`), Process (`Proc`), or Network (`Net`).
 - **Path Confinement**: The filesystem capability is strictly jailed to the workspace root directory, resolving symlinks and blocking directory traversal attacks (`../`).
-- **OS Kernel Sandboxing**: Session child processes run inside native kernel sandboxes by default (Apple Seatbelt on macOS, Bubblewrap namespaces on Linux), confining writes to the workspace and masking host credential directories such as `~/.ssh` from agent commands.
+- **OS Kernel Sandboxing**: Session child processes run inside native kernel sandboxes by default (Apple Seatbelt on macOS, Bubblewrap namespaces on Linux, AppContainer on Windows), confining writes to the workspace and masking host credential directories such as `~/.ssh` from agent commands.
 - **Shell AST Inspection (`shellguard`)**: Commands executed via `bash` are parsed into an Abstract Syntax Tree (AST) to unpack compound pipelines, subshells, command substitutions, and redirections, blocking destructive commands and smuggling techniques before execution.
 
 ### ⏪ Transactional Timeline & Instant Revert

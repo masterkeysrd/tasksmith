@@ -4,19 +4,6 @@ High-level overview of TaskSmith's direction and release milestones. Plans and p
 
 ---
 
-## 0.0.6 — "Cross-Platform & CLI Ergonomics"
-
-Bringing TaskSmith natively to Windows alongside workflow ergonomics, diagnostics, and steady-state efficiency improvements.
-
-- **Native Windows support**: Windows file locking (`LockFileEx`), process-tree Job Objects, Named Pipes IPC (`--socket` dual pipe/path mode), `os.Root` + handle-relative `OpenNoFollow` confinement, configurable `shell.program` with pure-Go PowerShell AST parsing and Git Bash auto-detection, Windows CI (`windows-latest`), and native AppContainer kernel sandbox (`native_windows.go`) with Named Pipe allowlist proxy relay
-- **Configurable commit & PR attribution**: dual-scope XDG `settings.json` preferences (`attribution.commit`, `attribution.pr`) with `/setup` opt-in/opt-out and live `bash` tool rendering
-- **Interactive `/settings` editor**: scoped `Project` / `Global` editor over `settings.json` backed by a daemon `/v1/settings` API
-- **Dynamic capability discovery**: host and sandbox tool probes (`git`, `rg`, `gh`) and runtime limits exposed to WARP prompt and tool templates (`{{.Environment.*}}`, `{{.Limits.*}}`, `{{.Attribution.*}}`)
-- **CLI & TUI ergonomics**: random, contextual, and idle-session CLI tips (`/tips`, `3m` `/compact`, `1h` `/clear`), shared `Alert` callout component, editable & cancellable queued messages (`Up`-arrow recall), scrollable `/changes` file diffs, Mermaid terminal diagrams (`flowchart` & `sequenceDiagram`), quota fetch error diagnostics, and `chroma/v3` syntax highlighting
-- **Memory & startup efficiency**: daemon and CLI `pprof` profiling, lazy subagent hydration, scrollback trimming, and streaming SQLite usage aggregation
-
----
-
 ## 0.0.7 — "Workspace Intelligence"
 
 Deep workspace automation, semantic code intelligence, multimodal efficiency, and programmatic tool orchestration.
@@ -47,6 +34,17 @@ Deep workspace automation, semantic code intelligence, multimodal efficiency, an
 ---
 
 ## Completed
+
+### 0.0.6 — "Cross-Platform & CLI Ergonomics"
+
+Native Windows support alongside release packaging, update checks, TUI ergonomics, diagnostics, and steady-state efficiency improvements.
+
+- **Native Windows support & releases**: Windows file locking (`LockFileEx`), process-tree Job Objects, Named Pipes IPC (`--socket` dual pipe/path mode), `os.Root` + handle-relative `OpenNoFollow` confinement, configurable `shell.program` with pure-Go PowerShell AST parsing, flavor-aware PowerShell syntax highlighting, Git Bash auto-detection, Windows CI (`windows-latest`), native AppContainer kernel sandbox with `tasksmith sandbox setup|status|teardown`, Windows `.zip` releases, and a lock-safe PowerShell installer (`install.ps1`)
+- **Configurable commit & PR attribution**: dual-scope XDG `settings.json` preferences (`attribution.commit`, `attribution.pr`) with `/setup` opt-in/opt-out and live `bash` tool rendering
+- **Interactive `/settings` & streamlined provider setup**: scoped `Project` / `Global` `/settings` editor over `settings.json`, overhauled `/setup` onboarding and `/providers` Add flows, and polished single/compound permission prompts
+- **Dynamic capability discovery**: host and sandbox tool probes (`git`, `rg`, `gh`) and runtime limits exposed to WARP prompt and tool templates (`{{.Environment.*}}`, `{{.Limits.*}}`, `{{.Attribution.*}}`)
+- **CLI & TUI ergonomics**: Nerd Font auto-detection with `cli.icons` (`auto`/`nerd`/`unicode`/`ascii`) fallbacks, durable subagent and background task completion chat entries (`subagent_completed`, `task_completed`), random/contextual/idle CLI tips (`/tips`), shared `Alert` callouts, editable queued messages (`Up`-arrow recall), scrollable `/changes` diffs, Mermaid terminal diagrams (`flowchart`, `sequenceDiagram`, `erDiagram`), quota fetch diagnostics, `chroma/v3` highlighting, and 12-hour cached release update notices (`tasksmith version --check`)
+- **Memory & startup efficiency**: daemon and CLI `pprof` profiling, lazy subagent hydration, scrollback trimming, shared task ring buffers, and streaming SQLite usage aggregation
 
 ### 0.0.5 — "Hardening & TUI Modernization"
 
