@@ -475,3 +475,38 @@ func TestMarkdownMermaidQuotedEdgeLabels(t *testing.T) {
 		t.Fatalf("did not locate edge label coordinates in markdown mermaid output:\n%s", out)
 	}
 }
+
+func TestMarkdownRender_CodeBlockWrapsLongLines(t *testing.T) {
+	cmd := "open --stderr ~/kite-ime-open.log " +
+		"/private/tmp/claude-501/workspace-session-work/a2589b5e-e123-4567/KiteIME.app"
+	source := "```sh\n" + cmd + "\n```"
+
+	for _, plain := range []bool{false, true} {
+		out := testutils.Render(t, components.Markdown.Props(components.MarkdownProps{
+			Source:          source,
+			PlainCodeBlocks: plain,
+		}), 60, 12)
+
+		lines := nonEmptyLines(out)
+		if len(lines) < 2 {
+			t.Fatalf("plain=%v: expected wrapped code block across multiple lines, got:\n%s", plain, out)
+		}
+
+		if !strings.Contains(out, "open --stderr") || !strings.Contains(out, "KiteIME.app") {
+			t.Fatalf("plain=%v: expected full command preserved after wrapping, got:\n%s", plain, out)
+		}
+	}
+}
+
+func TestMarkdownRender_ListCodeBlockWrapsLongLines(t *testing.T) {
+	source := "- Run this:\n\n  ```\n  /very/long/unbroken/path/segment/alpha/beta/gamma/delta/target.app\n  ```"
+
+	out := testutils.Render(t, components.Markdown.Props(components.MarkdownProps{
+		Source:          source,
+		PlainCodeBlocks: true,
+	}), 40, 12)
+
+	if !strings.Contains(out, "• Run this:") || !strings.Contains(out, "target.app") {
+		t.Fatalf("expected wrapped list code block to preserve tail, got:\n%s", out)
+	}
+}

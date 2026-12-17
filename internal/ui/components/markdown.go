@@ -79,11 +79,18 @@ func NewMarkdownStyles(s *theme.Scheme) MarkdownStyles {
 			Background(s.Color.Surface.Elevated).
 			PaddingHorizontal(1).
 			Gap(1),
-		Label:       common.Title,
-		Inline:      style.S().Display(style.DisplayInlineBlock),
-		ListRow:     common.Row.Display(style.DisplayFlex),
-		Bullet:      common.Accent.WhiteSpace(style.WhiteSpaceNoWrap),
-		ListContent: style.S().Flex(1),
+		Label:  common.Title,
+		Inline: style.S().Display(style.DisplayInlineBlock),
+		ListRow: common.Row.
+			Display(style.DisplayFlex).
+			Width(style.Pct(100)).
+			MinWidth(style.Cells(0)),
+		Bullet: common.Accent.
+			Flex(0, 0).
+			WhiteSpace(style.WhiteSpaceNoWrap),
+		ListContent: style.S().
+			Flex(1, 1).
+			MinWidth(style.Cells(0)),
 		List: common.Column.
 			Display(style.DisplayFlex).
 			PaddingLeft(2).
@@ -597,6 +604,7 @@ func (r *markdownRenderer) block(n ast.Node) kx.Node {
 			Lang:       lang,
 			HideHeader: plain,
 			Compact:    plain,
+			Wrap:       true,
 			Style:      sheet.NoGap.When(n.NextSibling() != nil, sheet.Gap).When(plain, sheet.Indent),
 		}
 		if strings.EqualFold(lang, "mermaid") {
