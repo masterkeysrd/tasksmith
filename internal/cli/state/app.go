@@ -46,6 +46,7 @@ type AppState struct {
 	Version            string
 	Workspace          string
 	Branch             string
+	UpdateNotice       string
 	DaemonStatus       DaemonStatus
 	DaemonStatusDetail string
 	DaemonRetryAttempt int
@@ -75,6 +76,10 @@ func (s *AppState) RequestExit() {
 
 func (s *AppState) SetHint(hint string) {
 	s.Hint = hint
+}
+
+func (s *AppState) SetUpdateNotice(notice string) {
+	s.UpdateNotice = notice
 }
 
 // UseHint sets the status line hint while hint is non-empty and the calling
@@ -129,6 +134,7 @@ func (s *AppState) ResetApp() {
 		Version:           s.Version,
 		Workspace:         s.Workspace,
 		Branch:            s.Branch,
+		UpdateNotice:      s.UpdateNotice,
 		DaemonStatus:      DaemonConnected,
 		OnboardingSeq:     s.OnboardingSeq,
 		RecalledDraftSeq:  s.RecalledDraftSeq,

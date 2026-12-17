@@ -69,6 +69,7 @@ type HeaderData struct {
 	Branch       string
 	SandboxMode  api.SandboxMode
 	IsRestricted bool
+	UpdateNotice string
 	Warnings     []string
 }
 
@@ -122,13 +123,19 @@ func BuildHeaderData(app AppState, ws WorkspaceState, sess SessionState) HeaderD
 		Thinking:     sess.Thinking,
 		SandboxMode:  sess.SandboxMode,
 		IsRestricted: ws.IsRestricted,
+		UpdateNotice: app.UpdateNotice,
 		Warnings:     slices.Clone(ws.SandboxWarnings),
 	}
 }
 
 func UseHeaderData() HeaderData {
 	app := UseApp(func(s AppState) AppState {
-		return AppState{Version: s.Version, Workspace: s.Workspace, Branch: s.Branch}
+		return AppState{
+			Version:      s.Version,
+			Workspace:    s.Workspace,
+			Branch:       s.Branch,
+			UpdateNotice: s.UpdateNotice,
+		}
 	})
 	ws := UseWorkspace(func(s WorkspaceState) WorkspaceState {
 		return WorkspaceState{IsRestricted: s.IsRestricted, SandboxWarnings: s.SandboxWarnings}

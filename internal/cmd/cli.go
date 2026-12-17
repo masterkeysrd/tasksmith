@@ -14,6 +14,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
 	"github.com/masterkeysrd/tasksmith/internal/cli"
+	"github.com/masterkeysrd/tasksmith/internal/core/updatecheck"
 	"github.com/masterkeysrd/tasksmith/internal/version"
 )
 
@@ -147,6 +148,31 @@ func runREPL(cmd *cobra.Command, rootOpts *rootOptions, opts *replOptions) error
 
 	clear()
 
+	var (
+		updateNotice string
+		checkUpdate  func(context.Context) string
+	)
+
+	if opts.backend == nil && !updatecheck.Disabled() {
+		checker := updatecheck.DefaultChecker()
+
+		cached, needsRefresh := checker.CachedNotice()
+		if cached != nil {
+			updateNotice = cached.Summary()
+		}
+
+		if needsRefresh {
+			checkUpdate = func(checkCtx context.Context) string {
+				fresh, refreshErr := checker.Refresh(checkCtx)
+				if refreshErr != nil || fresh == nil {
+					return ""
+				}
+
+				return fresh.Summary()
+			}
+		}
+	}
+
 	res, err := cli.Run(ctx, cli.Options{
 		Client:         c,
 		Workspace:      wsDir,
@@ -158,6 +184,8 @@ func runREPL(cmd *cobra.Command, rootOpts *rootOptions, opts *replOptions) error
 		Backend:        opts.backend,
 		Sandbox:        sandboxMode,
 		StartupNotices: notices,
+		UpdateNotice:   updateNotice,
+		CheckUpdate:    checkUpdate,
 	})
 	if err != nil {
 		return err

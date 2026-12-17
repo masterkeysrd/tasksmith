@@ -151,3 +151,17 @@ func TestResolveSandboxModeValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestVersionCommandCheckSkipsDevBuild(t *testing.T) {
+	shortTmp := t.TempDir()
+	missingSock := shortTmp + "/none.sock"
+
+	out, err := execCLI(t, "version", "--check", "--socket", missingSock)
+	if err != nil {
+		t.Fatalf("version --check error: %v", err)
+	}
+
+	if !strings.Contains(out, "Update check skipped for development build") {
+		t.Errorf("version --check output = %q, want dev-build skip notice", out)
+	}
+}

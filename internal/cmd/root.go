@@ -10,6 +10,7 @@ import (
 
 	"github.com/masterkeysrd/kite/term/backend"
 	"github.com/masterkeysrd/tasksmith/client"
+	"github.com/masterkeysrd/tasksmith/internal/core/updatecheck"
 	"github.com/masterkeysrd/tasksmith/internal/daemon"
 	"github.com/masterkeysrd/tasksmith/internal/version"
 	"github.com/spf13/cobra"
@@ -112,7 +113,9 @@ func NewRootCmdWithBackend(b backend.Backend) *cobra.Command {
 // newVersionCmd prints the client binary version and, when reachable, the
 // running daemon's version without spawning one.
 func newVersionCmd(rootOpts *rootOptions) *cobra.Command {
-	return &cobra.Command{
+	var checkUpdate bool
+
+	cmd := &cobra.Command{
 		Use:   "version",
 		Short: "Print the client version and the running daemon's version",
 		Args:  cobra.NoArgs,
@@ -135,17 +138,56 @@ func newVersionCmd(rootOpts *rootOptions) *cobra.Command {
 			h, err := c.Health(ctx)
 			if err != nil {
 				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Daemon not running\n")
-				return nil
+			} else {
+				daemonVersion := h.Version
+				if daemonVersion == "" {
+					daemonVersion = "unknown (predates version reporting)"
+				}
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Daemon  %s (pid=%d)\n", daemonVersion, h.PID)
 			}
 
-			daemonVersion := h.Version
-			if daemonVersion == "" {
-				daemonVersion = "unknown (predates version reporting)"
-			}
-			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Daemon  %s (pid=%d)\n", daemonVersion, h.PID)
+			printVersionUpdateNotice(cmd, checkUpdate)
 
 			return nil
 		},
+	}
+
+	cmd.Flags().BoolVar(&checkUpdate, "check", false, "Check GitHub Releases immediately for a newer version")
+
+	return cmd
+}
+
+func printVersionUpdateNotice(cmd *cobra.Command, forceCheck bool) {
+	checker := updatecheck.DefaultChecker()
+
+	if forceCheck {
+		cur := version.Get()
+		if cur == "v0.0.0-dev" || strings.HasPrefix(cur, "v0.0.0-") {
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Update check skipped for development build (%s)\n", cur)
+			return
+		}
+
+		notice, err := checker.Refresh(cmd.Context())
+		if err != nil {
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Update check failed: %v\n", err)
+			return
+		}
+
+		if notice != nil {
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s\n", notice.Summary())
+		} else {
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "TaskSmith is up to date (%s)\n", cur)
+		}
+
+		return
+	}
+
+	if updatecheck.Disabled() {
+		return
+	}
+
+	if notice, _ := checker.CachedNotice(); notice != nil {
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s\n", notice.Summary())
 	}
 }
 

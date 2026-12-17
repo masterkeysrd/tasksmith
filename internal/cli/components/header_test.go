@@ -374,3 +374,27 @@ func TestHeaderCustomRegisteredTheme(t *testing.T) {
 		t.Fatal("expected rendered surface")
 	}
 }
+
+func TestHeaderRendersUpdateNotice(t *testing.T) {
+	st := testStore(t)
+	env := testutils.NewEnv(t, 120, 12)
+
+	notice := "Update available: v0.0.6 → v0.0.7 · run: brew upgrade masterkeysrd/tasksmith/tasksmith"
+	env.Render(controller.Provider(st, Header.Props(HeaderProps{
+		Version:      "0.0.6",
+		Model:        "default",
+		Thinking:     "auto",
+		Workspace:    "/workspace/project",
+		UpdateNotice: notice,
+		Warnings:     []string{"Local sandbox active"},
+	})))
+
+	text := env.Text()
+	if !strings.Contains(text, "ℹ "+notice) {
+		t.Fatalf("expected header update notice with info icon, got:\n%s", text)
+	}
+
+	if !strings.Contains(text, "Local sandbox active") {
+		t.Fatalf("expected workspace warning alongside update notice, got:\n%s", text)
+	}
+}

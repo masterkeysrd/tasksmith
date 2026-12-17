@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/masterkeysrd/kite/kites"
 	"github.com/masterkeysrd/kite/platform/clipboard"
 	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/backend"
@@ -41,6 +42,14 @@ type Options struct {
 	// StartupNotices are appended to the transcript as warning notices once
 	// the REPL boots (e.g. a daemon version skew the user should act on).
 	StartupNotices []string
+
+	// UpdateNotice is an optional cached update hint rendered in the startup
+	// header banner.
+	UpdateNotice string
+
+	// CheckUpdate optionally refreshes release availability asynchronously
+	// after startup, returning a formatted summary when a newer release exists.
+	CheckUpdate func(ctx context.Context) string
 }
 
 // Validate checks that all required fields in [Options] are provided.
@@ -86,6 +95,24 @@ func runWithStore(ctx context.Context, opts Options, st *controller.Controller) 
 	}
 
 	uistate.SetHeaderMeta(st.App, opts.Version, opts.Workspace)
+
+	if notice := strings.TrimSpace(opts.UpdateNotice); notice != "" {
+		st.App.Update(kites.Bind((*uistate.AppState).SetUpdateNotice, notice))
+	}
+
+	if opts.CheckUpdate != nil {
+		updateCtx, cancelUpdate := context.WithCancel(ctx)
+		defer cancelUpdate()
+
+		checkFn := opts.CheckUpdate
+
+		go func() {
+			if notice := strings.TrimSpace(checkFn(updateCtx)); notice != "" && updateCtx.Err() == nil {
+				st.App.Update(kites.Bind((*uistate.AppState).SetUpdateNotice, notice))
+			}
+		}()
+	}
+
 	st.SetClient(opts.Client)
 	st.SetProviderAuthLauncher(func(provider string) {
 		command.EnqueueProviderAuthFor(st, provider)
