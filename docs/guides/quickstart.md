@@ -35,7 +35,8 @@ export PATH="$HOME/.local/bin:$PATH"
 ```
 
 **Release binary** on Windows (PowerShell): downloads the prebuilt `.zip` archive, verifies its SHA-256
-checksum, and installs `tasksmith.exe` into `%LOCALAPPDATA%\tasksmith\bin`.
+checksum, installs `tasksmith.exe` into `%LOCALAPPDATA%\tasksmith\bin`, and adds that directory to
+your user `PATH` (set `NO_MODIFY_PATH=1` to skip).
 
 ```powershell
 irm https://github.com/masterkeysrd/tasksmith/releases/latest/download/install.ps1 | iex

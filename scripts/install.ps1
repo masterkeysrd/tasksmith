@@ -4,12 +4,14 @@
 #   irm https://github.com/masterkeysrd/tasksmith/releases/latest/download/install.ps1 | iex
 #
 # Environment variables / parameters:
-#   VERSION=v0.0.6                         Install a specific release tag (default: latest)
+#   VERSION=v0.0.6                            Install a specific release tag (default: latest)
 #   INSTALL_DIR=%LOCALAPPDATA%\tasksmith\bin  Target directory for tasksmith.exe
+#   NO_MODIFY_PATH=1                          Skip adding INSTALL_DIR to User PATH (or pass -NoPath)
 
 param(
     [string]$Version = $(if ($env:VERSION) { $env:VERSION } else { "latest" }),
-    [string]$InstallDir = $(if ($env:INSTALL_DIR) { $env:INSTALL_DIR } else { "" })
+    [string]$InstallDir = $(if ($env:INSTALL_DIR) { $env:INSTALL_DIR } else { "" }),
+    [switch]$NoPath
 )
 
 $ErrorActionPreference = "Stop"
@@ -128,15 +130,64 @@ try {
 
     Write-Host "Installed $ExeName to $DestPath"
 
-    $PathEntries = @()
-    if ($env:Path) {
-        $PathEntries = $env:Path.Split(';') | ForEach-Object { $_.Trim().TrimEnd('\') }
-    }
     $NormalizedInstallDir = $InstallDir.Trim().TrimEnd('\')
-    if ($PathEntries -notcontains $NormalizedInstallDir) {
-        Write-Host ""
-        Write-Host "Note: $InstallDir is not in your PATH. Add it permanently with:"
-        Write-Host "  [Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('Path', 'User') + ';$InstallDir', 'User')"
+    if ([string]::IsNullOrEmpty($NormalizedInstallDir)) {
+        $NormalizedInstallDir = $InstallDir.Trim()
+    }
+
+    $SkipPathUpdate = $NoPath.IsPresent -or ($env:NO_MODIFY_PATH -in @("1", "true", "TRUE", "yes", "YES"))
+
+    $SessionEntries = @()
+    if (-not [string]::IsNullOrWhiteSpace($env:Path)) {
+        $SessionEntries = @(
+            $env:Path.Split(';') |
+                ForEach-Object { $_.Trim() } |
+                Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
+        )
+    }
+
+    $InSessionPath = $false
+    foreach ($entry in $SessionEntries) {
+        if ($entry.TrimEnd('\') -ieq $NormalizedInstallDir) {
+            $InSessionPath = $true
+            break
+        }
+    }
+
+    if ($SkipPathUpdate) {
+        if (-not $InSessionPath) {
+            Write-Host ""
+            Write-Host "Note: $InstallDir is not in your PATH. Add it for this session with:"
+            Write-Host "  `$env:Path = `"$NormalizedInstallDir;`$env:Path`""
+        }
+    } else {
+        $UserPathRaw = [Environment]::GetEnvironmentVariable("Path", "User")
+        $UserEntries = @()
+        if (-not [string]::IsNullOrWhiteSpace($UserPathRaw)) {
+            $UserEntries = @(
+                $UserPathRaw.Split(';') |
+                    ForEach-Object { $_.Trim() } |
+                    Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
+            )
+        }
+
+        $InUserPath = $false
+        foreach ($entry in $UserEntries) {
+            if ($entry.TrimEnd('\') -ieq $NormalizedInstallDir) {
+                $InUserPath = $true
+                break
+            }
+        }
+
+        if (-not $InUserPath -and -not $InSessionPath) {
+            $NewUserPath = ($UserEntries + $NormalizedInstallDir) -join ';'
+            [Environment]::SetEnvironmentVariable("Path", $NewUserPath, "User")
+            Write-Host "Added $NormalizedInstallDir to your User PATH."
+        }
+
+        if (-not $InSessionPath) {
+            $env:Path = ($SessionEntries + $NormalizedInstallDir) -join ';'
+        }
     }
 } finally {
     if (Test-Path -Path $TmpDir) {
