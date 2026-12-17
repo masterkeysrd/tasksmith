@@ -7,7 +7,6 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/fsutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/guard"
-	"github.com/masterkeysrd/tasksmith/internal/core/pwsh"
 	"github.com/masterkeysrd/tasksmith/internal/core/shell"
 )
 
@@ -42,13 +41,12 @@ type Config struct {
 	// Additional read-allowed directories outside WorkspaceDir (marked SafetySafe for reads).
 	ReadDirs []string
 	// Additional read/write/delete-allowed directories outside WorkspaceDir (marked SafetySafe).
-	WriteDirs        []string
-	PrivateTempDir   bool              // True only when child processes run in an isolated native-sandbox TMPDIR
-	MaxOperations    int               // Defaults to DefaultMaxOperations (3)
-	Policy           *Policy           // Defaults to DefaultPolicy()
-	ShellFlavor      shell.ShellFlavor // Shell syntax flavor ("posix" or "powershell"); defaults to POSIX
-	ShellPath        string            // Optional resolved shell executable path for PowerShell AST worker
-	PowerShellParser pwsh.Parser       // Optional override for tests or pure-Go PowerShell parser
+	WriteDirs      []string
+	PrivateTempDir bool              // True only when child processes run in an isolated native-sandbox TMPDIR
+	MaxOperations  int               // Defaults to DefaultMaxOperations (3)
+	Policy         *Policy           // Defaults to DefaultPolicy()
+	ShellFlavor    shell.ShellFlavor // Shell syntax flavor ("posix" or "powershell"); defaults to POSIX
+	ShellPath      string            // Optional resolved shell executable path (selects PS 5.1 vs 7.x variant)
 }
 
 // Guard performs AST-based shell command analysis and permission matching.
@@ -63,7 +61,7 @@ type Guard struct {
 	policy         Policy
 	shellFlavor    shell.ShellFlavor
 	shellPath      string
-	pwshParser     pwsh.Parser
+	dialect        dialect
 }
 
 func cleanDirList(dirs []string, homeDir string) []string {
@@ -121,10 +119,7 @@ func New(cfg Config) *Guard {
 		flavor = shell.ShellFlavorPOSIX
 	}
 
-	pwshParser := cfg.PowerShellParser
-	if pwshParser == nil && flavor == shell.ShellFlavorPowerShell {
-		pwshParser = pwsh.WorkerForBinary(cfg.ShellPath)
-	}
+	shellPath := strings.TrimSpace(cfg.ShellPath)
 
 	return &Guard{
 		workspaceDir:   wsDir,
@@ -136,8 +131,8 @@ func New(cfg Config) *Guard {
 		maxOperations:  maxOps,
 		policy:         policy,
 		shellFlavor:    flavor,
-		shellPath:      strings.TrimSpace(cfg.ShellPath),
-		pwshParser:     pwshParser,
+		shellPath:      shellPath,
+		dialect:        dialectFor(flavor, shellPath),
 	}
 }
 
@@ -151,19 +146,14 @@ func (g *Guard) ShellPath() string {
 	return g.shellPath
 }
 
+func (g *Guard) parseChain(commandStr string) (CommandChain, error) {
+	return g.dialect.Parse(commandStr)
+}
+
 // ParseScript decomposes commandStr into its executed programs using the Guard's
 // configured shell flavor.
 func (g *Guard) ParseScript(commandStr string) Script {
-	if g.shellFlavor != shell.ShellFlavorPowerShell {
-		return ParseScript(commandStr)
-	}
-
-	chain, err := g.parseChain(commandStr)
-	if err != nil {
-		return Script{Opaque: true}
-	}
-
-	return scriptFromChain(chain, commandStr)
+	return g.dialect.ParseScript(commandStr)
 }
 
 // ParseScriptPtr is a convenience wrapper returning a heap pointer to [Guard.ParseScript].
@@ -175,32 +165,19 @@ func (g *Guard) ParseScriptPtr(commandStr string) *Script {
 // MatchExcludedCommand reports whether commandStr is safe to exempt from kernel
 // sandboxing under patterns using the Guard's configured shell flavor.
 func (g *Guard) MatchExcludedCommand(commandStr string, patterns []string) bool {
-	if g.shellFlavor != shell.ShellFlavorPowerShell {
-		return MatchExcludedCommand(commandStr, patterns)
-	}
+	return g.dialect.MatchExcluded(commandStr, patterns)
+}
 
-	if len(patterns) == 0 {
-		return false
-	}
-
-	chain, err := g.parseChain(commandStr)
-	if err != nil {
-		return false
-	}
-
-	return matchChainExcludedCommand(chain, patterns)
+// HasDangerousCombination reports whether commandStr feeds untrusted network
+// output to a shell, interpreter, or dynamic executor using the Guard's
+// configured shell flavor.
+func (g *Guard) HasDangerousCombination(commandStr string) bool {
+	return g.dialect.HasDangerousCombination(commandStr)
 }
 
 // ParseScriptForShell decomposes commandStr using the specified shell flavor.
 func ParseScriptForShell(flavor shell.ShellFlavor, shellPath, commandStr string) Script {
-	if flavor != shell.ShellFlavorPowerShell {
-		return ParseScript(commandStr)
-	}
-
-	return New(Config{
-		ShellFlavor: shell.ShellFlavorPowerShell,
-		ShellPath:   shellPath,
-	}).ParseScript(commandStr)
+	return dialectFor(flavor, shellPath).ParseScript(commandStr)
 }
 
 // WithoutPrivateTempDir returns a shallow copy of the Guard with

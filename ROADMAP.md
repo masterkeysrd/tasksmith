@@ -8,7 +8,7 @@ High-level overview of TaskSmith's direction and release milestones. Plans and p
 
 Bringing TaskSmith natively to Windows alongside workflow ergonomics, diagnostics, and steady-state efficiency improvements.
 
-- **Native Windows support**: Windows file locking (`LockFileEx`), process-tree Job Objects, Named Pipes IPC (`--socket` dual pipe/path mode), `os.Root` + handle-relative `OpenNoFollow` confinement, configurable `shell.program` with persistent PowerShell AST worker and Git Bash auto-detection, Windows CI (`windows-latest`), and native AppContainer kernel sandbox (`native_windows.go`) with Named Pipe allowlist proxy relay
+- **Native Windows support**: Windows file locking (`LockFileEx`), process-tree Job Objects, Named Pipes IPC (`--socket` dual pipe/path mode), `os.Root` + handle-relative `OpenNoFollow` confinement, configurable `shell.program` with pure-Go PowerShell AST parsing and Git Bash auto-detection, Windows CI (`windows-latest`), and native AppContainer kernel sandbox (`native_windows.go`) with Named Pipe allowlist proxy relay
 - **Configurable commit & PR attribution**: dual-scope XDG `settings.json` preferences (`attribution.commit`, `attribution.pr`) with `/setup` opt-in/opt-out and live `bash` tool rendering
 - **Interactive `/settings` editor**: scoped `Project` / `Global` editor over `settings.json` backed by a daemon `/v1/settings` API
 - **Dynamic capability discovery**: host and sandbox tool probes (`git`, `rg`, `gh`) and runtime limits exposed to WARP prompt and tool templates (`{{.Environment.*}}`, `{{.Limits.*}}`, `{{.Attribution.*}}`)

@@ -7,13 +7,15 @@
 // (specifying WorkspaceDir, HomeDir, ProtectedDirs, MaxOperations, and a declarative
 // [Policy]):
 //
-//  1. AST Parsing & Nested Extraction ([Parse]):
-//     Uses mvdan.cc/sh/v3/syntax to parse shell scripts into a [CommandChain] of
-//     [Pipeline] and [ParsedCommand] nodes. Recursively walks compound shell
+//  1. AST Parsing & Nested Extraction ([Parse], [ParsePowerShell]):
+//     Uses mvdan.cc/sh/v3/syntax for POSIX/Bash and
+//     github.com/masterkeysrd/pwsh/syntax for PowerShell behind a dialect
+//     abstraction to parse shell scripts into a [CommandChain] of [Pipeline]
+//     and [ParsedCommand] nodes. Recursively walks compound shell
 //     constructs—including pipelines, logical chains (&&, ||, ;), subshells ((...)),
 //     command blocks ({ ...; }), control-flow clauses (if, for, while, until, case,
-//     function declarations), command substitutions ($(cmd) and `cmd`), and wrapper
-//     commands (sudo, npx, bash -c, sh -c).
+//     switch, try, function declarations), command substitutions ($(cmd), `cmd`,
+//     @(...)), and wrapper commands (sudo, npx, bash -c, sh -c, pwsh -Command).
 //
 //  2. Virtual Working Directory Tracking & Value-Copied Subshell Isolation:
 //     Tracks directory transitions (cd) across sequential commands in a virtual CWD

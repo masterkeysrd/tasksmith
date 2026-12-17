@@ -14,6 +14,7 @@ require (
 	github.com/lrstanley/go-nf v0.0.0-20260418212552-215ab243b591
 	github.com/masterkeysrd/kite v0.0.8-0.20261214232938-eedd31b791f5
 	github.com/masterkeysrd/loom v0.0.12-0.20261213180347-6336b828fbbb
+	github.com/masterkeysrd/pwsh v0.0.0-20261216235944-e211bd267a84
 	github.com/masterkeysrd/warp v0.0.7-0.20261120020207-9b2980bf4ae4
 	github.com/mattn/go-isatty v0.0.24
 	github.com/microsoft/copilot-sdk/go/v2 v2.0.3
@@ -22,7 +23,7 @@ require (
 	github.com/openai/openai-go/v3 v3.108.0
 	github.com/spf13/cobra v1.10.2
 	github.com/yuin/goldmark v1.8.7
-	golang.org/x/mod v0.43.0
+	golang.org/x/mod v0.44.0
 	golang.org/x/net v0.63.0
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/sys v0.50.0

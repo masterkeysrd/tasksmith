@@ -17,7 +17,7 @@ Terminal UI is built on the `trail`/`kitex` stack (`masterkeysrd/kite`), agent g
 `masterkeysrd/loom`, and workspace manifests on the WARP schema (`masterkeysrd/warp`). TaskSmith
 supports Linux, macOS, and Windows: OS seams isolate IPC (Unix sockets / Named Pipes), file locks
 (`flock` / `LockFileEx`), process supervision (process groups / Job Objects), kernel sandboxing
-(Seatbelt, Bubblewrap, AppContainer), and shell AST guarding (POSIX `sh` + PowerShell AST worker).
+(Seatbelt, Bubblewrap, AppContainer), and shell AST guarding (pure-Go POSIX `sh` + PowerShell).
 
 ## Build, Test & Lint Commands
 

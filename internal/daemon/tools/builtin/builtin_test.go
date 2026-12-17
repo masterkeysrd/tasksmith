@@ -18,7 +18,6 @@ import (
 	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
-	"github.com/masterkeysrd/tasksmith/internal/core/pwsh"
 	"github.com/masterkeysrd/tasksmith/internal/core/shell"
 	"github.com/masterkeysrd/tasksmith/internal/core/shellguard"
 	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
@@ -3427,23 +3426,6 @@ func TestBashTmpDirGatedOnNativeSandboxAndSandboxedExec(t *testing.T) {
 	}
 }
 
-type fakeBuiltinPwshParser struct {
-	scripts map[string]*pwsh.Script
-	err     error
-}
-
-func (f fakeBuiltinPwshParser) Parse(_ context.Context, script string) (*pwsh.Script, error) {
-	if f.err != nil {
-		return nil, f.err
-	}
-
-	if s, ok := f.scripts[script]; ok {
-		return s, nil
-	}
-
-	return &pwsh.Script{ParseErrors: 1}, nil
-}
-
 func TestBashToolPreparePowerShellFlavor(t *testing.T) {
 	ctx := t.Context()
 
@@ -3488,32 +3470,9 @@ func TestBashToolPreparePowerShellFlavor(t *testing.T) {
 		t.Fatalf("tools.NewSpiller: %v", err)
 	}
 
-	parser := fakeBuiltinPwshParser{
-		scripts: map[string]*pwsh.Script{
-			"Get-Content README.md": {
-				Commands: []pwsh.Command{{
-					Name: "Get-Content",
-					Elements: []pwsh.Element{
-						{Text: "Get-Content", Value: "Get-Content", IsLiteral: true},
-						{Text: "README.md", Value: "README.md", IsLiteral: true},
-					},
-				}},
-			},
-			"./scripts/check.ps1": {
-				Commands: []pwsh.Command{{
-					Name: "./scripts/check.ps1",
-					Elements: []pwsh.Element{
-						{Text: "./scripts/check.ps1", Value: "./scripts/check.ps1", IsLiteral: true},
-					},
-				}},
-			},
-		},
-	}
-
 	guard := shellguard.New(shellguard.Config{
-		WorkspaceDir:     dir,
-		ShellFlavor:      shell.ShellFlavorPowerShell,
-		PowerShellParser: parser,
+		WorkspaceDir: dir,
+		ShellFlavor:  shell.ShellFlavorPowerShell,
 	})
 
 	builtinTools, err := builtin.New(builtin.Config{

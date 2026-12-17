@@ -4,10 +4,9 @@ import "github.com/masterkeysrd/tasksmith/api"
 
 // CommandChain represents a sequence of commands grouped by ;, &&, ||, or &.
 type CommandChain struct {
-	Pipelines      []Pipeline
-	IsCompound     bool // True if the AST contains control flow or multi-statement inline scripts
-	Opaque         bool // True if the AST contains non-static / unsafe constructs that cannot be granted
-	excludeBlocked bool // True when AST constructs disqualify excludedCommands exemption
+	Pipelines  []Pipeline
+	IsCompound bool // True if the AST contains control flow or multi-statement inline scripts
+	Opaque     bool // True if the AST contains non-static / unsafe constructs that cannot be granted
 }
 
 // Pipeline represents commands piped together (cmd1 | cmd2) or chained.

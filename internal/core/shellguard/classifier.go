@@ -505,7 +505,7 @@ func (g *Guard) analyzeChainInDir(dir, commandStr string) (CommandChain, []Opera
 	// Piping a download into a shell or interpreter is unsafe as a whole even
 	// when each program looks routine on its own, so it adds an unsafe
 	// operation that no per-command approval can offset.
-	if chainHasDangerousCombination(chain) || HasDangerousCombination(commandStr) {
+	if g.HasDangerousCombination(commandStr) {
 		ops = append(ops, Operation{
 			Command: &ParsedCommand{Raw: commandStr},
 			Action:  api.ActionExec,

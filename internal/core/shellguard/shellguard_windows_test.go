@@ -3,12 +3,10 @@
 package shellguard_test
 
 import (
-	"context"
 	"reflect"
 	"testing"
 
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/core/pwsh"
 	"github.com/masterkeysrd/tasksmith/internal/core/shell"
 	"github.com/masterkeysrd/tasksmith/internal/core/shellguard"
 )
@@ -101,54 +99,11 @@ func TestWindowsMSYSNormalizationInShellguard(t *testing.T) {
 	}
 }
 
-type windowsFakePwshParser struct {
-	scripts map[string]*pwsh.Script
-}
-
-func (f windowsFakePwshParser) Parse(_ context.Context, script string) (*pwsh.Script, error) {
-	if s, ok := f.scripts[script]; ok {
-		return s, nil
-	}
-
-	return &pwsh.Script{ParseErrors: 1}, nil
-}
-
 func TestWindowsPowerShellPathsAndBackslashes(t *testing.T) {
 	g := shellguard.New(shellguard.Config{
 		WorkspaceDir: `c:\users\alice\repo`,
 		HomeDir:      `c:\users\alice`,
 		ShellFlavor:  shell.ShellFlavorPowerShell,
-		PowerShellParser: windowsFakePwshParser{
-			scripts: map[string]*pwsh.Script{
-				`Get-Content C:\Users\Alice\.ssh\id_rsa`: {
-					Commands: []pwsh.Command{{
-						Name: "Get-Content",
-						Elements: []pwsh.Element{
-							{Text: "Get-Content", Value: "Get-Content", IsLiteral: true},
-							{Text: `C:\Users\Alice\.ssh\id_rsa`, Value: `C:\Users\Alice\.ssh\id_rsa`, IsLiteral: true},
-						},
-					}},
-				},
-				`Set-Location scripts; .\build.ps1`: {
-					Commands: []pwsh.Command{
-						{
-							Name:         "Set-Location",
-							NextOperator: ";",
-							Elements: []pwsh.Element{
-								{Text: "Set-Location", Value: "Set-Location", IsLiteral: true},
-								{Text: "scripts", Value: "scripts", IsLiteral: true},
-							},
-						},
-						{
-							Name: `.\build.ps1`,
-							Elements: []pwsh.Element{
-								{Text: `.\build.ps1`, Value: `.\build.ps1`, IsLiteral: true},
-							},
-						},
-					},
-				},
-			},
-		},
 	})
 
 	ops, err := g.Analyze(`Get-Content C:\Users\Alice\.ssh\id_rsa`)
