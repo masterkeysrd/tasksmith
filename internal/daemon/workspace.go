@@ -147,6 +147,7 @@ func (d *Daemon) GetWorkspace(ctx context.Context, rawWS string) (*api.Workspace
 		SandboxWarnings: sandboxWarnings,
 		IsRestricted:    rt.Workspace().IsRestricted(),
 		SandboxMode:     sandboxMode,
+		ShellFlavor:     rt.Workspace().RuntimeEnv().ShellFlavor,
 	}, nil
 }
 

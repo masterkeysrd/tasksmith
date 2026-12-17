@@ -23,6 +23,9 @@ type Workspace struct {
 	// SandboxMode reports the sandbox isolation backend new sessions in this
 	// workspace get by default ("native" or "local").
 	SandboxMode SandboxMode `json:"sandbox_mode,omitempty"`
+	// ShellFlavor reports the resolved bash-tool shell syntax family for this
+	// workspace ("posix" or "powershell").
+	ShellFlavor string `json:"shell_flavor,omitempty"`
 }
 
 // WorkspaceFile describes a file or directory in the workspace available for context mention.
