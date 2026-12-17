@@ -135,9 +135,9 @@ var ActiveStream = kx.FC("ActiveStream", func(_ kx.NoProps) kx.Node {
 
 		if hasIncomplete {
 			for i, item := range todos {
-				prefix := "     "
+				prefix := "    "
 				if i == 0 {
-					prefix = "  ⎿  "
+					prefix = "  ⎿ "
 				}
 				spinnerBlock = append(spinnerBlock, ChecklistRow.Props(ChecklistRowProps{Item: item, Prefix: prefix}))
 			}
@@ -169,9 +169,9 @@ var ActiveStream = kx.FC("ActiveStream", func(_ kx.NoProps) kx.Node {
 		checklistBlock := []kx.Node{headerNode}
 
 		for i, item := range todos {
-			prefix := "     "
+			prefix := "    "
 			if i == 0 {
-				prefix = "  ⎿  "
+				prefix = "  ⎿ "
 			}
 			checklistBlock = append(checklistBlock, ChecklistRow.Props(ChecklistRowProps{Item: item, Prefix: prefix}))
 		}

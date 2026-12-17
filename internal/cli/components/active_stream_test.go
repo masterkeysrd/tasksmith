@@ -223,12 +223,12 @@ func TestActiveStreamPinnedChecklistWhileIdle(t *testing.T) {
 		t.Fatalf("expected header with count, got %q", got)
 	}
 
-	if !strings.Contains(got, "⎿") || !strings.Contains(got, "󰄮 Implement todos tool") {
-		t.Fatalf("expected row 1 with ⎿ and in_progress marker, got %q", got)
+	if !strings.Contains(got, "  ⎿ 󰄮 Implement todos tool") {
+		t.Fatalf("expected row 1 with single-space ⎿ prefix and in_progress marker, got %q", got)
 	}
 
-	if !strings.Contains(got, "󰄱 Run unit tests") {
-		t.Fatalf("expected row 2 with pending marker, got %q", got)
+	if !strings.Contains(got, "\n    󰄱 Run unit tests") {
+		t.Fatalf("expected row 2 aligned with 4-space indent and pending marker, got %q", got)
 	}
 
 	t.Cleanup(func() { icon.SetMode(icon.ModeNerd) })
@@ -328,12 +328,12 @@ func TestActiveStreamStreamingSpinnerWithActiveTextAndChecklist(t *testing.T) {
 		t.Fatalf("expected spinner with active text 'Thinking (Implementing todos tool)...', got %q", got)
 	}
 
-	if !strings.Contains(got, "⎿") || !strings.Contains(got, "󰄮 Implement todos tool") {
-		t.Fatalf("expected checklist row 1 underneath spinner, got %q", got)
+	if !strings.Contains(got, "  ⎿ 󰄮 Implement todos tool") {
+		t.Fatalf("expected checklist row 1 underneath spinner with single-space ⎿ prefix, got %q", got)
 	}
 
-	if !strings.Contains(got, "󰄱 Run unit tests") {
-		t.Fatalf("expected checklist row 2 underneath spinner, got %q", got)
+	if !strings.Contains(got, "\n    󰄱 Run unit tests") {
+		t.Fatalf("expected checklist row 2 aligned underneath spinner, got %q", got)
 	}
 }
 
