@@ -11,8 +11,8 @@ import (
 
 	"github.com/masterkeysrd/kite/kites"
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
@@ -569,7 +569,7 @@ var ModelPicker = kx.FC("ModelPicker", func(props SlotProps) kx.Node {
 })
 
 var ModelPickerView = kx.FC("ModelPickerView", func(props ModelPickerViewProps) kx.Node {
-	width := int(term.UseViewportSize().Width)
+	width := int(ui.UseViewportSize().Width)
 	picker := props.Picker
 	picker.Options = modelPickerOptionsWithQuotaErrors(
 		modelPickerOptionsForWidth(picker.Options, width),
@@ -580,7 +580,7 @@ var ModelPickerView = kx.FC("ModelPickerView", func(props ModelPickerViewProps) 
 
 	for i := range picker.Options {
 		if picker.Options[i].Current {
-			picker.Options[i].CurrentMark = term.Span.Style(common.Success, kx.Text(" "+modelCurrentMark))
+			picker.Options[i].CurrentMark = ui.Span.Style(common.Success, kx.Text(" "+modelCurrentMark))
 		}
 	}
 

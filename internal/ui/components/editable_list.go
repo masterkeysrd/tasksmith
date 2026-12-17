@@ -5,8 +5,8 @@ import (
 	"fmt"
 
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
@@ -68,7 +68,7 @@ type EditableListProps struct {
 // read-only inherited list below.
 var EditableList = kx.FC("EditableList", func(props EditableListProps) kx.Node {
 	sheet := styles.Use(NewEditableListStyles)
-	winSize := term.UseViewportSize()
+	winSize := ui.UseViewportSize()
 	cursor := UseCursor(len(props.Items), 0)
 
 	inInput, setInInput := kx.UseState(false)
@@ -114,7 +114,7 @@ var EditableList = kx.FC("EditableList", func(props EditableListProps) kx.Node {
 		standaloneBindings = InlineInputBindings()
 	}
 
-	return term.Box.Style(
+	return ui.Box.Style(
 		sheet.Outer,
 		kx.If(props.Header != "", func() kx.Node {
 			return renderListRow(sheet.Secondary, props.Header, width)
@@ -294,7 +294,7 @@ func renderListRow(st style.Style, text string, width int) kx.Node {
 		text = " "
 	}
 
-	return term.Box(term.BoxProps{}, term.Span.Style(st, kx.Text(truncateLine(text, width))))
+	return ui.Box(ui.BoxProps{}, ui.Span.Style(st, kx.Text(truncateLine(text, width))))
 }
 
 func resolveEditableMaxVisible(propMax, viewportHeight int) int {

@@ -13,8 +13,8 @@ import (
 	"github.com/masterkeysrd/kite/core/dom"
 	"github.com/masterkeysrd/kite/core/event"
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/loom/auth"
 	"github.com/masterkeysrd/tasksmith/api"
@@ -296,19 +296,19 @@ var APIKeyCredentialsStep = kx.FC("APIKeyCredentialsStep", func(props APIKeyCred
 			Title:    fmt.Sprintf("Configure %s credentials", ProviderDisplayName(prov, "")),
 			Bindings: bindings,
 		},
-		term.Box.Style(
+		ui.Box.Style(
 			sheet.Body,
-			term.Box.Style(sheet.Row, term.Span.Style(sheet.StatusBanner, kx.Text(subtitle))),
+			ui.Box.Style(sheet.Row, ui.Span.Style(sheet.StatusBanner, kx.Text(subtitle))),
 			kx.If(hasDetectedKey, func() kx.Node {
-				return term.Box.Style(
+				return ui.Box.Style(
 					sheet.Row,
-					term.Span.Style(
+					ui.Span.Style(
 						sheet.SuccessMessage,
 						kx.Textf("✓ %s detected in your environment.", envVar),
 					),
 				)
 			}),
-			term.Box.Style(
+			ui.Box.Style(
 				sheet.FieldGroup,
 				uicomponents.InlineInput.Props(uicomponents.InlineInputProps{
 					Label:       envVar,
@@ -325,7 +325,7 @@ var APIKeyCredentialsStep = kx.FC("APIKeyCredentialsStep", func(props APIKeyCred
 				}),
 			),
 			kx.If(cur.verifying, func() kx.Node {
-				return term.Box.Style(
+				return ui.Box.Style(
 					sheet.FieldGroup,
 					Spinner.Props(SpinnerProps{Text: "Verifying credentials…"}),
 				)
@@ -469,16 +469,16 @@ var OllamaCredentialsStep = kx.FC("OllamaCredentialsStep", func(props OllamaCred
 			Title:    "Configure Ollama",
 			Bindings: bindings,
 		},
-		term.Box.Style(
+		ui.Box.Style(
 			sheet.Body,
-			term.Box.Style(
+			ui.Box.Style(
 				sheet.Row,
-				term.Span.Style(
+				ui.Span.Style(
 					sheet.StatusBanner,
 					kx.Text("Confirm the local or remote Ollama server URL, or skip the connection check."),
 				),
 			),
-			term.Box.Style(
+			ui.Box.Style(
 				sheet.FieldGroup,
 				uicomponents.InlineInput.Props(uicomponents.InlineInputProps{
 					Label:       "Ollama endpoint",
@@ -494,7 +494,7 @@ var OllamaCredentialsStep = kx.FC("OllamaCredentialsStep", func(props OllamaCred
 				}),
 			),
 			kx.If(cur.verifying, func() kx.Node {
-				return term.Box.Style(
+				return ui.Box.Style(
 					sheet.FieldGroup,
 					Spinner.Props(SpinnerProps{Text: "Checking Ollama server…"}),
 				)
@@ -653,12 +653,12 @@ var CustomProviderCredentialsStep = kx.FC(
 				labelStyle = sheet.FieldFocused
 			}
 
-			return term.Box.Style(
+			return ui.Box.Style(
 				sheet.InputRow,
-				term.Span.Style(sheet.Prompt, kx.Text(gutter)),
-				term.Span.Style(labelStyle, kx.Text(label)),
+				ui.Span.Style(sheet.Prompt, kx.Text(gutter)),
+				ui.Span.Style(labelStyle, kx.Text(label)),
 				kx.If(focused && hint != "", func() kx.Node {
-					return term.Span.Style(sheet.FieldHint, kx.Text("   "+hint))
+					return ui.Span.Style(sheet.FieldHint, kx.Text("   "+hint))
 				}),
 			)
 		}
@@ -671,13 +671,13 @@ var CustomProviderCredentialsStep = kx.FC(
 			password bool,
 			onChange func(string),
 		) kx.Node {
-			return term.Box.Style(
+			return ui.Box.Style(
 				sheet.FieldGroup,
 				renderFieldHeader(field, label, ""),
-				term.Box.Style(
+				ui.Box.Style(
 					sheet.InputRow,
-					term.Span.Style(sheet.FieldLabel, kx.Text("  ")),
-					term.Input(term.InputProps{
+					ui.Span.Style(sheet.FieldLabel, kx.Text("  ")),
+					ui.Input(ui.InputProps{
 						Ref:              ref,
 						Value:            val,
 						Placeholder:      placeholder,
@@ -700,11 +700,11 @@ var CustomProviderCredentialsStep = kx.FC(
 				Error:    cur.errMsg,
 				Bindings: bindings,
 			},
-			term.Box.Style(
+			ui.Box.Style(
 				sheet.Body,
-				term.Box.Style(
+				ui.Box.Style(
 					sheet.Row,
-					term.Span.Style(
+					ui.Span.Style(
 						sheet.StatusBanner,
 						kx.Text(
 							"Connect any OpenAI-compatible, Anthropic, Google GenAI, Ollama, or TypeSafe endpoint.",
@@ -727,14 +727,14 @@ var CustomProviderCredentialsStep = kx.FC(
 						})
 					},
 				),
-				term.Box.Style(
+				ui.Box.Style(
 					sheet.FieldGroup,
 					renderFieldHeader(customFieldType, "Provider type", "(←/→ to change)"),
-					term.Box.Style(
+					ui.Box.Style(
 						sheet.InputRow,
-						term.Span.Style(sheet.FieldLabel, kx.Text("  ")),
-						term.Button(
-							term.ButtonProps{
+						ui.Span.Style(sheet.FieldLabel, kx.Text("  ")),
+						ui.Button(
+							ui.ButtonProps{
 								Style:   sheet.TypeControl,
 								OnFocus: func(*event.FocusEvent) { setFocused(customFieldType) },
 								OnClick: func(*event.MouseEvent) { cycleType(1) },
@@ -753,18 +753,18 @@ var CustomProviderCredentialsStep = kx.FC(
 									}
 								},
 							},
-							term.Box.Style(
+							ui.Box.Style(
 								sheet.TypeRow,
 								kx.Map(customProviderTypes, func(pt string, _ int) kx.Node {
 									if pt == cur.providerType {
 										if typeFocused {
-											return term.Span.Style(sheet.TypeFocused, kx.Text("◀ ["+pt+"] ▶"))
+											return ui.Span.Style(sheet.TypeFocused, kx.Text("◀ ["+pt+"] ▶"))
 										}
 
-										return term.Span.Style(sheet.TypeActive, kx.Text("["+pt+"]"))
+										return ui.Span.Style(sheet.TypeActive, kx.Text("["+pt+"]"))
 									}
 
-									return term.Span.Style(sheet.TypeInactive, kx.Text(pt))
+									return ui.Span.Style(sheet.TypeInactive, kx.Text(pt))
 								}),
 							),
 						),

@@ -1,6 +1,7 @@
 package components
 
 import (
+	"context"
 	"encoding/json"
 	"net/url"
 	"os"
@@ -30,7 +31,7 @@ type stubImageClipboard struct {
 	text   string
 }
 
-func (s *stubImageClipboard) ListFormats() *promise.Promise[[]string] {
+func (s *stubImageClipboard) ListFormats(context.Context) *promise.Promise[[]string] {
 	cur := int(s.idx.Add(1)) - 1
 	if cur >= 0 && cur < len(s.images) {
 		if s.text != "" {
@@ -47,19 +48,19 @@ func (s *stubImageClipboard) ListFormats() *promise.Promise[[]string] {
 	return promise.Resolved([]string(nil))
 }
 
-func (s *stubImageClipboard) ReadText() *promise.Promise[string] {
+func (s *stubImageClipboard) ReadText(context.Context) *promise.Promise[string] {
 	return promise.Resolved(s.text)
 }
 
-func (s *stubImageClipboard) WriteText(string) *promise.Promise[struct{}] {
-	return promise.Resolved(struct{}{})
+func (s *stubImageClipboard) WriteText(context.Context, string) *promise.Void {
+	return promise.Resolved(promise.None{})
 }
 
-func (s *stubImageClipboard) Write(string, []byte) *promise.Promise[struct{}] {
-	return promise.Resolved(struct{}{})
+func (s *stubImageClipboard) Write(context.Context, string, []byte) *promise.Void {
+	return promise.Resolved(promise.None{})
 }
 
-func (s *stubImageClipboard) Read(mime string) *promise.Promise[[]byte] {
+func (s *stubImageClipboard) Read(_ context.Context, mime string) *promise.Promise[[]byte] {
 	if mime == "text/plain" {
 		return promise.Resolved([]byte(s.text))
 	}
@@ -161,7 +162,7 @@ type staticMapClipboard struct {
 	items map[string][]byte
 }
 
-func (s *staticMapClipboard) ListFormats() *promise.Promise[[]string] {
+func (s *staticMapClipboard) ListFormats(context.Context) *promise.Promise[[]string] {
 	var out []string
 	for k := range s.items {
 		out = append(out, k)
@@ -170,21 +171,23 @@ func (s *staticMapClipboard) ListFormats() *promise.Promise[[]string] {
 	return promise.Resolved(out)
 }
 
-func (s *staticMapClipboard) ReadText() *promise.Promise[string] {
+func (s *staticMapClipboard) ReadText(context.Context) *promise.Promise[string] {
 	return promise.Resolved(string(s.items["text/plain"]))
 }
 
-func (s *staticMapClipboard) WriteText(string) *promise.Promise[struct{}] {
-	return promise.Resolved(struct{}{})
+func (s *staticMapClipboard) WriteText(context.Context, string) *promise.Void {
+	return promise.Resolved(promise.None{})
 }
 
-func (s *staticMapClipboard) Write(string, []byte) *promise.Promise[struct{}] {
-	return promise.Resolved(struct{}{})
+func (s *staticMapClipboard) Write(context.Context, string, []byte) *promise.Void {
+	return promise.Resolved(promise.None{})
 }
 
-func (s *staticMapClipboard) Read(mime string) *promise.Promise[[]byte] {
+func (s *staticMapClipboard) Read(_ context.Context, mime string) *promise.Promise[[]byte] {
 	return promise.Resolved(s.items[mime])
 }
+
+var _ term.Clipboard = (*staticMapClipboard)(nil)
 
 func TestComposerClipboardFileCopyAndDrop(t *testing.T) {
 	st := testStore(t)

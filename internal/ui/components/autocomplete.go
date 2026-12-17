@@ -4,8 +4,8 @@ import (
 	"unicode/utf8"
 
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -47,7 +47,7 @@ var Autocomplete = kx.FC("Autocomplete", func(props AutocompleteProps) kx.Node {
 	}
 
 	if state.Error != nil {
-		return term.Span.Style(
+		return ui.Span.Style(
 			sheet.Failure,
 			kx.Textf("Autocomplete: %v", state.Error),
 		)
@@ -92,7 +92,7 @@ var Autocomplete = kx.FC("Autocomplete", func(props AutocompleteProps) kx.Node {
 		bindings = defaultAutocompleteBindings
 	}
 
-	return term.Box.Style(
+	return ui.Box.Style(
 		sheet.Column,
 		content,
 		KeyboardHint.Props(KeyboardHintProps{Bindings: bindings}),

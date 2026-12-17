@@ -4,8 +4,8 @@ import (
 	"strings"
 
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
@@ -99,15 +99,15 @@ var QuestionToolWidget = kx.FC("QuestionToolWidget", func(props MessageToolProps
 	}
 
 	row := func(prefix, text string, textStyle style.Style) kx.Node {
-		return term.Box.Style(
+		return ui.Box.Style(
 			sheet.Row,
-			term.Span.Style(sheet.Prefix, kx.Text(prefix)),
-			term.Span.Style(textStyle, kx.Text(text)),
+			ui.Span.Style(sheet.Prefix, kx.Text(prefix)),
+			ui.Span.Style(textStyle, kx.Text(text)),
 		)
 	}
-	headerRow := term.Box.Style(
+	headerRow := ui.Box.Style(
 		sheet.Row,
-		term.Span.Style(sheet.Header, kx.Text(heading)),
+		ui.Span.Style(sheet.Header, kx.Text(heading)),
 		ToolAutoApprovedBadge.Props(MessageToolProps{Tool: tool}),
 	)
 	children := []kx.Node{headerRow}
@@ -134,5 +134,5 @@ var QuestionToolWidget = kx.FC("QuestionToolWidget", func(props MessageToolProps
 		children = append(children, ToolSubline.Props(ToolSublineProps{Subline: err, Prefix: toolSublineLastPrefix}))
 	}
 
-	return term.Box.Style(sheet.Column, children...)
+	return ui.Box.Style(sheet.Column, children...)
 })

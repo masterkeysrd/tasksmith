@@ -124,8 +124,9 @@ func TestPowerShellHighlight(t *testing.T) {
 		tokens map[string]color.Color
 	}{
 		{
-			`$env:GOOS = 'linux'; Get-ChildItem -Recurse src | Where-Object { $_.Name -like '*.go' } 2>&1 >> out.log # end`,
-			map[string]color.Color{
+			cmd: `$env:GOOS = 'linux'; Get-ChildItem -Recurse src | ` +
+				`Where-Object { $_.Name -like '*.go' } 2>&1 >> out.log # end`,
+			tokens: map[string]color.Color{
 				"$env:GOOS":     s.Variable,
 				"=":             s.Operator,
 				"'linux'":       s.String,

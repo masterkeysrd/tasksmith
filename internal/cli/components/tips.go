@@ -5,8 +5,8 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/tips"
@@ -80,7 +80,7 @@ type cachedTurnTip struct {
 // prompt-cache nudges, draft empty states, and long-running streaming turns.
 var TipBar = kx.FC("TipBar", func(props TipBarProps) kx.Node {
 	sheet := styles.Use(NewTipBarStyles)
-	width := int(term.UseViewportSize().Width)
+	width := int(ui.UseViewportSize().Width)
 	tipsEnabled := state.UseTipsEnabled()
 	hasSlot := state.UseHasActiveSlot()
 	frozen := state.UseTranscript(func(s state.TranscriptState) bool {
@@ -224,8 +224,8 @@ var TipBar = kx.FC("TipBar", func(props TipBarProps) kx.Node {
 			Tone:   uicomponents.ToneAccent,
 			Inline: true,
 		},
-		term.Span.Style(sheet.Label, kx.Text(tipLabel)),
-		term.Span.Style(sheet.Text, kx.Text(tipText)),
+		ui.Span.Style(sheet.Label, kx.Text(tipLabel)),
+		ui.Span.Style(sheet.Text, kx.Text(tipText)),
 	)
 })
 

@@ -6,8 +6,8 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/internal/core/strutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -82,7 +82,7 @@ type SectionedKVProps struct {
 // [ScrollViewer] with keyboard scrolling and optional [UseTabChrome] hints.
 var SectionedKV = kx.FC("SectionedKV", func(props SectionedKVProps) kx.Node {
 	sheet := styles.Use(NewSectionedKVStyles)
-	winSize := term.UseViewportSize()
+	winSize := ui.UseViewportSize()
 	scrollPos, setScrollPos := kx.UseState(0)
 
 	width := resolveSettingWidth(props.Width, int(winSize.Width))
@@ -115,10 +115,10 @@ var SectionedKV = kx.FC("SectionedKV", func(props SectionedKVProps) kx.Node {
 
 	body := kx.Map(lines, func(spans []renderedSpan, _ int) kx.Node {
 		if len(spans) == 0 {
-			return term.Box(term.BoxProps{}, term.Span.Style(sheet.Muted, kx.Text(" ")))
+			return ui.Box(ui.BoxProps{}, ui.Span.Style(sheet.Muted, kx.Text(" ")))
 		}
 
-		return term.Box.Style(
+		return ui.Box.Style(
 			sheet.Row,
 			kx.Map(truncateSectionSpans(spans, width), func(sp renderedSpan, _ int) kx.Node {
 				st := sp.tone.textStyle(sheet.Common).WhiteSpace(style.WhiteSpacePre)
@@ -130,7 +130,7 @@ var SectionedKV = kx.FC("SectionedKV", func(props SectionedKVProps) kx.Node {
 					st = sheet.Secondary
 				}
 
-				return term.Span.Style(st, kx.Text(sp.text))
+				return ui.Span.Style(st, kx.Text(sp.text))
 			}),
 		)
 	})
@@ -140,7 +140,7 @@ var SectionedKV = kx.FC("SectionedKV", func(props SectionedKVProps) kx.Node {
 		emptyText = props.EmptyText
 	}
 
-	return term.Box.Style(
+	return ui.Box.Style(
 		sheet.Outer,
 		ScrollViewer.Props(ScrollViewerProps{
 			MaxHeight: maxHeight,
@@ -149,9 +149,9 @@ var SectionedKV = kx.FC("SectionedKV", func(props SectionedKVProps) kx.Node {
 			Bindings:  scrollBindings,
 		}, body),
 		kx.If(totalLines > maxHeight, func() kx.Node {
-			return term.Box(
-				term.BoxProps{},
-				term.Span.Style(sheet.Muted, kx.Textf("lines %d-%d of %d", pos+1, end, totalLines)),
+			return ui.Box(
+				ui.BoxProps{},
+				ui.Span.Style(sheet.Muted, kx.Textf("lines %d-%d of %d", pos+1, end, totalLines)),
 			)
 		}),
 	)

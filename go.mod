@@ -12,7 +12,7 @@ require (
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/google/jsonschema-go v0.4.3
 	github.com/lrstanley/go-nf v0.0.0-20260418212552-215ab243b591
-	github.com/masterkeysrd/kite v0.0.8-0.20261214232938-eedd31b791f5
+	github.com/masterkeysrd/kite v0.0.8-0.20261217052754-a20e46b68d8d
 	github.com/masterkeysrd/loom v0.0.12-0.20261213180347-6336b828fbbb
 	github.com/masterkeysrd/pwsh v0.0.0-20261216235944-e211bd267a84
 	github.com/masterkeysrd/warp v0.0.7-0.20261120020207-9b2980bf4ae4

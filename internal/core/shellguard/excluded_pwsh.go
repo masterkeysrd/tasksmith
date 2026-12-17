@@ -236,7 +236,8 @@ func pwshSafeExcludedRedirect(r *pwshsyntax.Redirection) bool {
 		return isPowerShellNullTarget(lit)
 	}
 
-	if v, ok := r.Target.(*pwshsyntax.VariableExpr); ok && !v.Splat && v.Scope == "" && strings.EqualFold(v.Name, "null") {
+	if v, ok := r.Target.(*pwshsyntax.VariableExpr); ok &&
+		!v.Splat && v.Scope == "" && strings.EqualFold(v.Name, "null") {
 		return true
 	}
 

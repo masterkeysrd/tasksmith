@@ -9,8 +9,8 @@ import (
 	"github.com/alecthomas/chroma/v3"
 	"github.com/alecthomas/chroma/v3/lexers"
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/internal/core/diff"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
@@ -164,52 +164,52 @@ var DiffView = kx.FC("DiffView", func(props DiffProps) kx.Node {
 			gutterText = fmt.Sprintf("%5s%5s %s\n", numAStr, numBStr, sign)
 		}
 
-		gutterSpans = append(gutterSpans, term.Span.Style(line.Gutter, kx.Text(gutterText)))
-		sepSpans = append(sepSpans, term.Span.Style(line.Separator, kx.Text("│\n")))
+		gutterSpans = append(gutterSpans, ui.Span.Style(line.Gutter, kx.Text(gutterText)))
+		sepSpans = append(sepSpans, ui.Span.Style(line.Separator, kx.Text("│\n")))
 
 		if row.IsHeader {
-			codeSpans = append(codeSpans, term.Span.Style(sheet.Header, kx.Text(row.HeaderText)))
+			codeSpans = append(codeSpans, ui.Span.Style(sheet.Header, kx.Text(row.HeaderText)))
 			if line.Background != nil {
 				if paddingLength := 500 - len(row.HeaderText); paddingLength > 0 {
-					codeSpans = append(codeSpans, term.Span.Style(
+					codeSpans = append(codeSpans, ui.Span.Style(
 						line.Space,
 						kx.Text(strings.Repeat(" ", paddingLength)),
 					))
 				}
 			}
 
-			codeSpans = append(codeSpans, term.Span.Style(line.Space, kx.Text("\n")))
+			codeSpans = append(codeSpans, ui.Span.Style(line.Space, kx.Text("\n")))
 		} else {
 			codeLine := strings.ReplaceAll(row.Text, "\t", "    ")
 
 			iterator, err := lexer.Tokenise(codeLine)
 			if err != nil {
-				codeSpans = append(codeSpans, term.Span.Style(line.Fallback, kx.Text(codeLine)))
+				codeSpans = append(codeSpans, ui.Span.Style(line.Fallback, kx.Text(codeLine)))
 			} else {
 				for tok := range iterator {
 					tokStyle := line.withBackground(uicomponents.ResolveTokenStyle(scheme, tok.Type))
-					codeSpans = append(codeSpans, term.Span.Style(
+					codeSpans = append(codeSpans, ui.Span.Style(
 						tokStyle, kx.Text(tok.Value)))
 				}
 			}
 
 			if line.Background != nil {
 				if paddingLength := 500 - len(codeLine); paddingLength > 0 {
-					codeSpans = append(codeSpans, term.Span.Style(
+					codeSpans = append(codeSpans, ui.Span.Style(
 						line.Space,
 						kx.Text(strings.Repeat(" ", paddingLength)),
 					))
 				}
 			}
 
-			codeSpans = append(codeSpans, term.Span.Style(line.Space, kx.Text("\n")))
+			codeSpans = append(codeSpans, ui.Span.Style(line.Space, kx.Text("\n")))
 		}
 	}
 
-	return term.Box.Style(sheet.Root.Merge(props.Style),
-		term.Box.Style(sheet.Gutter, gutterSpans...),
-		term.Box.Style(sheet.Separator, sepSpans...),
-		term.Box.Style(sheet.Code, codeSpans...),
+	return ui.Box.Style(sheet.Root.Merge(props.Style),
+		ui.Box.Style(sheet.Gutter, gutterSpans...),
+		ui.Box.Style(sheet.Separator, sepSpans...),
+		ui.Box.Style(sheet.Code, codeSpans...),
 	)
 })
 

@@ -2,8 +2,8 @@ package components
 
 import (
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
@@ -58,28 +58,28 @@ var Panel = kx.FCC("Panel", func(props PanelProps, children ...kx.Node) kx.Node 
 	header := props.Header
 	if header == nil {
 		header = kx.If(props.Title != "" || props.Subtitle != "", func() kx.Node {
-			return term.Box.Style(st.Header,
+			return ui.Box.Style(st.Header,
 				kx.If(props.Title != "", func() kx.Node {
-					return term.Span.Style(st.Title, kx.Text(props.Title))
+					return ui.Span.Style(st.Title, kx.Text(props.Title))
 				}),
 				kx.If(props.Subtitle != "", func() kx.Node {
-					return term.Span.Style(st.Subtitle, kx.Text(props.Subtitle))
+					return ui.Span.Style(st.Subtitle, kx.Text(props.Subtitle))
 				}),
 			)
 		})
 	}
 
-	return term.Box.Style(outer,
+	return ui.Box.Style(outer,
 		header,
 		kx.Fragment(children...),
 		kx.If(props.Notice != "", func() kx.Node {
-			return term.Box.Style(st.Row,
-				term.Span.Style(st.Notice, kx.Text(props.Notice)),
+			return ui.Box.Style(st.Row,
+				ui.Span.Style(st.Notice, kx.Text(props.Notice)),
 			)
 		}),
 		kx.If(props.Error != "", func() kx.Node {
-			return term.Box.Style(st.Row,
-				term.Span.Style(st.Error, kx.Text(props.Error)),
+			return ui.Box.Style(st.Row,
+				ui.Span.Style(st.Error, kx.Text(props.Error)),
 			)
 		}),
 		kx.If(len(props.Bindings) > 0, func() kx.Node {

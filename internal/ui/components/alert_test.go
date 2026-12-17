@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -204,8 +204,8 @@ func TestAlertInlineAndStackedLayouts(t *testing.T) {
 				Icon:   "ℹ",
 				Inline: true,
 			},
-			term.Span(term.SpanProps{}, kx.Text("Tip: ")),
-			term.Span(term.SpanProps{}, kx.Text("Run /review")),
+			ui.Span(ui.SpanProps{}, kx.Text("Tip: ")),
+			ui.Span(ui.SpanProps{}, kx.Text("Run /review")),
 		), 60, 4)
 
 		lines := testutils.TrimmedLines(out)
@@ -216,7 +216,7 @@ func TestAlertInlineAndStackedLayouts(t *testing.T) {
 }
 
 func TestAlertCustomChildrenAndMarginBottom(t *testing.T) {
-	out := testutils.Render(t, term.Box.Style(
+	out := testutils.Render(t, ui.Box.Style(
 		style.S().FlexDirection(style.FlexColumn),
 		components.Alert.Props(
 			components.AlertProps{
@@ -224,10 +224,10 @@ func TestAlertCustomChildrenAndMarginBottom(t *testing.T) {
 				Title:        "Ignored when children provided",
 				MarginBottom: 1,
 			},
-			term.Span(term.SpanProps{}, kx.Text("Line one")),
-			term.Span(term.SpanProps{}, kx.Text("Line two")),
+			ui.Span(ui.SpanProps{}, kx.Text("Line one")),
+			ui.Span(ui.SpanProps{}, kx.Text("Line two")),
 		),
-		term.Span(term.SpanProps{}, kx.Text("After alert")),
+		ui.Span(ui.SpanProps{}, kx.Text("After alert")),
 	), 50, 8)
 
 	lines := strings.Split(out, "\n")

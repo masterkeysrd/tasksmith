@@ -12,8 +12,8 @@ import (
 	"github.com/alecthomas/chroma/v3/lexers"
 	"github.com/charmbracelet/x/ansi"
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
@@ -81,7 +81,7 @@ type MermaidDiagramProps struct {
 // falling back to CodeBlock with an Alert notice when syntax is unsupported or wider than the viewport.
 var MermaidDiagram = kx.FC("MermaidDiagram", func(props MermaidDiagramProps) kx.Node {
 	sheet := styles.Use(NewMermaidDiagramStyles)
-	viewport := term.UseViewportSize()
+	viewport := ui.UseViewportSize()
 
 	maxWidth := props.MaxWidth
 	if maxWidth <= 0 {
@@ -101,7 +101,7 @@ var MermaidDiagram = kx.FC("MermaidDiagram", func(props MermaidDiagramProps) kx.
 			containerStyle = containerStyle.Padding(0)
 		}
 
-		return term.Box.Style(
+		return ui.Box.Style(
 			containerStyle,
 			CodeBlock.Props(fallback),
 			Alert.Props(AlertProps{
@@ -111,13 +111,13 @@ var MermaidDiagram = kx.FC("MermaidDiagram", func(props MermaidDiagramProps) kx.
 		)
 	}
 
-	return term.Box.Style(
+	return ui.Box.Style(
 		sheet.Container.Merge(props.Style),
 		kx.Map(res.Lines, func(line mermaidLine, _ int) kx.Node {
-			return term.Box.Style(
+			return ui.Box.Style(
 				sheet.Row,
 				kx.Map(line, func(run mermaidRun, _ int) kx.Node {
-					return term.Span.Style(sheet.runStyle(run.Kind), kx.Text(run.Text))
+					return ui.Span.Style(sheet.runStyle(run.Kind), kx.Text(run.Text))
 				}),
 			)
 		}),

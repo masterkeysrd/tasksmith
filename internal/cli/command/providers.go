@@ -11,8 +11,8 @@ import (
 	"github.com/masterkeysrd/kite/flight"
 	"github.com/masterkeysrd/kite/kites"
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
@@ -60,7 +60,7 @@ var ProvidersBrowser = kx.FC("ProvidersBrowser", func(props ProvidersBrowserProp
 	return flight.Stack(flight.StackProps{
 		InitialRoute: providerRoute{pane: providersPaneBrowser},
 		RenderRoute: func(route flight.Route) kx.Node {
-			return term.Box.Style(common.Column, ProvidersScreen.Props(ProvidersScreenProps{
+			return ui.Box.Style(common.Column, ProvidersScreen.Props(ProvidersScreenProps{
 				SlotID: props.SlotID, Route: route.(providerRoute),
 			}))
 		},

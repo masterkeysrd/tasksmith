@@ -1,6 +1,7 @@
 package clipboard_test
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -19,34 +20,36 @@ func (s stubTerminal) Clipboard() term.Clipboard { return s.cb }
 type stubTextClipboard struct {
 	term.Clipboard
 	written string
-	result  *promise.Promise[struct{}]
+	result  *promise.Void
 }
 
-func (s *stubTextClipboard) WriteText(text string) *promise.Promise[struct{}] {
+func (s *stubTextClipboard) WriteText(_ context.Context, text string) *promise.Void {
 	s.written = text
 	return s.result
 }
 
 func TestWriteText(t *testing.T) {
-	if clipboard.WriteText(nil, "hello") != nil || clipboard.WriteText(stubTerminal{}, "hello") != nil {
+	ctx := t.Context()
+	if clipboard.WriteText(ctx, nil, "hello") != nil ||
+		clipboard.WriteText(ctx, stubTerminal{}, "hello") != nil {
 		t.Fatal("unexpected clipboard write without a provider")
 	}
 
-	stub := &stubTextClipboard{result: promise.Resolved(struct{}{})}
+	stub := &stubTextClipboard{result: promise.Resolved(promise.None{})}
 	term := stubTerminal{cb: stub}
 
-	if clipboard.WriteText(term, "   ") != nil || stub.written != "" {
+	if clipboard.WriteText(ctx, term, "   ") != nil || stub.written != "" {
 		t.Fatal("unexpected blank write")
 	}
 
-	if _, err := clipboard.WriteText(term, " hello ").Await(t.Context()); err != nil || stub.written != " hello " {
+	if _, err := clipboard.WriteText(ctx, term, " hello ").Await(ctx); err != nil || stub.written != " hello " {
 		t.Fatalf("write = %q, error = %v", stub.written, err)
 	}
 
 	want := errors.New("write failed")
 
-	stub.result = promise.RejectedPromise[struct{}](want)
-	if _, err := clipboard.WriteText(term, "retry").Await(t.Context()); !errors.Is(err, want) {
+	stub.result = promise.RejectedPromise[promise.None](want)
+	if _, err := clipboard.WriteText(ctx, term, "retry").Await(ctx); !errors.Is(err, want) {
 		t.Fatalf("write error = %v, want %v", err, want)
 	}
 }

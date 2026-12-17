@@ -8,6 +8,7 @@ import (
 	"github.com/masterkeysrd/kite/core/event"
 	kx "github.com/masterkeysrd/kite/kitex"
 	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/core/strutils"
 )
@@ -80,9 +81,9 @@ var TerminalStatus = kx.FC("TerminalStatus", func(_ kx.NoProps) kx.Node {
 		}
 	}, display, titleText, messageText, kind)
 
-	getTerm := term.UseTerminal()
-	setProgressBar := term.UseProgressBar()
-	setProgramResume := term.UseProgramResume()
+	getTerm := ui.UseTerminal()
+	setProgressBar := ui.UseProgressBar()
+	setProgramResume := ui.UseProgramResume()
 	kx.UseEffect(func() {
 		if sessionID == "" {
 			setProgramResume(nil)
@@ -100,9 +101,9 @@ var TerminalStatus = kx.FC("TerminalStatus", func(_ kx.NoProps) kx.Node {
 		})
 	}, sessionID, workspace)
 
-	// Title (OSC 2). term.UseTitle re-applies the title whenever it changes;
+	// Title (OSC 2). ui.UseTitle re-applies the title whenever it changes;
 	// the engine drops the write when the terminal does not support titles.
-	_, setTitle := term.UseTitle(titleText)
+	_, setTitle := ui.UseTitle(titleText)
 	kx.UseEffect(func() {
 		setTitle(titleText)
 	}, titleText)
@@ -134,14 +135,15 @@ var TerminalStatus = kx.FC("TerminalStatus", func(_ kx.NoProps) kx.Node {
 	// Terminals that answer the capability probe confirm Program Status
 	// support at runtime; re-report once so the first real record lands after
 	// the engine has enabled the capability.
-	doc := term.UseDocument()
+	doc := ui.UseDocument()
+	host := kx.UseHostResolver()
 	kx.UseEffectCleanup(func() func() {
 		d := doc()
 		if d == nil {
 			return nil
 		}
 		sub := d.AddEventListener(term.EventProgramStatusSupport, func(event.Event) {
-			kx.PostMacro(reportStatus)
+			postMacroTask(host, reportStatus)
 		})
 
 		return sub.Cancel
@@ -366,4 +368,19 @@ func statusMessageText(state terminalState, activity string) string {
 	default:
 		return "Idle"
 	}
+}
+
+func postMacroTask(host func() kx.Host, fn func()) {
+	if h := host(); h != nil {
+		if sched := h.Scheduler(); sched != nil {
+			sched.QueueMacrotask(fn)
+			return
+		}
+
+		h.Schedule(fn)
+
+		return
+	}
+
+	go fn()
 }

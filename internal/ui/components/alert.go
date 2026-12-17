@@ -5,8 +5,8 @@ import (
 	"strings"
 
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
@@ -128,10 +128,10 @@ var Alert = kx.FCC("Alert", func(props AlertProps, children ...kx.Node) kx.Node 
 			contentStyle = sheet.ContentRow
 		}
 
-		return term.Box.Style(
+		return ui.Box.Style(
 			container,
-			term.Span.Style(tone.Icon, kx.Text(props.Icon+" ")),
-			term.Box.Style(contentStyle, body...),
+			ui.Span.Style(tone.Icon, kx.Text(props.Icon+" ")),
+			ui.Box.Style(contentStyle, body...),
 		)
 	}
 
@@ -144,7 +144,7 @@ var Alert = kx.FCC("Alert", func(props AlertProps, children ...kx.Node) kx.Node 
 		container = container.MarginBottom(props.MarginBottom)
 	}
 
-	return term.Box.Style(container, body...)
+	return ui.Box.Style(container, body...)
 })
 
 func alertBodyNodes(props AlertProps, tone AlertToneStyles, sheet AlertStyles) []kx.Node {
@@ -155,13 +155,13 @@ func alertBodyNodes(props AlertProps, tone AlertToneStyles, sheet AlertStyles) [
 		}
 
 		return []kx.Node{
-			term.Span(
-				term.SpanProps{},
+			ui.Span(
+				ui.SpanProps{},
 				kx.If(titleText != "", func() kx.Node {
-					return term.Span.Style(tone.Title, kx.Text(titleText))
+					return ui.Span.Style(tone.Title, kx.Text(titleText))
 				}),
 				kx.If(props.Message != "", func() kx.Node {
-					return term.Span.Style(sheet.Message, kx.Text(props.Message))
+					return ui.Span.Style(sheet.Message, kx.Text(props.Message))
 				}),
 			),
 		}
@@ -169,11 +169,11 @@ func alertBodyNodes(props AlertProps, tone AlertToneStyles, sheet AlertStyles) [
 
 	return []kx.Node{
 		kx.If(props.Title != "", func() kx.Node {
-			return term.Span.Style(tone.Title, kx.Text(props.Title))
+			return ui.Span.Style(tone.Title, kx.Text(props.Title))
 		}),
 		kx.If(props.Message != "", func() kx.Node {
 			return kx.Map(strings.Split(props.Message, "\n"), func(line string, _ int) kx.Node {
-				return term.Span.Style(sheet.Message, kx.Text(line))
+				return ui.Span.Style(sheet.Message, kx.Text(line))
 			})
 		}),
 	}

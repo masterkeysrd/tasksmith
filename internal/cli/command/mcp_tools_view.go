@@ -10,11 +10,12 @@ import (
 	"strings"
 
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
+	"github.com/masterkeysrd/tasksmith/internal/ui/components/icon"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 )
@@ -30,6 +31,7 @@ type MCPToolListProps struct {
 // MCPToolList lists one server's discovered tools. It stays filterable because a
 // server can expose dozens of tools and their names are the only handle on them.
 var MCPToolList = kx.FC("MCPToolList", func(props MCPToolListProps) kx.Node {
+	mode := icon.UseMode()
 	tools := props.Server.Tools
 
 	pickerProps := components.NewPicker(
@@ -47,13 +49,18 @@ var MCPToolList = kx.FC("MCPToolList", func(props MCPToolListProps) kx.Node {
 
 	options := make([]uicomponents.Option, len(tools))
 	for i, tool := range tools {
+		policyGlyph := icon.CheckGlyph.For(mode)
+		if !tool.Allowed {
+			policyGlyph = icon.ErrorGlyph.For(mode)
+		}
+
 		options[i] = uicomponents.Option{
 			Value:       tool.Name,
 			Label:       mcpToolName(tool),
 			Description: format.CompactSingleLine(tool.Description, 60),
 			Cells:       []string{mcpToolName(tool), mcpToolBadge(tool)},
 			Icon: MCPPolicyBadge.Props(MCPPolicyBadgeProps{
-				Label:   map[bool]string{true: "✔", false: "✘"}[tool.Allowed],
+				Label:   policyGlyph,
 				Allowed: tool.Allowed,
 			}),
 			CellNodes: []kx.Node{
@@ -103,8 +110,9 @@ type MCPToolDetailProps struct {
 // MCPToolDetail shows everything known about one discovered tool, including
 // the input schema it expects and, for a prohibited tool, the way to permit it.
 var MCPToolDetail = kx.FC("MCPToolDetail", func(props MCPToolDetailProps) kx.Node {
+	_ = icon.UseMode()
 	common := styles.UseCommon()
-	size := term.UseViewportSize()
+	size := ui.UseViewportSize()
 	width := int(size.Width) - mcpCardIndent
 	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
 		{Hint: "↑/↓", Label: "Scroll"},
@@ -204,9 +212,11 @@ func mcpToolName(tool api.MCPToolSummary) string {
 // whether the tool can run at all; the annotations only qualify what running it
 // does, so they never stand alone.
 func mcpToolPolicyLine(tool api.MCPToolSummary) string {
-	line := "✔ Allowed"
+	mode := icon.ResolvedMode()
+	line := icon.CheckGlyph.For(mode) + " Allowed"
+
 	if !tool.Allowed {
-		line = "✘ Prohibited"
+		line = icon.ErrorGlyph.For(mode) + " Prohibited"
 	}
 
 	var badges []string

@@ -8,8 +8,8 @@ import (
 
 	"github.com/masterkeysrd/kite/core/key"
 	"github.com/masterkeysrd/kite/kites"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
@@ -82,8 +82,15 @@ func TestRuleStatusBadge(t *testing.T) {
 		rule api.Rule
 		want string
 	}{
-		{name: "always", rule: api.Rule{Name: "security", Triggers: api.RuleTriggers{Always: true}}, want: "[Always]"},
-		{name: "loaded conditional", rule: api.Rule{Name: "go-error-handling"}, want: "[Loaded]"},
+		{
+			name: "always",
+			rule: api.Rule{Name: "security", Triggers: api.RuleTriggers{Always: true}},
+			want: "[Always]",
+		},
+		{
+			name: "loaded conditional",
+			rule: api.Rule{Name: "go-error-handling"},
+			want: "[Loaded]"},
 		{
 			name: "standby conditional",
 			rule: api.Rule{Name: "bash-guard", Triggers: api.RuleTriggers{Tools: []string{"bash"}}},
@@ -111,10 +118,26 @@ func TestRuleTriggersSummary(t *testing.T) {
 		rule api.Rule
 		want string
 	}{
-		{name: "always only", rule: api.Rule{Triggers: api.RuleTriggers{Always: true}}, want: "always"},
-		{name: "globs", rule: api.Rule{Triggers: api.RuleTriggers{Globs: []string{"**/*.go"}}}, want: "globs"},
-		{name: "tools", rule: api.Rule{Triggers: api.RuleTriggers{Tools: []string{"bash"}}}, want: "tools"},
-		{name: "keywords", rule: api.Rule{Triggers: api.RuleTriggers{Keywords: []string{"error"}}}, want: "keywords"},
+		{
+			name: "always only",
+			rule: api.Rule{Triggers: api.RuleTriggers{Always: true}},
+			want: "always",
+		},
+		{
+			name: "globs",
+			rule: api.Rule{Triggers: api.RuleTriggers{Globs: []string{"**/*.go"}}},
+			want: "globs",
+		},
+		{
+			name: "tools",
+			rule: api.Rule{Triggers: api.RuleTriggers{Tools: []string{"bash"}}},
+			want: "tools",
+		},
+		{
+			name: "keywords",
+			rule: api.Rule{Triggers: api.RuleTriggers{Keywords: []string{"error"}}},
+			want: "keywords",
+		},
 		{
 			name: "combined",
 			rule: api.Rule{
@@ -201,7 +224,7 @@ func TestRulesBrowserEmptyAndPopulatedRendering(t *testing.T) {
 }
 
 func TestRulesBrowserNarrowDescriptions(t *testing.T) {
-	view := term.Box.Style(style.S().Width(style.Cells(80)), RulesBrowser.Props(SlotProps{SlotID: "rules"}))
+	view := ui.Box.Style(style.S().Width(style.Cells(80)), RulesBrowser.Props(SlotProps{SlotID: "rules"}))
 	_, app, update := listingBrowser[api.Rule](t, "rules", view, queries.InvalidateRules)
 	update([]api.Rule{
 		{Name: "first-rule", Description: strings.Repeat("rule text ", 12)},

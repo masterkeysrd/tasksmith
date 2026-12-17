@@ -6,8 +6,8 @@ import (
 	"strings"
 
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/core/strutils"
@@ -101,20 +101,20 @@ var Header = kx.FC("Header", func(props HeaderProps) kx.Node {
 	sandboxLabel, sandboxStyle := sheet.sandboxBannerSuffix(props.SandboxMode)
 
 	line3 := []kx.Node{
-		term.Span.Style(sheet.Workspace, kx.Text(workspace)),
+		ui.Span.Style(sheet.Workspace, kx.Text(workspace)),
 	}
 
 	if props.Branch != "" {
 		branch, _ := strutils.TruncateLine(props.Branch, 40, "…")
-		line3 = append(line3, term.Span.Style(sheet.Meta, kx.Text(" · "+branch)))
+		line3 = append(line3, ui.Span.Style(sheet.Meta, kx.Text(" · "+branch)))
 	}
 
 	if sandboxLabel != "" {
-		line3 = append(line3, term.Span.Style(sandboxStyle, kx.Text(sandboxLabel)))
+		line3 = append(line3, ui.Span.Style(sandboxStyle, kx.Text(sandboxLabel)))
 	}
 
 	if props.IsRestricted {
-		line3 = append(line3, term.Span.Style(
+		line3 = append(line3, ui.Span.Style(
 			sheet.Warning,
 			kx.Text(" · restricted (read-only)")))
 	}
@@ -125,35 +125,35 @@ var Header = kx.FC("Header", func(props HeaderProps) kx.Node {
 	}
 	bannerContent := []kx.Node{
 		mascot,
-		term.Box.Style(
+		ui.Box.Style(
 			sheet.Column,
 			// Line 1: TaskSmith (bold purple) + <version> (secondary)
-			term.Box.Style(
+			ui.Box.Style(
 				sheet.Row,
-				term.Span.Style(
+				ui.Span.Style(
 					sheet.Title, kx.Text("TaskSmith")),
-				term.Span.Style(
+				ui.Span.Style(
 					sheet.Meta, kx.Text(" "+version)),
 			),
 			// Line 2: <model> with <thinking> effort (secondary)
-			term.Box.Style(
+			ui.Box.Style(
 				sheet.Row,
-				term.Span.Style(
+				ui.Span.Style(
 					sheet.Meta, kx.Text(modelThinking)),
 			),
 			// Line 3: <shortened workspace path> (tertiary) + sandbox backend
-			term.Box.Style(sheet.Row, line3...),
+			ui.Box.Style(sheet.Row, line3...),
 		),
 	}
 
 	if len(props.Warnings) == 0 {
-		return term.Box.Style(sheet.Banner, bannerContent...)
+		return ui.Box.Style(sheet.Banner, bannerContent...)
 	}
 
-	return term.Box.Style(
+	return ui.Box.Style(
 		sheet.Stack,
-		term.Box.Style(sheet.Row, bannerContent...),
-		term.Box.Style(
+		ui.Box.Style(sheet.Row, bannerContent...),
+		ui.Box.Style(
 			sheet.Warnings,
 			kx.Map(props.Warnings, func(w string, i int) kx.Node {
 				marginBottom := 0
@@ -175,8 +175,8 @@ var Header = kx.FC("Header", func(props HeaderProps) kx.Node {
 						Tone:         uicomponents.ToneWarning,
 						MarginBottom: marginBottom,
 					},
-					term.Span.Style(sheet.WarningTitle, kx.Text(title)),
-					term.Span.Style(sheet.WarningMessage, kx.Text(message)),
+					ui.Span.Style(sheet.WarningTitle, kx.Text(title)),
+					ui.Span.Style(sheet.WarningMessage, kx.Text(message)),
 				)
 			}),
 		),

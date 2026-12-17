@@ -8,8 +8,8 @@ import (
 	"strings"
 
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/shell"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
@@ -309,7 +309,7 @@ func renderWithScopeHeader(scopePath string, width int, gapAfter bool, body kx.N
 	}
 
 	if gapAfter {
-		body = term.Box.Style(style.S().MarginTop(1), body)
+		body = ui.Box.Style(style.S().MarginTop(1), body)
 	}
 
 	return kx.Fragment(header, body)

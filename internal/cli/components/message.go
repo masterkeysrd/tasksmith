@@ -5,8 +5,8 @@ import (
 	"strings"
 
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
@@ -118,7 +118,7 @@ var Message = kx.FC("Message", func(props MessageProps) kx.Node {
 	case api.RoleAssistant, api.RoleTool:
 		row = sheet.Body
 	default:
-		return term.Span.Style(sheet.Error, kx.Textf("Unable to render message: unsupported role %q", message.Role))
+		return ui.Span.Style(sheet.Error, kx.Textf("Unable to render message: unsupported role %q", message.Role))
 	}
 
 	parts := messageParts(message, sheet)
@@ -126,14 +126,14 @@ var Message = kx.FC("Message", func(props MessageProps) kx.Node {
 		return nil
 	}
 
-	box := term.BoxProps{Key: message.ID, Style: row}
+	box := ui.BoxProps{Key: message.ID, Style: row}
 	if prefix == "" {
-		return term.Box(box, parts...)
+		return ui.Box(box, parts...)
 	}
 
-	return term.Box(box,
-		term.Span.Style(prefixStyle, kx.Text(prefix)),
-		term.Box.Style(sheet.Parts, parts...),
+	return ui.Box(box,
+		ui.Span.Style(prefixStyle, kx.Text(prefix)),
+		ui.Box.Style(sheet.Parts, parts...),
 	)
 })
 
@@ -158,9 +158,9 @@ func messageParts(message state.Message, sheet *MessageStyles) []kx.Node {
 				case strings.Contains(text, "<embedded_skill"):
 					skillName := extractEmbeddedSkillName(text)
 					cmdText := extractEmbeddedSkillCommand(text)
-					node = term.Box(term.BoxProps{Key: part.ID, Style: sheet.SkillRow},
-						term.Span.Style(sheet.SkillCommand, kx.Text(cmdText+" ")),
-						term.Span.Style(
+					node = ui.Box(ui.BoxProps{Key: part.ID, Style: sheet.SkillRow},
+						ui.Span.Style(sheet.SkillCommand, kx.Text(cmdText+" ")),
+						ui.Span.Style(
 							sheet.SkillLabel,
 							kx.Textf("[Skill: %s]", skillName)),
 					)
@@ -170,12 +170,12 @@ func messageParts(message state.Message, sheet *MessageStyles) []kx.Node {
 						Attachments: message.Attachments,
 						Style:       sheet.UserText,
 					})
-					node = term.Box(term.BoxProps{Key: part.ID, Style: sheet.Part}, markdown)
+					node = ui.Box(ui.BoxProps{Key: part.ID, Style: sheet.Part}, markdown)
 				default:
-					node = term.Span(term.SpanProps{Key: part.ID, Style: sheet.UserText}, kx.Text(part.Text.Text))
+					node = ui.Span(ui.SpanProps{Key: part.ID, Style: sheet.UserText}, kx.Text(part.Text.Text))
 				}
 			case api.RoleSystem:
-				node = term.Span(term.SpanProps{Key: part.ID, Style: sheet.SystemText},
+				node = ui.Span(ui.SpanProps{Key: part.ID, Style: sheet.SystemText},
 					kx.Text(part.Text.Text))
 			default:
 				node = MessageText(MessageTextProps{
@@ -184,7 +184,7 @@ func messageParts(message state.Message, sheet *MessageStyles) []kx.Node {
 					Annotations: part.Text.Annotations,
 				})
 				if !hasCitations {
-					node = term.Box(term.BoxProps{Key: part.ID, Style: sheet.Part}, node)
+					node = ui.Box(ui.BoxProps{Key: part.ID, Style: sheet.Part}, node)
 				}
 			}
 		case state.PartThought:
@@ -218,12 +218,12 @@ func messageParts(message state.Message, sheet *MessageStyles) []kx.Node {
 				}
 				label = fmt.Sprintf("%s (%s)", label, meta)
 			}
-			node = term.Box(term.BoxProps{Key: part.ID, Style: sheet.Media},
+			node = ui.Box(ui.BoxProps{Key: part.ID, Style: sheet.Media},
 				icon.FileIcon.Props(icon.FileIconProps{Path: part.Media.Media.DisplayName}),
-				term.Span.Style(sheet.MediaLabel, kx.Text(label)),
+				ui.Span.Style(sheet.MediaLabel, kx.Text(label)),
 			)
 		default:
-			node = term.Span(term.SpanProps{Key: part.ID, Style: sheet.Error},
+			node = ui.Span(ui.SpanProps{Key: part.ID, Style: sheet.Error},
 				kx.Textf("Unable to render message part: unsupported type %q", part.Type))
 		}
 		parts = append(parts, node)

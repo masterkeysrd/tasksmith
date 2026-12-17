@@ -3,8 +3,8 @@ package components
 import (
 	"github.com/charmbracelet/x/ansi"
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
@@ -51,7 +51,7 @@ type KVListProps struct {
 
 var KVList = kx.FC("KVList", func(props KVListProps) kx.Node {
 	st := styles.Use(NewKVListStyles)
-	winSize := term.UseViewportSize()
+	winSize := ui.UseViewportSize()
 	width := props.MinLabelWidth
 	hasLabels := props.MinLabelWidth > 0
 	var visible []KVItem
@@ -77,12 +77,12 @@ var KVList = kx.FC("KVList", func(props KVListProps) kx.Node {
 	}
 	labelStyle := st.Label.Width(style.Cells(labelWidth))
 
-	return term.Box.Style(st.List.PaddingLeft(props.Indent),
+	return ui.Box.Style(st.List.PaddingLeft(props.Indent),
 		kx.Map(visible, func(item KVItem, _ int) kx.Node {
 			value := item.ValueNode
 			if value == nil {
 				face := item.Tone.textStyle(st.Common).WhiteSpace(style.WhiteSpacePreWrap)
-				value = term.Span.Style(face, kx.Text(item.Value))
+				value = ui.Span.Style(face, kx.Text(item.Value))
 			}
 
 			labelText := ""
@@ -90,11 +90,11 @@ var KVList = kx.FC("KVList", func(props KVListProps) kx.Node {
 				labelText = item.Label + ":"
 			}
 
-			return term.Box.Style(st.Row,
+			return ui.Box.Style(st.Row,
 				kx.If(hasLabels, func() kx.Node {
-					return term.Span.Style(labelStyle, kx.Text(labelText))
+					return ui.Span.Style(labelStyle, kx.Text(labelText))
 				}),
-				term.Box.Style(st.Value, value),
+				ui.Box.Style(st.Value, value),
 			)
 		}),
 	)

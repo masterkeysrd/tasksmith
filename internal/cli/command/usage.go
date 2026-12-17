@@ -9,8 +9,8 @@ import (
 
 	"github.com/masterkeysrd/kite/kites"
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
@@ -203,7 +203,7 @@ var QuotaUsageTab = kx.FC("QuotaUsageTab", func(_ kx.NoProps) kx.Node {
 	st := controller.Use()
 	_ = state.UseQuota()
 	_ = icon.UseMode()
-	winSize := term.UseViewportSize()
+	winSize := ui.UseViewportSize()
 	showModels, setShowModels := kx.UseState(false)
 	offset, setOffset := kx.UseState(0)
 
@@ -319,7 +319,7 @@ var ReportBody = kx.FC("ReportBody", func(p ReportBodyProps) kx.Node {
 	actions = append(actions, uicomponents.KeyAction{Keys: []string{"r"}, Label: "Refresh", OnPress: p.Refresh})
 	uicomponents.UseTabChrome(uicomponents.TabChrome{Actions: actions, Meta: p.Meta})
 
-	return term.Box.Style(st.Body,
+	return ui.Box.Style(st.Body,
 		kx.Map(p.Lines[pos:end], func(l usageLine, _ int) kx.Node { return renderUsageLine(st, l) }),
 		kx.If(maxOffset > 0, func() kx.Node {
 			return renderUsageLine(st, usageLine{
@@ -356,23 +356,23 @@ func queryErrorMessage(err error) string {
 
 func renderUsageLine(st ReportPanelStyles, l usageLine) kx.Node {
 	span := func(text string, face style.Style) kx.Node {
-		return term.Span.Style(face.WhiteSpace(style.WhiteSpacePre), kx.Text(text))
+		return ui.Span.Style(face.WhiteSpace(style.WhiteSpacePre), kx.Text(text))
 	}
 
 	if len(l.Spans) > 0 {
-		return term.Box(term.BoxProps{}, kx.Map(l.Spans, func(sp usageSpan, _ int) kx.Node {
+		return ui.Box(ui.BoxProps{}, kx.Map(l.Spans, func(sp usageSpan, _ int) kx.Node {
 			return span(sp.Text, st.Lines[sp.Style].Bold(sp.Bold || sp.Style == lineHeading))
 		}))
 	}
 
 	text := cmp.Or(l.Text, " ")
 	if l.LabelLen > 0 && l.LabelLen <= len(text) {
-		return term.Box(
-			term.BoxProps{},
+		return ui.Box(
+			ui.BoxProps{},
 			span(text[:l.LabelLen], st.Label),
 			span(text[l.LabelLen:], st.Lines[l.Style]),
 		)
 	}
 
-	return term.Box(term.BoxProps{}, span(text, st.Lines[l.Style]))
+	return ui.Box(ui.BoxProps{}, span(text, st.Lines[l.Style]))
 }

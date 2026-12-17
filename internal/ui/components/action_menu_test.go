@@ -7,8 +7,8 @@ import (
 
 	"github.com/masterkeysrd/kite/core/key"
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -146,7 +146,7 @@ func TestActionMenuControlledAndDisabled(t *testing.T) {
 		sel, setSel := kx.UseState(0)
 		idx := sel()
 
-		return term.Box.Style(style.S().FlexDirection(style.FlexColumn),
+		return ui.Box.Style(style.S().FlexDirection(style.FlexColumn),
 			kx.Textf("cursor=%d", idx),
 			components.ActionMenu.Props(components.ActionMenuProps{
 				Items: []components.ActionMenuItem{

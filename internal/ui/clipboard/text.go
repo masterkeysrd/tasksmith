@@ -1,6 +1,7 @@
 package clipboard
 
 import (
+	"context"
 	"strings"
 
 	"github.com/masterkeysrd/kite/core/promise"
@@ -8,7 +9,7 @@ import (
 )
 
 // WriteText returns the clipboard write result, or nil if no write was dispatched.
-func WriteText(t term.Terminal, text string) *promise.Promise[struct{}] {
+func WriteText(ctx context.Context, t term.Terminal, text string) *promise.Void {
 	if t == nil || strings.TrimSpace(text) == "" {
 		return nil
 	}
@@ -18,5 +19,5 @@ func WriteText(t term.Terminal, text string) *promise.Promise[struct{}] {
 		return nil
 	}
 
-	return cb.WriteText(text)
+	return cb.WriteText(ctx, text)
 }

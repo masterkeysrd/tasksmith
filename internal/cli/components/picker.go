@@ -8,8 +8,8 @@ import (
 	"github.com/masterkeysrd/kite/core/dom"
 	"github.com/masterkeysrd/kite/core/event"
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
@@ -90,7 +90,7 @@ type PickerProps struct {
 // filtering, custom actions, and keyboard navigation.
 var Picker = kx.FC("Picker", func(props PickerProps) kx.Node {
 	sheet := styles.Use(NewPickerStyles)
-	winSize := term.UseViewportSize()
+	winSize := ui.UseViewportSize()
 
 	filter, setFilter := kx.UseState("")
 	modal, setModal := kx.UseState(pickerModalState{mode: pickerModeBrowse})
@@ -241,17 +241,17 @@ var Picker = kx.FC("Picker", func(props PickerProps) kx.Node {
 		maxVis = components.DefaultPickerMaxVisible
 	}
 
-	return term.Box.Style(sheet.Panel,
+	return ui.Box.Style(sheet.Panel,
 		kx.If(props.Title != "", func() kx.Node {
-			return term.Box.Style(sheet.Row, term.Span.Style(sheet.Title, kx.Text(props.Title)))
+			return ui.Box.Style(sheet.Row, ui.Span.Style(sheet.Title, kx.Text(props.Title)))
 		}),
 		kx.If(props.Subtitle != "", func() kx.Node {
-			return term.Box.Style(sheet.Row.When(!props.Filterable, sheet.SubtitleSpacing),
-				term.Span.Style(sheet.Muted, kx.Text(props.Subtitle)))
+			return ui.Box.Style(sheet.Row.When(!props.Filterable, sheet.SubtitleSpacing),
+				ui.Span.Style(sheet.Muted, kx.Text(props.Subtitle)))
 		}),
 		kx.If(props.Filterable && st.mode == pickerModeBrowse, func() kx.Node {
-			return term.Box.Style(sheet.InputRow, term.Span.Style(sheet.FilterLabel, kx.Text("Filter:")),
-				term.Input(term.InputProps{
+			return ui.Box.Style(sheet.InputRow, ui.Span.Style(sheet.FilterLabel, kx.Text("Filter:")),
+				ui.Input(ui.InputProps{
 					Ref:   filterInputRef,
 					Value: filter(),
 					Style: sheet.Input,
@@ -297,9 +297,9 @@ var Picker = kx.FC("Picker", func(props PickerProps) kx.Node {
 			})
 		}),
 		kx.If(st.mode == pickerModeInput, func() kx.Node {
-			return kx.Fragment(trail.Newline(1), term.Box.Style(sheet.InputRow,
-				term.Span.Style(sheet.ActionLabel, kx.Text(st.activeInput.Prompt)),
-				term.Input(term.InputProps{
+			return kx.Fragment(trail.Newline(1), ui.Box.Style(sheet.InputRow,
+				ui.Span.Style(sheet.ActionLabel, kx.Text(st.activeInput.Prompt)),
+				ui.Input(ui.InputProps{
 					Ref:   actionInputRef,
 					Value: st.inputVal,
 					Style: sheet.Input,
@@ -330,7 +330,7 @@ var Picker = kx.FC("Picker", func(props PickerProps) kx.Node {
 			))
 		}),
 		kx.If(notice() != "", func() kx.Node {
-			return term.Span.Style(sheet.Notice, kx.Textf("  %s", notice()))
+			return ui.Span.Style(sheet.Notice, kx.Textf("  %s", notice()))
 		}),
 		components.KeyboardHint.Props(components.KeyboardHintProps{Bindings: pickerBindings(st.mode, props.Bindings)}),
 	)
@@ -348,9 +348,9 @@ var PickerConfirmation = kx.FC("PickerConfirmation", func(props PickerConfirmati
 		promptText = props.Modal.activeConfirm.Prompt(props.Modal.targetOpt)
 	}
 
-	return kx.Fragment(trail.Newline(1), term.Box.Style(sheet.Row,
-		term.Span.Style(sheet.Highlight, kx.Textf("? %s ", promptText)),
-		term.Span.Style(sheet.Secondary, kx.Text("(y/N)"))))
+	return kx.Fragment(trail.Newline(1), ui.Box.Style(sheet.Row,
+		ui.Span.Style(sheet.Highlight, kx.Textf("? %s ", promptText)),
+		ui.Span.Style(sheet.Secondary, kx.Text("(y/N)"))))
 })
 
 type PickerFooterProps struct {
@@ -376,7 +376,7 @@ var PickerFooter = kx.FC("PickerFooter", func(props PickerFooterProps) kx.Node {
 		detail = format.CompactSingleLine(detail, props.Width-2)
 	}
 
-	return term.Box.Style(sheet.Row, term.Span.Style(sheet.Footer, kx.Textf("  %s", detail)))
+	return ui.Box.Style(sheet.Row, ui.Span.Style(sheet.Footer, kx.Textf("  %s", detail)))
 })
 
 // DefaultPickerBindings defines the default keyboard shortcuts displayed on the picker.

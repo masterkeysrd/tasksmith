@@ -6,8 +6,8 @@ import (
 	"github.com/masterkeysrd/kite/core/dom"
 	"github.com/masterkeysrd/kite/core/event"
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components"
@@ -134,14 +134,14 @@ var PlanReviewPrompt = kx.FC("PlanReviewPrompt", func(props PlanReviewPromptProp
 	hasContent := strings.TrimSpace(planContent) != ""
 
 	header := kx.Fragment(
-		term.Span.Style(sheet.Title, kx.Text("Plan review")),
+		ui.Span.Style(sheet.Title, kx.Text("Plan review")),
 		kx.If(
 			planPath != "",
-			func() kx.Node { return term.Span.Style(sheet.Path, kx.Textf(" · %s", planPath)) },
+			func() kx.Node { return ui.Span.Style(sheet.Path, kx.Textf(" · %s", planPath)) },
 		),
 		kx.If(hasContent, func() kx.Node {
 			lineCount := strings.Count(strings.TrimRight(planContent, "\r\n"), "\n") + 1
-			return term.Span.Style(sheet.Muted, kx.Textf("  (%d lines)", lineCount))
+			return ui.Span.Style(sheet.Muted, kx.Textf("  (%d lines)", lineCount))
 		}),
 	)
 
@@ -152,7 +152,7 @@ var PlanReviewPrompt = kx.FC("PlanReviewPrompt", func(props PlanReviewPromptProp
 			setState(cur)
 		}
 
-		return term.Box.Style(sheet.Panel, components.ScrollViewer.Props(components.ScrollViewerProps{
+		return ui.Box.Style(sheet.Panel, components.ScrollViewer.Props(components.ScrollViewerProps{
 			Header:        []kx.Node{header},
 			Markdown:      planContent,
 			EmptyText:     "(empty plan file)",
@@ -189,11 +189,11 @@ var PlanReviewPrompt = kx.FC("PlanReviewPrompt", func(props PlanReviewPromptProp
 		menuItems[i] = item
 	}
 
-	return term.Box.Style(sheet.Panel,
-		term.Box.Style(sheet.Row, header),
-		term.Box.Style(sheet.PromptRow,
-			term.Span.Style(sheet.Option, kx.Text("Approve implementation plan?")),
-			term.Span.Style(sheet.Muted, kx.Text("  (press p to view full plan)")),
+	return ui.Box.Style(sheet.Panel,
+		ui.Box.Style(sheet.Row, header),
+		ui.Box.Style(sheet.PromptRow,
+			ui.Span.Style(sheet.Option, kx.Text("Approve implementation plan?")),
+			ui.Span.Style(sheet.Muted, kx.Text("  (press p to view full plan)")),
 		),
 		components.ActionMenu.Props(components.ActionMenuProps{
 			Items:    menuItems,
@@ -218,8 +218,8 @@ var PlanReviewPrompt = kx.FC("PlanReviewPrompt", func(props PlanReviewPromptProp
 			},
 		}),
 		kx.If(s.editing, func() kx.Node {
-			return term.Box.Style(sheet.FeedbackRow,
-				term.Span.Style(sheet.Title, kx.Text("Feedback (optional): ")),
+			return ui.Box.Style(sheet.FeedbackRow,
+				ui.Span.Style(sheet.Title, kx.Text("Feedback (optional): ")),
 				FeedbackInput.Props(FeedbackInputProps{
 					Ref:   feedbackRef,
 					Value: s.feedback,
@@ -240,10 +240,10 @@ var PlanReviewPrompt = kx.FC("PlanReviewPrompt", func(props PlanReviewPromptProp
 			)
 		}),
 		kx.If(s.submitting, func() kx.Node {
-			return term.Box.Style(sheet.Status, term.Span.Style(sheet.Muted, kx.Text("Submitting…")))
+			return ui.Box.Style(sheet.Status, ui.Span.Style(sheet.Muted, kx.Text("Submitting…")))
 		}),
 		kx.If(s.err != "", func() kx.Node {
-			return term.Box.Style(sheet.FullWidth, term.Span.Style(sheet.Error, kx.Text(s.err)))
+			return ui.Box.Style(sheet.FullWidth, ui.Span.Style(sheet.Error, kx.Text(s.err)))
 		}),
 		kx.If(!s.submitting, func() kx.Node {
 			var bindings []components.KeyBinding

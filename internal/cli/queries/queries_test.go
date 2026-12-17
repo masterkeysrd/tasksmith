@@ -11,8 +11,8 @@ import (
 	"time"
 
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
@@ -164,11 +164,11 @@ func TestKeyIsolation(t *testing.T) {
 
 		return kx.Textf("stats=%d usage=%s", first(stats.Data.Summary.Rows).Count, usage.Data.Summary.Scope)
 	})
-	view := term.Box.Style(style.S().FlexDirection(style.FlexColumn),
-		term.Box(term.BoxProps{}, Workspace()),
-		term.Box(term.BoxProps{}, Session()),
-		term.Box(term.BoxProps{}, Providers()),
-		term.Box(term.BoxProps{}, Metrics()),
+	view := ui.Box.Style(style.S().FlexDirection(style.FlexColumn),
+		ui.Box(ui.BoxProps{}, Workspace()),
+		ui.Box(ui.BoxProps{}, Session()),
+		ui.Box(ui.BoxProps{}, Providers()),
+		ui.Box(ui.BoxProps{}, Metrics()),
 	)
 	app := testutils.NewApp(t, controller.Provider(st, view), 100, 8)
 	app.WaitFor(func(s string) bool {

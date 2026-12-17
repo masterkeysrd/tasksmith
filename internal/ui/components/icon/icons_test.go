@@ -24,6 +24,8 @@ func allIconComponents() []struct {
 		{"Info", icon.Info},
 		{"Warning", icon.Warning},
 		{"Error", icon.Error},
+		{"Sync", icon.Sync},
+		{"CircleOutline", icon.CircleOutline},
 		{"ChevronRight", icon.ChevronRight},
 		{"ChevronDown", icon.ChevronDown},
 		{"Calendar", icon.Calendar},

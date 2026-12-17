@@ -2040,17 +2040,30 @@ func TestBackgroundTaskCompletedTimelineEntries(t *testing.T) {
 		t.Fatalf("sess.Wait: %v", err)
 	}
 
-	entries, err := sess.Timeline.List(ctx)
-	if err != nil {
-		t.Fatalf("sess.Timeline.List: %v", err)
-	}
-
+	// Task.Done closes before onUpdate invokes s.onTaskUpdate for canceled tasks,
+	// so poll briefly until all three terminal timeline records land.
+	deadline := time.Now().Add(2 * time.Second)
 	got := make(map[string]api.TaskCompletedRecord)
 
-	for _, e := range entries {
-		if e.Kind == api.TimelineKindTaskCompleted && e.TaskCompleted != nil {
-			got[e.TaskCompleted.TaskID] = *e.TaskCompleted
+	for {
+		entries, err := sess.Timeline.List(ctx)
+		if err != nil {
+			t.Fatalf("sess.Timeline.List: %v", err)
 		}
+
+		clear(got)
+
+		for _, e := range entries {
+			if e.Kind == api.TimelineKindTaskCompleted && e.TaskCompleted != nil {
+				got[e.TaskCompleted.TaskID] = *e.TaskCompleted
+			}
+		}
+
+		if len(got) == 3 || time.Now().After(deadline) {
+			break
+		}
+
+		time.Sleep(5 * time.Millisecond)
 	}
 
 	if len(got) != 3 {

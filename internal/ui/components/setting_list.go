@@ -6,8 +6,8 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/internal/core/strutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -92,7 +92,7 @@ type SettingListProps struct {
 // metadata, inline editing via [InlineInput], and [UseTabChrome] integration.
 var SettingList = kx.FC("SettingList", func(props SettingListProps) kx.Node {
 	sheet := styles.Use(NewSettingListStyles)
-	winSize := term.UseViewportSize()
+	winSize := ui.UseViewportSize()
 	cursor := UseCursor(len(props.Items), 0)
 
 	inInput, setInInput := kx.UseState(false)
@@ -155,13 +155,13 @@ var SettingList = kx.FC("SettingList", func(props SettingListProps) kx.Node {
 		standaloneBindings = InlineInputBindings()
 	}
 
-	return term.Box.Style(
+	return ui.Box.Style(
 		sheet.Outer,
 		kx.IfElseFn(!hasItems,
 			func() kx.Node {
-				return term.Box(
-					term.BoxProps{},
-					term.Span.Style(sheet.Secondary, kx.Text(truncateLine(props.EmptyText, width))),
+				return ui.Box(
+					ui.BoxProps{},
+					ui.Span.Style(sheet.Secondary, kx.Text(truncateLine(props.EmptyText, width))),
 				)
 			},
 			func() kx.Node {
@@ -312,27 +312,27 @@ func renderSettingBody(
 	}
 
 	return kx.Fragment(
-		term.Box(term.BoxProps{}, term.Span.Style(sheet.Muted, kx.Text(truncateLine(headerText, width)))),
+		ui.Box(ui.BoxProps{}, ui.Span.Style(sheet.Muted, kx.Text(truncateLine(headerText, width)))),
 		kx.Map(props.Items, func(item SettingItem, i int) kx.Node {
 			return renderSettingRow(sheet, item, cursorIdx == i, width, labelWidth, effWidth)
 		}),
-		term.Box(term.BoxProps{}, term.Span.Style(sheet.Muted, kx.Text(" "))),
+		ui.Box(ui.BoxProps{}, ui.Span.Style(sheet.Muted, kx.Text(" "))),
 		kx.If(selected.Description != "", func() kx.Node {
-			return term.Box.Style(
+			return ui.Box.Style(
 				sheet.Outer.PaddingLeft(2),
-				term.Span.Style(sheet.Wrap, kx.Text(selected.Description)),
+				ui.Span.Style(sheet.Wrap, kx.Text(selected.Description)),
 			)
 		}),
 		kx.If(selected.Preview != "", func() kx.Node {
-			return term.Box.Style(
+			return ui.Box.Style(
 				sheet.Outer.PaddingLeft(2),
-				term.Span.Style(sheet.Wrap, kx.Text(selected.Preview)),
+				ui.Span.Style(sheet.Wrap, kx.Text(selected.Preview)),
 			)
 		}),
 		kx.If(keyFooter != "", func() kx.Node {
-			return term.Box.Style(
+			return ui.Box.Style(
 				sheet.Outer.PaddingLeft(2),
-				term.Span.Style(sheet.Wrap, kx.Text(keyFooter)),
+				ui.Span.Style(sheet.Wrap, kx.Text(keyFooter)),
 			)
 		}),
 	)
@@ -362,7 +362,7 @@ func renderSettingRow(
 		total := ansi.StringWidth(labelCell) + ansi.StringWidth(effCell) + ansi.StringWidth(overCell)
 		if total > width {
 			joined := truncateLine(labelCell+effCell+overCell, width)
-			return term.Box(term.BoxProps{}, term.Span.Style(rowStyle, kx.Text(joined)))
+			return ui.Box(ui.BoxProps{}, ui.Span.Style(rowStyle, kx.Text(joined)))
 		}
 	}
 
@@ -371,11 +371,11 @@ func renderSettingRow(
 		effStyle = item.EffectiveTone.textStyle(sheet.Common).WhiteSpace(style.WhiteSpacePre)
 	}
 
-	return term.Box.Style(
+	return ui.Box.Style(
 		sheet.Row,
-		term.Span.Style(rowStyle, kx.Text(labelCell)),
-		term.Span.Style(effStyle, kx.Text(effCell)),
-		term.Span.Style(rowStyle, kx.Text(overCell)),
+		ui.Span.Style(rowStyle, kx.Text(labelCell)),
+		ui.Span.Style(effStyle, kx.Text(effCell)),
+		ui.Span.Style(rowStyle, kx.Text(overCell)),
 	)
 }
 

@@ -9,9 +9,9 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/masterkeysrd/kite/core/event"
 	"github.com/masterkeysrd/kite/kites"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/backend"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
@@ -193,7 +193,7 @@ func TestStatusLineBadgeOpensWarnings(t *testing.T) {
 
 	app := testutils.NewApp(
 		t,
-		controller.Provider(st, term.Box.Style(
+		controller.Provider(st, ui.Box.Style(
 			style.S().FlexDirection(style.FlexColumn),
 			state.StatusLineCtx.Provider(sl, StatusLine()),
 			Transcript(),

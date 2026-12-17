@@ -4,8 +4,8 @@ import (
 	"github.com/masterkeysrd/kite/core/dom"
 	"github.com/masterkeysrd/kite/core/event"
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -88,15 +88,15 @@ var InlineInput = kx.FC("InlineInput", func(props InlineInputProps) kx.Node {
 		outer = outer.MaxWidth(style.Cells(props.Width))
 	}
 
-	return term.Box.Style(
+	return ui.Box.Style(
 		outer,
 		kx.If(props.Label != "", func() kx.Node {
-			return term.Box(term.BoxProps{}, term.Span.Style(sheet.Label, kx.Text(props.Label)))
+			return ui.Box(ui.BoxProps{}, ui.Span.Style(sheet.Label, kx.Text(props.Label)))
 		}),
-		term.Box.Style(
+		ui.Box.Style(
 			sheet.Row,
-			term.Span.Style(sheet.Prompt, kx.Text("❯ ")),
-			term.Input(term.InputProps{
+			ui.Span.Style(sheet.Prompt, kx.Text("❯ ")),
+			ui.Input(ui.InputProps{
 				Ref:              inputRef,
 				Value:            val,
 				Placeholder:      props.Placeholder,
@@ -142,10 +142,10 @@ var InlineInput = kx.FC("InlineInput", func(props InlineInputProps) kx.Node {
 			}),
 		),
 		kx.If(props.Error != "", func() kx.Node {
-			return term.Box(term.BoxProps{}, term.Span.Style(sheet.Error, kx.Text(props.Error)))
+			return ui.Box(ui.BoxProps{}, ui.Span.Style(sheet.Error, kx.Text(props.Error)))
 		}),
 		kx.If(props.Helper != "", func() kx.Node {
-			return term.Box(term.BoxProps{}, term.Span.Style(sheet.Helper, kx.Text(props.Helper)))
+			return ui.Box(ui.BoxProps{}, ui.Span.Style(sheet.Helper, kx.Text(props.Helper)))
 		}),
 	)
 })

@@ -6,7 +6,7 @@ import (
 
 	"github.com/masterkeysrd/kite/core/key"
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components"
 )
@@ -61,8 +61,8 @@ func TestButton(t *testing.T) {
 func TestButtonSubmitsForm(t *testing.T) {
 	t.Run("non-submit button does not submit", func(t *testing.T) {
 		clicked, submits := 0, 0
-		node := term.Form(
-			term.FormProps{OnSubmit: func(map[string]any) { submits++ }},
+		node := ui.Form(
+			ui.FormProps{OnSubmit: func(map[string]any) { submits++ }},
 			components.Button.Props(
 				components.ButtonProps{Type: "button", OnClick: func() { clicked++ }},
 				kx.Text("Cancel"),
@@ -79,7 +79,7 @@ func TestButtonSubmitsForm(t *testing.T) {
 
 	t.Run("submit button submits", func(t *testing.T) {
 		submits := 0
-		node := term.Form(term.FormProps{OnSubmit: func(map[string]any) { submits++ }},
+		node := ui.Form(ui.FormProps{OnSubmit: func(map[string]any) { submits++ }},
 			components.Button.Props(components.ButtonProps{Type: "submit"}, kx.Text("Create")),
 		)
 		app := testutils.NewApp(t, node, 80, 8)

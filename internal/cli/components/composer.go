@@ -14,9 +14,9 @@ import (
 	"github.com/masterkeysrd/kite/core/event"
 	"github.com/masterkeysrd/kite/kites"
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/element"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
@@ -133,7 +133,9 @@ var Composer = kx.FC("Composer", func(props ComposerProps) kx.Node {
 	recalledDraft := state.UseApp(state.AppState.SelectRecalledDraft)
 	queueItems := state.UseStream(state.StreamState.SelectQueue)
 	sheet := styles.Use(NewComposerStyles)
-	winSize := term.UseViewportSize()
+	winSize := ui.UseViewportSize()
+	host := kx.UseHostResolver()
+	postMacro := func(fn func()) { postMacroTask(host, fn) }
 
 	draft, setDraft := kx.UseState(DraftEdit{})
 	attachments, setAttachments := kx.UseState([]api.Attachment(nil))
@@ -326,7 +328,7 @@ var Composer = kx.FC("Composer", func(props ComposerProps) kx.Node {
 		if disabled {
 			return
 		}
-		kx.PostMacro(syncDraft)
+		postMacro(syncDraft)
 		current := readDraft()
 		isCurrent := current.Value == auto.Result.Input && current.Cursor == auto.Result.Cursor
 
@@ -669,19 +671,19 @@ var Composer = kx.FC("Composer", func(props ComposerProps) kx.Node {
 		}
 	}
 
-	return term.Box.Style(
+	return ui.Box.Style(
 		outerStyle,
-		term.Box.Style(
+		ui.Box.Style(
 			composerStyle,
-			term.Span.Style(
+			ui.Span.Style(
 				promptStyle, kx.Text(promptIndicator)),
-			term.TextArea(term.TextAreaProps{
+			ui.TextArea(ui.TextAreaProps{
 				Ref:               inputRef,
 				Value:             draft().Value,
 				Disabled:          disabled,
 				Style:             sheet.Input,
-				OnMouseDown:       func(*event.MouseEvent) { kx.PostMacro(syncDraft) },
-				OnDrag:            func(*event.MouseEvent) { kx.PostMacro(syncDraft) },
+				OnMouseDown:       func(*event.MouseEvent) { postMacro(syncDraft) },
+				OnDrag:            func(*event.MouseEvent) { postMacro(syncDraft) },
 				OnValueChange:     func(string) { syncDraft() },
 				OnSelectionChange: func(*event.SelectionChangeEvent) { syncDraft() },
 				OnKeyDownCapture:  handleKeyDown,
@@ -701,15 +703,15 @@ var Composer = kx.FC("Composer", func(props ComposerProps) kx.Node {
 				if att.Media != nil && att.Media.DisplayName != "" {
 					name = att.Media.DisplayName
 				}
-				pillNodes = append(pillNodes, term.Box.Style(
+				pillNodes = append(pillNodes, ui.Box.Style(
 					sheet.Pill,
 					icon.FileIcon.Props(icon.FileIconProps{Path: name}),
-					term.Span.Style(
+					ui.Span.Style(
 						sheet.PillTitle, kx.Text(label)),
 				))
 			}
 
-			return term.Box.Style(
+			return ui.Box.Style(
 				sheet.Pills, pillNodes...)
 		}),
 		kx.If(browsing, func() kx.Node {
@@ -722,8 +724,8 @@ var Composer = kx.FC("Composer", func(props ComposerProps) kx.Node {
 			side := max(1, (width-len(label))/2)
 			rule := strings.Repeat("─", side) + label + strings.Repeat("─", side)
 
-			return term.Box.Style(
-				sheet.RuleRow, term.Span.Style(
+			return ui.Box.Style(
+				sheet.RuleRow, ui.Span.Style(
 					frame.Rule, kx.Text(rule)))
 		}),
 		uicomponents.Autocomplete.Props(uicomponents.AutocompleteProps{

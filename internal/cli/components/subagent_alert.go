@@ -5,8 +5,8 @@ import (
 	"strings"
 
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
@@ -78,14 +78,14 @@ var SubagentAlert = kx.FC("SubagentAlert", func(_ kx.NoProps) kx.Node {
 	if len(sub.PendingPermissions) > 0 {
 		req := sub.PendingPermissions[0]
 		// Line 1: <warning> Subagent @<agent> (<title>) requires permission
-		lines = append(lines, term.Box.Style(sheet.Header,
-			term.Span.Style(
+		lines = append(lines, ui.Box.Style(sheet.Header,
+			ui.Span.Style(
 				sheet.Warning,
 				icon.Warning(),
 				kx.Text(" Subagent ")),
-			term.Span.Style(
+			ui.Span.Style(
 				agent, kx.Text("@"+agentName)),
-			term.Span.Style(
+			ui.Span.Style(
 				sheet.Title,
 				kx.Textf(" (%s) requires permission", title)),
 		))
@@ -106,15 +106,15 @@ var SubagentAlert = kx.FC("SubagentAlert", func(_ kx.NoProps) kx.Node {
 		if toolLabel == "" {
 			toolLabel = "tool"
 		}
-		lines = append(lines, term.Box.Style(sheet.Header,
-			term.Span.Style(
+		lines = append(lines, ui.Box.Style(sheet.Header,
+			ui.Span.Style(
 				sheet.Detail, kx.Text(toolLabel+" · "+targetOrSummary)),
 		))
 
 		// Line 3: ctrl+y allow once • ctrl+g manage subagent (+N more waiting)
 		actionHint := "ctrl+y allow once • ctrl+g manage subagent" + moreWaiting
-		lines = append(lines, term.Box.Style(sheet.Header,
-			term.Span.Style(
+		lines = append(lines, ui.Box.Style(sheet.Header,
+			ui.Span.Style(
 				sheet.Detail, kx.Text(actionHint)),
 		))
 	} else if len(sub.PendingQuestions) > 0 ||
@@ -126,22 +126,22 @@ var SubagentAlert = kx.FC("SubagentAlert", func(_ kx.NoProps) kx.Node {
 			message = "needs a plan review"
 		}
 		// Line 1: <warning> Subagent @<agent> (<title>) is waiting for an answer
-		lines = append(lines, term.Box.Style(sheet.Header,
-			term.Span.Style(
+		lines = append(lines, ui.Box.Style(sheet.Header,
+			ui.Span.Style(
 				sheet.Warning,
 				icon.Warning(),
 				kx.Text(" Subagent ")),
-			term.Span.Style(
+			ui.Span.Style(
 				agent, kx.Text("@"+agentName)),
-			term.Span.Style(
+			ui.Span.Style(
 				sheet.Title,
 				kx.Textf(" (%s) %s", title, message)),
 		))
 
 		// Line 2: ctrl+g manage subagent (+N more waiting)
 		actionHint := "ctrl+g manage subagent" + moreWaiting
-		lines = append(lines, term.Box.Style(sheet.Header,
-			term.Span.Style(
+		lines = append(lines, ui.Box.Style(sheet.Header,
+			ui.Span.Style(
 				sheet.Detail, kx.Text(actionHint)),
 		))
 	}

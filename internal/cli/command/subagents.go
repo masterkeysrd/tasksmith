@@ -11,8 +11,8 @@ import (
 	"github.com/masterkeysrd/kite/flight"
 	"github.com/masterkeysrd/kite/kites"
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
@@ -437,7 +437,7 @@ var SubagentViewer = kx.FC("SubagentViewer", func(props SubagentViewerProps) kx.
 	agentColor := components.SubagentColor(scheme, agentName)
 
 	headerChildren := []kx.Node{
-		term.Span.Style(sheet.Title.Foreground(agentColor), kx.Text("@"+agentName)),
+		ui.Span.Style(sheet.Title.Foreground(agentColor), kx.Text("@"+agentName)),
 	}
 
 	if sub != nil {
@@ -447,17 +447,17 @@ var SubagentViewer = kx.FC("SubagentViewer", func(props SubagentViewerProps) kx.
 
 	headerChildren = append(
 		headerChildren,
-		term.Span.Style(sheet.Title, kx.Text(" · "+title+" ("+formatSubagentStatus(status)+")")),
+		ui.Span.Style(sheet.Title, kx.Text(" · "+title+" ("+formatSubagentStatus(status)+")")),
 	)
 	if isWorktree {
-		headerChildren = append(headerChildren, term.Span.Style(sheet.Secondary, kx.Text(" · worktree")))
+		headerChildren = append(headerChildren, ui.Span.Style(sheet.Secondary, kx.Text(" · worktree")))
 	}
 
 	if !scroll.AutoScroll && scroll.Pos > 0 {
-		headerChildren = append(headerChildren, term.Span.Style(sheet.Secondary, kx.Text(" [scrolled up]")))
+		headerChildren = append(headerChildren, ui.Span.Style(sheet.Secondary, kx.Text(" [scrolled up]")))
 	}
 
-	headerNode := term.Box.Style(sheet.Header, headerChildren...)
+	headerNode := ui.Box.Style(sheet.Header, headerChildren...)
 
 	chatChildren := make([]kx.Node, 0)
 	for _, msg := range conv.Messages() {
@@ -487,7 +487,7 @@ var SubagentViewer = kx.FC("SubagentViewer", func(props SubagentViewerProps) kx.
 		chatChildren = append(chatChildren, components.Spinner.Props(spinnerProps))
 	}
 
-	chatBox := term.Box(term.BoxProps{
+	chatBox := ui.Box(ui.BoxProps{
 		Ref:   scroll.Ref,
 		Style: sheet.Chat,
 	}, chatChildren...)

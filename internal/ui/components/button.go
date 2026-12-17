@@ -4,8 +4,8 @@ import (
 	"image/color"
 
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
@@ -143,17 +143,17 @@ var Button = kx.FCC("Button", func(props ButtonProps, children ...kx.Node) kx.No
 
 	var content []kx.Node
 	if props.StartIcon != nil {
-		content = append(content, term.Box(term.BoxProps{}, props.StartIcon))
+		content = append(content, ui.Box(ui.BoxProps{}, props.StartIcon))
 	}
 
 	content = append(content, props.Children...)
 	content = append(content, children...)
 
 	if props.EndIcon != nil {
-		content = append(content, term.Box(term.BoxProps{}, props.EndIcon))
+		content = append(content, ui.Box(ui.BoxProps{}, props.EndIcon))
 	}
 
-	return term.Button(term.ButtonProps{
+	return ui.Button(ui.ButtonProps{
 		Key:      props.Key,
 		Type:     props.Type,
 		Style:    s,

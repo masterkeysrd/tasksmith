@@ -1,6 +1,7 @@
 package components_test
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -19,13 +20,13 @@ type oauthClipboard struct {
 	writes []string
 }
 
-func (c *oauthClipboard) WriteText(text string) *promise.Promise[struct{}] {
+func (c *oauthClipboard) WriteText(_ context.Context, text string) *promise.Void {
 	c.writes = append(c.writes, text)
 	if c.err != nil {
-		return promise.RejectedPromise[struct{}](c.err)
+		return promise.RejectedPromise[promise.None](c.err)
 	}
 
-	return promise.Resolved(struct{}{})
+	return promise.Resolved(promise.None{})
 }
 
 func TestOAuthPromptCopySubmitAndClose(t *testing.T) {

@@ -9,8 +9,8 @@ import (
 	"github.com/masterkeysrd/kite/core/dom"
 	"github.com/masterkeysrd/kite/core/event"
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components"
@@ -323,9 +323,9 @@ var QuestionPrompt = kx.FC("QuestionPrompt", func(props QuestionPromptProps) kx.
 				Form:     f,
 			}),
 			kx.If(f.editing && !f.canceling, func() kx.Node {
-				return term.Box.Style(sheet.Row,
-					term.Span.Style(sheet.Primary, kx.Text("Answer: ")),
-					term.Input(term.InputProps{
+				return ui.Box.Style(sheet.Row,
+					ui.Span.Style(sheet.Primary, kx.Text("Answer: ")),
+					ui.Input(ui.InputProps{
 						Ref:   inputRef,
 						Value: f.input,
 						Style: sheet.Input,
@@ -395,7 +395,7 @@ var QuestionPrompt = kx.FC("QuestionPrompt", func(props QuestionPromptProps) kx.
 		)
 	}
 
-	return term.Box.Style(
+	return ui.Box.Style(
 		sheet.Panel,
 		questionLine(sheet.Width, sheet.Title, cmp.Or(req.Title, "Question")),
 		kx.If(
@@ -436,12 +436,12 @@ var QuestionTabs = kx.FC("QuestionTabs", func(props QuestionTabsProps) kx.Node {
 		}
 
 		return kx.Fragment(
-			kx.If(index > 0, func() kx.Node { return term.Span.Style(sheet.InactiveTab, kx.Text("  ")) }),
-			term.Span.Style(sheet.InactiveTab.When(index == props.Step, sheet.ActiveTab), kx.Text(label)),
+			kx.If(index > 0, func() kx.Node { return ui.Span.Style(sheet.InactiveTab, kx.Text("  ")) }),
+			ui.Span.Style(sheet.InactiveTab.When(index == props.Step, sheet.ActiveTab), kx.Text(label)),
 		)
 	}
 
-	return term.Box.Style(sheet.TabRow, kx.Map(props.Questions, func(q api.Question, i int) kx.Node {
+	return ui.Box.Style(sheet.TabRow, kx.Map(props.Questions, func(q api.Question, i int) kx.Node {
 		return tab(fmt.Sprintf("%d %s", i+1, questionLabel(q)), i)
 	}), tab("Review", len(props.Questions)))
 })
@@ -456,9 +456,9 @@ var QuestionReview = kx.FC("QuestionReview", func(props QuestionReviewProps) kx.
 
 	return kx.Fragment(questionLine(sheet.Width, sheet.Title, "Review your answers"), trail.Newline(1),
 		kx.Map(props.Questions, func(q api.Question, i int) kx.Node {
-			return term.Box.Style(sheet.Row,
-				term.Span.Style(sheet.Secondary, kx.Textf("%s: ", questionLabel(q))),
-				term.Span.Style(sheet.Answer, kx.Text(questionAnswerText(q, props.Answers[i]))),
+			return ui.Box.Style(sheet.Row,
+				ui.Span.Style(sheet.Secondary, kx.Textf("%s: ", questionLabel(q))),
+				ui.Span.Style(sheet.Answer, kx.Text(questionAnswerText(q, props.Answers[i]))),
 			)
 		}), trail.Newline(1), questionLine(sheet.Width, sheet.Answer, "❯ Submit answers"))
 })
@@ -607,5 +607,5 @@ func questionBindings(req api.QuestionRequest, f questionForm) []components.KeyB
 }
 
 func questionLine(width, face style.Style, text string) kx.Node {
-	return term.Box.Style(width, term.Span.Style(face, kx.Text(text)))
+	return ui.Box.Style(width, ui.Span.Style(face, kx.Text(text)))
 }

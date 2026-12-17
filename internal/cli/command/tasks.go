@@ -9,8 +9,8 @@ import (
 	"github.com/masterkeysrd/kite/flight"
 	"github.com/masterkeysrd/kite/kites"
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
@@ -211,15 +211,15 @@ var TaskOutputViewer = kx.FC("TaskOutputViewer", func(props TaskOutputViewerProp
 		Title: fmt.Sprintf("%s (%s):", title, t.Status), Notice: notice(), Bindings: bindings,
 	},
 		kx.If(cmd != "", func() kx.Node {
-			return term.Span.Style(sheet.Command, kx.Text("$ "+cmd))
+			return ui.Span.Style(sheet.Command, kx.Text("$ "+cmd))
 		}),
-		term.Span.Style(sheet.Output, kx.Text(text)),
+		ui.Span.Style(sheet.Output, kx.Text(text)),
 	)
 })
 
 var MissingTask = kx.FC("MissingTask", func(back func()) kx.Node {
 	kx.UseEffect(back)
-	return term.Box(term.BoxProps{})
+	return ui.Box(ui.BoxProps{})
 })
 
 type tasksListRoute struct{}

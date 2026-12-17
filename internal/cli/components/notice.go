@@ -5,8 +5,8 @@ import (
 	"strings"
 
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
@@ -44,8 +44,8 @@ var Notice = kx.FC("Notice", func(props NoticeProps) kx.Node {
 		})
 	}
 
-	return term.Box.Style(sheet.Normal,
-		term.Span(term.SpanProps{}, kx.Text(props.Text)),
+	return ui.Box.Style(sheet.Normal,
+		ui.Span(ui.SpanProps{}, kx.Text(props.Text)),
 	)
 })
 
@@ -90,15 +90,15 @@ type CommandOutputProps = state.CommandData
 var CommandOutput = kx.FC("CommandOutput", func(props CommandOutputProps) kx.Node {
 	sheet := styles.Use(NewCommandOutputStyles)
 
-	return term.Box.Style(
+	return ui.Box.Style(
 		sheet.Root,
-		term.Box.Style(sheet.Prompt,
-			term.Span.Style(sheet.Bold, kx.Text("> ")),
-			term.Span(term.SpanProps{}, kx.Text(props.Command)),
+		ui.Box.Style(sheet.Prompt,
+			ui.Span.Style(sheet.Bold, kx.Text("> ")),
+			ui.Span(ui.SpanProps{}, kx.Text(props.Command)),
 		),
-		term.Box.Style(sheet.Output,
-			term.Span.Style(sheet.Prefix, kx.Text("  ⎿  ")),
-			term.Span(term.SpanProps{}, kx.Text(props.Output)),
+		ui.Box.Style(sheet.Output,
+			ui.Span.Style(sheet.Prefix, kx.Text("  ⎿  ")),
+			ui.Span(ui.SpanProps{}, kx.Text(props.Output)),
 		),
 	)
 })
@@ -148,7 +148,7 @@ var BashCommand = kx.FC("BashCommand", func(record BashCommandProps) kx.Node {
 	shellFlavor := state.UseWorkspace(state.WorkspaceState.SelectShellFlavor)
 
 	headerChildren := []kx.Node{
-		term.Span.Style(sheet.Marker, kx.Text("! ")),
+		ui.Span.Style(sheet.Marker, kx.Text("! ")),
 		uicomponents.ShellHighlight.Props(uicomponents.ShellHighlightProps{
 			Command: record.Command,
 			Flavor:  shellFlavor,
@@ -156,24 +156,24 @@ var BashCommand = kx.FC("BashCommand", func(record BashCommandProps) kx.Node {
 		}),
 	}
 	if record.ExitCode != 0 {
-		headerChildren = append(headerChildren, term.Span.Style(
+		headerChildren = append(headerChildren, ui.Span.Style(
 			sheet.Exit,
 			kx.Textf(" (exit %d)", record.ExitCode)))
 	}
 
-	row1 := term.Box.Style(sheet.Row, headerChildren...)
+	row1 := ui.Box.Style(sheet.Row, headerChildren...)
 
 	outText := record.Output
 	if strings.TrimSpace(outText) == "" {
 		outText = "(no output)"
 	}
-	row2 := term.Box.Style(
+	row2 := ui.Box.Style(
 		sheet.Row,
-		term.Span.Style(sheet.Prefix, kx.Text("  ⎿  ")),
-		term.Span.Style(sheet.Output, kx.Text(outText)),
+		ui.Span.Style(sheet.Prefix, kx.Text("  ⎿  ")),
+		ui.Span.Style(sheet.Output, kx.Text(outText)),
 	)
 
-	return term.Box.Style(sheet.Root, row1, row2)
+	return ui.Box.Style(sheet.Root, row1, row2)
 })
 
 type TimelineEventProps = api.TimelineEntry
@@ -362,8 +362,8 @@ var SubagentCompleted = kx.FC("SubagentCompleted", func(rec SubagentCompletedPro
 	}
 
 	headerNodes := []kx.Node{
-		term.Span.Style(dotStyle, kx.Text(dotChar+" ")),
-		term.Span.Style(sheet.agentStyle(agentName), kx.Text("@"+agentName)),
+		ui.Span.Style(dotStyle, kx.Text(dotChar+" ")),
+		ui.Span.Style(sheet.agentStyle(agentName), kx.Text("@"+agentName)),
 	}
 
 	if badge := subagentModelBadge(sheet, rec.ModelLabel, rec.Model); badge != nil {
@@ -371,7 +371,7 @@ var SubagentCompleted = kx.FC("SubagentCompleted", func(rec SubagentCompletedPro
 	}
 
 	if title != "" {
-		headerNodes = append(headerNodes, term.Span.Style(sheet.TargetDetail, kx.Text(" "+title)))
+		headerNodes = append(headerNodes, ui.Span.Style(sheet.TargetDetail, kx.Text(" "+title)))
 	}
 
 	headerNodes = append(headerNodes, completionSuffixNodes(sheet, statusLabel, 0, durStr)...)
@@ -382,7 +382,7 @@ var SubagentCompleted = kx.FC("SubagentCompleted", func(rec SubagentCompletedPro
 		if errText := format.CompactSingleLine(rec.Error, maxCompletedErrorRunes); errText != "" {
 			sublines = append(sublines, &ToolSublineData{
 				Nodes: []kx.Node{
-					term.Span.Style(sheet.ErrorDetail, kx.Text("✗ "+errText)),
+					ui.Span.Style(sheet.ErrorDetail, kx.Text("✗ "+errText)),
 				},
 			})
 		}
@@ -427,12 +427,12 @@ var TaskCompleted = kx.FC("TaskCompleted", func(rec TaskCompletedProps) kx.Node 
 	}
 
 	headerNodes := []kx.Node{
-		term.Span.Style(dotStyle, kx.Text(dotChar+" ")),
-		term.Span.Style(sheet.Verb, kx.Text(verbText)),
+		ui.Span.Style(dotStyle, kx.Text(dotChar+" ")),
+		ui.Span.Style(sheet.Verb, kx.Text(verbText)),
 	}
 
 	if target != "" {
-		headerNodes = append(headerNodes, term.Span.Style(sheet.TargetDetail, kx.Text(target)))
+		headerNodes = append(headerNodes, ui.Span.Style(sheet.TargetDetail, kx.Text(target)))
 	}
 
 	exitCode := 0
@@ -446,11 +446,12 @@ var TaskCompleted = kx.FC("TaskCompleted", func(rec TaskCompletedProps) kx.Node 
 	if showCmdSubline {
 		sublines = append(sublines, &ToolSublineData{
 			Nodes: []kx.Node{
-				term.Span.Style(sheet.Secondary, icon.FontAwesomeTerminal(), kx.Text(" ")),
-				term.Span.Style(
-					sheet.Command,
-					uicomponents.HighlightShellSpans(cmd, scheme, scheme.Color.Text.Secondary)...,
-				),
+				ui.Span.Style(sheet.Secondary, icon.FontAwesomeTerminal(), kx.Text(" ")),
+				uicomponents.ShellHighlight.Props(uicomponents.ShellHighlightProps{
+					Command: cmd,
+					Style:   sheet.Command,
+					Base:    scheme.Color.Text.Secondary,
+				}),
 			},
 		})
 	}
@@ -459,7 +460,7 @@ var TaskCompleted = kx.FC("TaskCompleted", func(rec TaskCompletedProps) kx.Node 
 		if errText := format.CompactSingleLine(rec.Error, maxCompletedErrorRunes); errText != "" {
 			sublines = append(sublines, &ToolSublineData{
 				Nodes: []kx.Node{
-					term.Span.Style(sheet.ErrorDetail, kx.Text("✗ "+errText)),
+					ui.Span.Style(sheet.ErrorDetail, kx.Text("✗ "+errText)),
 				},
 			})
 		}
@@ -482,23 +483,23 @@ func completionStatusStyle(sheet *MessageToolStyles, status string) (string, sty
 func completionSuffixNodes(sheet *MessageToolStyles, statusLabel string, exitCode int, durStr string) []kx.Node {
 	if statusLabel == api.SubagentStatusFailed {
 		nodes := []kx.Node{
-			term.Span.Style(sheet.Secondary, kx.Text(" (")),
-			term.Span.Style(sheet.Error, kx.Text(statusLabel)),
+			ui.Span.Style(sheet.Secondary, kx.Text(" (")),
+			ui.Span.Style(sheet.Error, kx.Text(statusLabel)),
 		}
 
 		if exitCode != 0 {
 			nodes = append(
 				nodes,
-				term.Span.Style(sheet.Secondary, kx.Text(", ")),
-				term.Span.Style(sheet.Error, kx.Textf("exit %d", exitCode)),
+				ui.Span.Style(sheet.Secondary, kx.Text(", ")),
+				ui.Span.Style(sheet.Error, kx.Textf("exit %d", exitCode)),
 			)
 		}
 
 		if durStr != "" {
-			nodes = append(nodes, term.Span.Style(sheet.Secondary, kx.Text(", "+durStr)))
+			nodes = append(nodes, ui.Span.Style(sheet.Secondary, kx.Text(", "+durStr)))
 		}
 
-		nodes = append(nodes, term.Span.Style(sheet.Secondary, kx.Text(")")))
+		nodes = append(nodes, ui.Span.Style(sheet.Secondary, kx.Text(")")))
 
 		return nodes
 	}
@@ -510,7 +511,7 @@ func completionSuffixNodes(sheet *MessageToolStyles, statusLabel string, exitCod
 
 	suffix += ")"
 
-	return []kx.Node{term.Span.Style(sheet.Secondary, kx.Text(suffix))}
+	return []kx.Node{ui.Span.Style(sheet.Secondary, kx.Text(suffix))}
 }
 
 func renderCompletedTimelineEntry(
@@ -519,7 +520,7 @@ func renderCompletedTimelineEntry(
 	sublines []*ToolSublineData,
 ) kx.Node {
 	rows := make([]kx.Node, 0, len(sublines)+1)
-	rows = append(rows, term.Box.Style(sheet.ClippedRow, headerNodes...))
+	rows = append(rows, ui.Box.Style(sheet.ClippedRow, headerNodes...))
 
 	for i, sub := range sublines {
 		prefix := toolSublineMidPrefix
@@ -533,5 +534,5 @@ func renderCompletedTimelineEntry(
 		}))
 	}
 
-	return term.Box.Style(sheet.Column.MarginBottom(1), rows...)
+	return ui.Box.Style(sheet.Column.MarginBottom(1), rows...)
 }

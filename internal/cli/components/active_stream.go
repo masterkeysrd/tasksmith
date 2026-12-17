@@ -6,8 +6,8 @@ import (
 	"time"
 
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
@@ -106,9 +106,9 @@ var ActiveStream = kx.FC("ActiveStream", func(_ kx.NoProps) kx.Node {
 	}
 
 	if pendingCmd != "" {
-		children = append(children, term.Box.Style(sheet.CommandRow,
-			term.Span.Style(sheet.CommandMarker, kx.Text("! ")),
-			term.Span.Style(sheet.Primary, kx.Text(pendingCmd)),
+		children = append(children, ui.Box.Style(sheet.CommandRow,
+			ui.Span.Style(sheet.CommandMarker, kx.Text("! ")),
+			ui.Span.Style(sheet.Primary, kx.Text(pendingCmd)),
 		))
 	}
 
@@ -141,7 +141,7 @@ var ActiveStream = kx.FC("ActiveStream", func(_ kx.NoProps) kx.Node {
 				spinnerBlock = append(spinnerBlock, ChecklistRow.Props(ChecklistRowProps{Item: item, Prefix: prefix}))
 			}
 		}
-		children = append(children, term.Box.Style(sheet.Block, spinnerBlock...))
+		children = append(children, ui.Box.Style(sheet.Block, spinnerBlock...))
 	} else if hasIncomplete {
 		var done, inProgress, pending int
 
@@ -162,8 +162,8 @@ var ActiveStream = kx.FC("ActiveStream", func(_ kx.NoProps) kx.Node {
 			inProgress,
 			pending,
 		)
-		headerNode := term.Box.Style(sheet.Row,
-			term.Span.Style(sheet.Secondary, kx.Text(headerText)))
+		headerNode := ui.Box.Style(sheet.Row,
+			ui.Span.Style(sheet.Secondary, kx.Text(headerText)))
 
 		checklistBlock := []kx.Node{headerNode}
 
@@ -174,10 +174,10 @@ var ActiveStream = kx.FC("ActiveStream", func(_ kx.NoProps) kx.Node {
 			}
 			checklistBlock = append(checklistBlock, ChecklistRow.Props(ChecklistRowProps{Item: item, Prefix: prefix}))
 		}
-		children = append(children, term.Box.Style(sheet.Block, checklistBlock...))
+		children = append(children, ui.Box.Style(sheet.Block, checklistBlock...))
 	}
 
-	return term.Box.Style(sheet.Root, children...)
+	return ui.Box.Style(sheet.Root, children...)
 })
 
 type ChecklistRowProps struct {
@@ -202,10 +202,10 @@ var ChecklistRow = kx.FC("ChecklistRow", func(props ChecklistRowProps) kx.Node {
 		contentStyle = sheet.Muted
 	}
 
-	return term.Box.Style(sheet.Row,
-		term.Span.Style(sheet.PendingMarker, kx.Text(props.Prefix)),
-		term.Span.Style(markerStyle, kx.Text(marker)),
-		term.Span.Style(contentStyle, kx.Text(props.Item.Content)),
+	return ui.Box.Style(sheet.Row,
+		ui.Span.Style(sheet.PendingMarker, kx.Text(props.Prefix)),
+		ui.Span.Style(markerStyle, kx.Text(marker)),
+		ui.Span.Style(contentStyle, kx.Text(props.Item.Content)),
 	)
 })
 

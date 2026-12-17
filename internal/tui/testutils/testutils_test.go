@@ -12,6 +12,7 @@ import (
 	"github.com/masterkeysrd/kite/term/backend"
 	"github.com/masterkeysrd/kite/term/backend/mock"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/kite/wind"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
@@ -20,7 +21,7 @@ import (
 type LabelProps struct{ Text string }
 
 var Label = kx.FC("Label", func(props LabelProps) kx.Node {
-	return term.Span(term.SpanProps{
+	return ui.Span(ui.SpanProps{
 		Style: style.S().WhiteSpace(style.WhiteSpacePre),
 	}, kx.Text(props.Text))
 })

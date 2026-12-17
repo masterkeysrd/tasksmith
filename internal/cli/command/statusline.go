@@ -8,8 +8,8 @@ import (
 	"github.com/masterkeysrd/kite/core/event"
 	"github.com/masterkeysrd/kite/kites"
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
@@ -165,10 +165,10 @@ var StatusLineEditor = kx.FC("StatusLineEditor", func(props SlotProps) kx.Node {
 		})
 	}
 
-	return term.Box.Style(sheet.Column,
-		term.Box.Style(sheet.Title, kx.Text("Status line configuration")),
+	return ui.Box.Style(sheet.Column,
+		ui.Box.Style(sheet.Title, kx.Text("Status line configuration")),
 		kx.If(len(issues.Current) > 0, func() kx.Node {
-			return term.Box(term.BoxProps{}, term.Span.Style(sheet.Warning,
+			return ui.Box(ui.BoxProps{}, ui.Span.Style(sheet.Warning,
 				kx.Textf("Ignored entries: %s", strings.Join(issues.Current, ", ")),
 			))
 		}),
@@ -185,7 +185,7 @@ var StatusLineEditor = kx.FC("StatusLineEditor", func(props SlotProps) kx.Node {
 				return fmt.Sprintf("Row %d", row+1)
 			},
 		}),
-		term.Box.Style(sheet.Compact,
+		ui.Box.Style(sheet.Compact,
 			kx.Textf("compact: %s (c to toggle)", onOff(draft().Compact)),
 		),
 		uicomponents.KeyboardHint.Props(uicomponents.KeyboardHintProps{

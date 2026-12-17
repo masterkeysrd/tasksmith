@@ -7,8 +7,8 @@ import (
 	"strings"
 
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
@@ -134,7 +134,7 @@ var ContextUsage = kx.FC("ContextUsage", func(props ContextUsageProps) kx.Node {
 		for i := start; i < end; i++ {
 			c := cells[i]
 			if c.Color != current.Color {
-				spans = append(spans, term.Span.Style(
+				spans = append(spans, ui.Span.Style(
 					current.Style,
 					kx.Text(currentRun.String())))
 				currentRun.Reset()
@@ -148,14 +148,14 @@ var ContextUsage = kx.FC("ContextUsage", func(props ContextUsageProps) kx.Node {
 		}
 
 		if currentRun.Len() > 0 {
-			spans = append(spans, term.Span.Style(
+			spans = append(spans, ui.Span.Style(
 				current.Style, kx.Text(currentRun.String())))
 		}
 
-		gridRowNodes[r] = term.Box.Style(sheet.Row, spans...)
+		gridRowNodes[r] = ui.Box.Style(sheet.Row, spans...)
 	}
 
-	gridBox := term.Box.Style(sheet.Grid, gridRowNodes...)
+	gridBox := ui.Box.Style(sheet.Grid, gridRowNodes...)
 
 	// Right side: model name and token breakdown
 	modelName := cmp.Or(strings.TrimSpace(props.ModelName), "default")
@@ -252,12 +252,12 @@ var ContextUsage = kx.FC("ContextUsage", func(props ContextUsageProps) kx.Node {
 
 	infoNodes := make([]kx.Node, 0, len(items)+2)
 	infoNodes = append(infoNodes,
-		term.Box.Style(sheet.Row,
-			term.Span.Style(sheet.Title, kx.Text(modelHeader)),
+		ui.Box.Style(sheet.Row,
+			ui.Span.Style(sheet.Title, kx.Text(modelHeader)),
 		),
-		term.Box.Style(
+		ui.Box.Style(
 			sheet.CategoryRow,
-			term.Span.Style(sheet.Title, kx.Text(categoryHeader)),
+			ui.Span.Style(sheet.Title, kx.Text(categoryHeader)),
 		),
 	)
 
@@ -271,26 +271,26 @@ var ContextUsage = kx.FC("ContextUsage", func(props ContextUsageProps) kx.Node {
 			pct = float64(item.count) / float64(ctx.MaxTokens) * 100.0
 		}
 		rowText := fmt.Sprintf("%s: %s tokens (%.1f%%)", item.label, format.Tokens(item.count), pct)
-		infoNodes = append(infoNodes, term.Box.Style(
+		infoNodes = append(infoNodes, ui.Box.Style(
 			sheet.Row,
-			term.Span.Style(item.Style, kx.Text(item.Glyph+" ")),
-			term.Span.Style(sheet.Secondary, kx.Text(rowText)),
+			ui.Span.Style(item.Style, kx.Text(item.Glyph+" ")),
+			ui.Span.Style(sheet.Secondary, kx.Text(rowText)),
 		))
 	}
 
-	infoBox := term.Box.Style(sheet.Column, infoNodes...)
+	infoBox := ui.Box.Style(sheet.Column, infoNodes...)
 
-	return term.Box.Style(
+	return ui.Box.Style(
 		sheet.Root,
-		term.Box.Style(sheet.Prompt,
-			term.Span.Style(sheet.Bold, kx.Text("> ")),
-			term.Span(term.SpanProps{}, kx.Text("/context")),
+		ui.Box.Style(sheet.Prompt,
+			ui.Span.Style(sheet.Bold, kx.Text("> ")),
+			ui.Span(ui.SpanProps{}, kx.Text("/context")),
 		),
-		term.Box.Style(sheet.Output,
-			term.Span.Style(sheet.Prefix, kx.Text("  ⎿  ")),
-			term.Span.Style(sheet.Bold, kx.Text("Context Usage")),
+		ui.Box.Style(sheet.Output,
+			ui.Span.Style(sheet.Prefix, kx.Text("  ⎿  ")),
+			ui.Span.Style(sheet.Bold, kx.Text("Context Usage")),
 		),
-		term.Box.Style(sheet.Body, gridBox, infoBox),
+		ui.Box.Style(sheet.Body, gridBox, infoBox),
 	)
 })
 

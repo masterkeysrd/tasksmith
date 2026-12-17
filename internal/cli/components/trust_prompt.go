@@ -13,7 +13,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
 
-	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/ui"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -49,23 +49,23 @@ var TrustPrompt = kx.FC("TrustPrompt", func(props TrustPromptProps) kx.Node {
 	parentPath := filepath.Dir(folderPath)
 
 	headerNodes := []kx.Node{
-		term.Box.Style(
+		ui.Box.Style(
 			sheet.Section,
-			term.Box.Style(
+			ui.Box.Style(
 				sheet.Row,
-				term.Span.Style(
+				ui.Span.Style(
 					sheet.Title, kx.Text(folderPath)),
 			),
 		),
 	}
 	if props.Busy {
-		headerNodes = append(headerNodes, term.Span.Style(
+		headerNodes = append(headerNodes, ui.Span.Style(
 			sheet.Warning,
 			kx.Text("Loading… Applying trust decision.")))
 	}
 
 	if props.Status.FingerprintChanged {
-		headerNodes = append(headerNodes, term.Span.Style(
+		headerNodes = append(headerNodes, ui.Span.Style(
 			sheet.Warning,
 			kx.Text("Executable configuration changed since approval. Review it before trusting again.")))
 	}
@@ -73,7 +73,7 @@ var TrustPrompt = kx.FC("TrustPrompt", func(props TrustPromptProps) kx.Node {
 	execs := props.Status.Executables
 	if len(execs.MCPServers) > 0 || len(execs.CustomTools) > 0 || len(execs.Decisions) > 0 || execs.HasEnv {
 		var execLines []kx.Node
-		execLines = append(execLines, term.Span.Style(
+		execLines = append(execLines, ui.Span.Style(
 			sheet.Secondary, kx.Text("This project ships executable configuration:")))
 
 		if len(execs.MCPServers) > 0 {
@@ -82,7 +82,7 @@ var TrustPrompt = kx.FC("TrustPrompt", func(props TrustPromptProps) kx.Node {
 				len(execs.MCPServers),
 				strings.Join(execs.MCPServers, ", "),
 			)
-			execLines = append(execLines, term.Span.Style(
+			execLines = append(execLines, ui.Span.Style(
 				sheet.Muted, kx.Text(label)))
 		}
 
@@ -92,32 +92,32 @@ var TrustPrompt = kx.FC("TrustPrompt", func(props TrustPromptProps) kx.Node {
 				len(execs.CustomTools),
 				strings.Join(execs.CustomTools, ", "),
 			)
-			execLines = append(execLines, term.Span.Style(
+			execLines = append(execLines, ui.Span.Style(
 				sheet.Muted, kx.Text(label)))
 		}
 
 		if len(execs.Decisions) > 0 {
 			label := fmt.Sprintf("  ▸ %d decision(s)   %s", len(execs.Decisions), strings.Join(execs.Decisions, ", "))
-			execLines = append(execLines, term.Span.Style(
+			execLines = append(execLines, ui.Span.Style(
 				sheet.Muted, kx.Text(label)))
 		}
 
 		if execs.HasEnv {
-			execLines = append(execLines, term.Span.Style(
+			execLines = append(execLines, ui.Span.Style(
 				sheet.Muted, kx.Text("  ▸ .env               loaded into tool environments")))
 		}
 
-		headerNodes = append(headerNodes, term.Box.Style(
+		headerNodes = append(headerNodes, ui.Box.Style(
 			sheet.Section, execLines...))
 	} else {
-		headerNodes = append(headerNodes, term.Box.Style(
+		headerNodes = append(headerNodes, ui.Box.Style(
 			sheet.Section,
-			term.Span.Style(
+			ui.Span.Style(
 				sheet.Muted, kx.Text("No project tools or MCP servers found.")),
 		))
 	}
 
-	header := term.Box.Style(
+	header := ui.Box.Style(
 		sheet.Column, headerNodes...)
 
 	options := []uicomponents.Option{
@@ -180,7 +180,7 @@ var InlineTrustPrompt = kx.FC("InlineTrustPrompt", func(props InlineTrustPromptP
 
 	return kx.Fragment(
 		kx.If(failure() != "", func() kx.Node {
-			return term.Span.Style(sheet.Error, kx.Text(failure()))
+			return ui.Span.Style(sheet.Error, kx.Text(failure()))
 		}),
 		TrustPrompt.Props(TrustPromptProps{
 			Status: toTrustStatus(status),

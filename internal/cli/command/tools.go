@@ -9,8 +9,8 @@ import (
 	"github.com/masterkeysrd/kite/flight"
 	"github.com/masterkeysrd/kite/kites"
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
@@ -282,8 +282,8 @@ var ToolsList = kx.FC("ToolsList", func(props ToolsListProps) kx.Node {
 		annotations := toolAnnotationBadges(tl)
 		desc := format.CompactSingleLine(tl.Description, 0)
 
-		statusNode := term.Box.Style(sheet.Cell,
-			term.Span.Style(sheet.status(tl.Status).Merge(sheet.Badge), kx.Text(statusBadge)),
+		statusNode := ui.Box.Style(sheet.Cell,
+			ui.Span.Style(sheet.status(tl.Status).Merge(sheet.Badge), kx.Text(statusBadge)),
 		)
 		descNode := ResourceDescription.Props(desc)
 
@@ -345,7 +345,7 @@ var EmptyToolsView = kx.FC("EmptyToolsView", func(props EmptyToolsViewProps) kx.
 
 	return uicomponents.Panel.Props(uicomponents.PanelProps{
 		Title: "Tools (0 available)", Notice: props.Notice, Bindings: bindings,
-	}, term.Span.Style(sheet.Empty, kx.Text("  No tools available in workspace.")))
+	}, ui.Span.Style(sheet.Empty, kx.Text("  No tools available in workspace.")))
 })
 
 var ToolDetailView = kx.FC("ToolDetailView", func(props ToolDetailViewProps) kx.Node {
@@ -362,10 +362,10 @@ var ToolInspector = kx.FC("ToolInspector", func(props ToolInspectorProps) kx.Nod
 	sheet := styles.Use(NewToolsStyles)
 	tool := props.Tool
 	line := func(face style.Style, text string) kx.Node {
-		return term.Box.Style(sheet.Row, term.Span.Style(face, kx.Text(text)))
+		return ui.Box.Style(sheet.Row, ui.Span.Style(face, kx.Text(text)))
 	}
 	label := func(text string) kx.Node {
-		return term.Box.Style(sheet.Section, term.Span.Style(sheet.Title, kx.Text(text)))
+		return ui.Box.Style(sheet.Section, ui.Span.Style(sheet.Title, kx.Text(text)))
 	}
 	schema := func(value map[string]any) kx.Node {
 		rendered := toolSchemaJSON(value)
@@ -385,10 +385,10 @@ var ToolInspector = kx.FC("ToolInspector", func(props ToolInspectorProps) kx.Nod
 
 	return uicomponents.ScrollViewer.Props(uicomponents.ScrollViewerProps{
 		Header: []kx.Node{
-			term.Span.Style(sheet.Title, kx.Textf("Tool: %s  ", tool.Name)),
-			term.Span.Style(sheet.Scope, kx.Textf("[%s]  ", ToolScope(tool))),
-			term.Span.Style(sheet.status(tool.Status), kx.Textf("%s  ", toolStatusBadge(tool))),
-			term.Span.Style(sheet.Secondary, kx.Textf("(est. %s tok)", format.Tokens(tool.Tokens))),
+			ui.Span.Style(sheet.Title, kx.Textf("Tool: %s  ", tool.Name)),
+			ui.Span.Style(sheet.Scope, kx.Textf("[%s]  ", ToolScope(tool))),
+			ui.Span.Style(sheet.status(tool.Status), kx.Textf("%s  ", toolStatusBadge(tool))),
+			ui.Span.Style(sheet.Secondary, kx.Textf("(est. %s tok)", format.Tokens(tool.Tokens))),
 		},
 		HeaderMarginBottom: 1,
 		Meta: []kx.Node{

@@ -5,8 +5,8 @@ import (
 	"strings"
 
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
@@ -61,17 +61,17 @@ var QueueRow = kx.FC("QueueRow", func(props QueueRowProps) kx.Node {
 	txt := queueItemDisplayText(item)
 	attBadge := queueAttachmentBadge(item.Attachments)
 
-	return term.Box(
-		term.BoxProps{
+	return ui.Box(
+		ui.BoxProps{
 			Style: sheet.Row,
 			Key:   item.ID,
 		},
-		term.Span.Style(sheet.Prefix, kx.Text(prefix)),
+		ui.Span.Style(sheet.Prefix, kx.Text(prefix)),
 		kx.If(txt != "", func() kx.Node {
-			return term.Span.Style(sheet.Text, kx.Text(txt))
+			return ui.Span.Style(sheet.Text, kx.Text(txt))
 		}),
 		kx.If(attBadge != "", func() kx.Node {
-			return term.Span.Style(sheet.Meta, kx.Text(attBadge))
+			return ui.Span.Style(sheet.Meta, kx.Text(attBadge))
 		}),
 	)
 })
@@ -86,12 +86,12 @@ var Queue = kx.FC("Queue", func(_ kx.NoProps) kx.Node {
 		return nil
 	}
 
-	return term.Box.Style(
+	return ui.Box.Style(
 		sheet.Container,
 		kx.Map(visible, func(item api.QueueItem, _ int) kx.Node {
 			return QueueRow.Props(QueueRowProps{Item: item})
 		}),
-		term.Span.Style(sheet.Hint, kx.Text("↑ edit queued")),
+		ui.Span.Style(sheet.Hint, kx.Text("↑ edit queued")),
 	)
 })
 

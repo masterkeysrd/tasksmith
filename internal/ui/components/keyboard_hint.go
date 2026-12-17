@@ -2,8 +2,8 @@ package components
 
 import (
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
@@ -66,14 +66,14 @@ var KeyboardHint = kx.FC("KeyboardHint", func(props KeyboardHintProps) kx.Node {
 		return nil
 	}
 
-	return term.Box.Style(sheet.Bar,
-		term.Span.Style(sheet.Prefix, kx.Text("Keyboard: ")),
-		term.Box.Style(sheet.Items,
+	return ui.Box.Style(sheet.Bar,
+		ui.Span.Style(sheet.Prefix, kx.Text("Keyboard: ")),
+		ui.Box.Style(sheet.Items,
 			kx.Map(props.Bindings, func(b KeyBinding, _ int) kx.Node {
-				return term.Box.Style(sheet.Pair,
-					term.Span.Style(sheet.Key, kx.Text(b.Key)),
+				return ui.Box.Style(sheet.Pair,
+					ui.Span.Style(sheet.Key, kx.Text(b.Key)),
 					kx.If(b.Label != "", func() kx.Node {
-						return term.Span.Style(sheet.Label, kx.Textf(" %s", b.Label))
+						return ui.Span.Style(sheet.Label, kx.Textf(" %s", b.Label))
 					}),
 				)
 			}),

@@ -85,18 +85,32 @@ func iconFC(name string, g Glyph) kx.Component[kx.NoProps] {
 	})
 }
 
-// WarningGlyph is the mode-aware glyph used for warning indicators.
-var WarningGlyph = Glyph{Nerd: "󰀦", Unicode: "!", ASCII: "!"}
+var (
+	// CheckGlyph is the mode-aware glyph used for success indicators.
+	CheckGlyph = Glyph{Nerd: "✔", Unicode: "✓", ASCII: "+"}
+	// WarningGlyph is the mode-aware glyph used for warning indicators.
+	WarningGlyph = Glyph{Nerd: "󰀦", Unicode: "!", ASCII: "!"}
+	// ErrorGlyph is the mode-aware glyph used for error indicators.
+	ErrorGlyph = Glyph{Nerd: "✖", Unicode: "×", ASCII: "x"}
+	// SyncGlyph is the mode-aware glyph used for connecting or syncing indicators.
+	SyncGlyph = Glyph{Nerd: "⟳", Unicode: "⟳", ASCII: "~"}
+	// CircleOutlineGlyph is the mode-aware glyph used for idle or disconnected indicators.
+	CircleOutlineGlyph = Glyph{Nerd: "○", Unicode: "○", ASCII: "o"}
+)
 
 var (
 	// Check is a success icon.
-	Check = iconFC("IconCheck", Glyph{Nerd: "✔", Unicode: "✓", ASCII: "+"})
+	Check = iconFC("IconCheck", CheckGlyph)
 	// Info is an information icon.
 	Info = iconFC("IconInfo", Glyph{Nerd: "ℹ", Unicode: "i", ASCII: "i"})
 	// Warning is a warning icon.
 	Warning = iconFC("IconWarning", WarningGlyph)
 	// Error is an error icon.
-	Error = iconFC("IconError", Glyph{Nerd: "✖", Unicode: "×", ASCII: "x"})
+	Error = iconFC("IconError", ErrorGlyph)
+	// Sync is a connecting/syncing icon.
+	Sync = iconFC("IconSync", SyncGlyph)
+	// CircleOutline is an idle/disconnected circle icon.
+	CircleOutline = iconFC("IconCircleOutline", CircleOutlineGlyph)
 	// ChevronRight is a right-pointing chevron.
 	ChevronRight = iconFC("IconChevronRight", Glyph{Nerd: "▶", Unicode: "▸", ASCII: ">"})
 	// ChevronDown is a down-pointing chevron.

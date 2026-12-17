@@ -6,8 +6,8 @@ import (
 	"strings"
 
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/api"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
@@ -123,7 +123,7 @@ var PermissionConfigEditor = kx.FC("PermissionConfigEditor", func(props Permissi
 				Notice:   notice,
 				Bindings: bindings,
 			},
-			term.Span.Style(sheet.Secondary, kx.Text("Select a config scope to edit:")),
+			ui.Span.Style(sheet.Secondary, kx.Text("Select a config scope to edit:")),
 			PermissionEditorList.Props(PermissionEditorListProps{
 				Items:  []string{"Project", "Global"},
 				Cursor: scopeIndex(),
@@ -261,7 +261,7 @@ var PermissionRulesTab = kx.FC("PermissionRulesTab", func(p PermissionRulesTabPr
 
 	return kx.Fragment(
 		kx.If(len(rules) == 0, func() kx.Node {
-			return term.Span.Style(sheet.Secondary, kx.Text("No "+p.Name+" rules."))
+			return ui.Span.Style(sheet.Secondary, kx.Text("No "+p.Name+" rules."))
 		}),
 		PermissionEditorList.Props(PermissionEditorListProps{
 			Items:  rules,
@@ -284,9 +284,9 @@ var PermissionEditorList = kx.FC("PermissionEditorList", func(props PermissionEd
 			face, prefix = s.Selected, "❯ "
 		}
 
-		return term.Box.Style(
+		return ui.Box.Style(
 			s.Row,
-			term.Span.Style(face, kx.Text(prefix+item)),
+			ui.Span.Style(face, kx.Text(prefix+item)),
 		)
 	})
 })

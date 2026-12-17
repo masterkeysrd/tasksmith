@@ -22,6 +22,7 @@ import (
 	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/element"
 	"github.com/masterkeysrd/kite/term/termtest"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
@@ -30,6 +31,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
+	"github.com/masterkeysrd/tasksmith/internal/ui/components/icon"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 	"github.com/masterkeysrd/tasksmith/test/testutil"
 )
@@ -622,7 +624,7 @@ func TestMCPStatusLabelsAndIcons(t *testing.T) {
 		{status: api.MCPStatusConnected, wantIcon: "✔", wantText: "connected"},
 		{status: api.MCPStatusAuthRequired, wantIcon: "󰀦", wantText: "needs authentication"},
 		{status: api.MCPStatusConnecting, wantIcon: "⟳", wantText: "connecting…"},
-		{status: api.MCPStatusError, wantIcon: "✘", wantText: "failed to connect"},
+		{status: api.MCPStatusError, wantIcon: "✖", wantText: "failed to connect"},
 		{status: api.MCPStatusDisconnected, wantIcon: "○", wantText: "disconnected"},
 		{status: api.MCPStatus("weird"), wantIcon: "○", wantText: "disconnected"},
 	}
@@ -657,6 +659,32 @@ func TestMCPStatusLabelsAndIcons(t *testing.T) {
 
 		if !reflect.DeepEqual(got, tt.want) {
 			t.Errorf("mcpStatusIconColor(%q) foreground = %v, want %v", tt.status, got, tt.want)
+		}
+	}
+
+	t.Cleanup(func() { icon.SetMode(icon.ModeNerd) })
+
+	modeCases := []struct {
+		mode   icon.Mode
+		status api.MCPStatus
+		want   string
+	}{
+		{mode: icon.ModeUnicode, status: api.MCPStatusConnected, want: "✓"},
+		{mode: icon.ModeUnicode, status: api.MCPStatusAuthRequired, want: "!"},
+		{mode: icon.ModeUnicode, status: api.MCPStatusError, want: "×"},
+		{mode: icon.ModeUnicode, status: api.MCPStatusConnecting, want: "⟳"},
+		{mode: icon.ModeUnicode, status: api.MCPStatusDisconnected, want: "○"},
+		{mode: icon.ModeASCII, status: api.MCPStatusConnected, want: "+"},
+		{mode: icon.ModeASCII, status: api.MCPStatusAuthRequired, want: "!"},
+		{mode: icon.ModeASCII, status: api.MCPStatusError, want: "x"},
+		{mode: icon.ModeASCII, status: api.MCPStatusConnecting, want: "~"},
+		{mode: icon.ModeASCII, status: api.MCPStatusDisconnected, want: "o"},
+	}
+	for _, tc := range modeCases {
+		icon.SetMode(tc.mode)
+
+		if got := mcpStatusIcon(tc.status); got != tc.want {
+			t.Errorf("mcpStatusIcon(%q) in %s = %q, want %q", tc.status, tc.mode, got, tc.want)
 		}
 	}
 }
@@ -796,7 +824,7 @@ func TestMCPCardFieldsForAuthRequiredServer(t *testing.T) {
 		t.Errorf("Status = %q", got["Status"])
 	}
 
-	if got["Auth"] != "✘ not authenticated (oauth2)" {
+	if got["Auth"] != "✖ not authenticated (oauth2)" {
 		t.Errorf("Auth = %q", got["Auth"])
 	}
 
@@ -836,7 +864,7 @@ func TestMCPCardFieldOrderingForFailures(t *testing.T) {
 		got[field.Label] = field.Value
 	}
 
-	if got["Status"] != "✘ failed to connect" {
+	if got["Status"] != "✖ failed to connect" {
 		t.Errorf("Status = %q", got["Status"])
 	}
 
@@ -1004,7 +1032,7 @@ func TestMCPOverviewTracksLiveListing(t *testing.T) {
 
 	fixture := newMCPFixture(t, st, []api.MCPServer{mcpToolDetailServer()})
 
-	env := termtest.New(t, 100, 40)
+	env := termtest.New(t, termtest.Config{Width: 100, Height: 40})
 
 	defer func() {
 		mcpBackground.Wait()
@@ -1012,7 +1040,10 @@ func TestMCPOverviewTracksLiveListing(t *testing.T) {
 	}()
 	container := element.NewBox(env.Document())
 	env.Mount(container)
-	term.Render(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-live-overview"})), container)
+
+	root := ui.CreateRoot(container)
+	t.Cleanup(root.Unmount)
+	root.Render(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-live-overview"})))
 	env.Flush()
 
 	env.SendKey(key.Key{Code: key.KeyEnter})
@@ -1748,7 +1779,7 @@ func TestMCPInspectorShowsProhibitedItems(t *testing.T) {
 		40,
 	)
 	for _, want := range []string{
-		"Auth:             ✘ not authenticated (oauth2)",
+		"Auth:             ✖ not authenticated (oauth2)",
 		"URL:              https://mcp.example.test/sse",
 		"Authorize at:     https://example.com/authorize?server=sentry",
 		"❯ 1. Authenticate",
@@ -1782,7 +1813,7 @@ func TestMCPInspectorNotConnectedNotice(t *testing.T) {
 		Error:     "connect refused",
 	}}))
 	for _, want := range []string{
-		"✘ failed to connect",
+		"✖ failed to connect",
 		"Error:            connect refused",
 		"Capabilities:     none",
 	} {
@@ -1807,7 +1838,7 @@ func TestMCPInspectorNavigation(t *testing.T) {
 
 	servers := mcpTestServers()
 	var back, tools, prompts, resources, auth, restart int
-	env := termtest.New(t, 100, 30)
+	env := termtest.New(t, termtest.Config{Width: 100, Height: 30})
 
 	defer func() {
 		mcpBackground.Wait()
@@ -1815,7 +1846,10 @@ func TestMCPInspectorNavigation(t *testing.T) {
 	}()
 	container := element.NewBox(env.Document())
 	env.Mount(container)
-	term.Render(controller.Provider(st, MCPServerInspector.Props(MCPServerInspectorProps{
+
+	root := ui.CreateRoot(container)
+	t.Cleanup(root.Unmount)
+	root.Render(controller.Provider(st, MCPServerInspector.Props(MCPServerInspectorProps{
 		Server:      servers[0],
 		OnBack:      func() { back++ },
 		OnTools:     func() { tools++ },
@@ -1823,7 +1857,7 @@ func TestMCPInspectorNavigation(t *testing.T) {
 		OnResources: func() { resources++ },
 		OnAuth:      func() { auth++ },
 		OnRestart:   func() { restart++ },
-	})), container)
+	})))
 	env.Flush()
 
 	for _, press := range []struct {
@@ -1862,7 +1896,7 @@ func TestMCPInspectorMenuSelectsByDigitAndEnter(t *testing.T) {
 
 	servers := mcpTestServers()
 	var back, tools, prompts, resources, restart int
-	env := termtest.New(t, 100, 30)
+	env := termtest.New(t, termtest.Config{Width: 100, Height: 30})
 
 	defer func() {
 		mcpBackground.Wait()
@@ -1870,14 +1904,17 @@ func TestMCPInspectorMenuSelectsByDigitAndEnter(t *testing.T) {
 	}()
 	container := element.NewBox(env.Document())
 	env.Mount(container)
-	term.Render(controller.Provider(st, MCPServerInspector.Props(MCPServerInspectorProps{
+
+	root := ui.CreateRoot(container)
+	t.Cleanup(root.Unmount)
+	root.Render(controller.Provider(st, MCPServerInspector.Props(MCPServerInspectorProps{
 		Server:      servers[0],
 		OnBack:      func() { back++ },
 		OnTools:     func() { tools++ },
 		OnPrompts:   func() { prompts++ },
 		OnResources: func() { resources++ },
 		OnRestart:   func() { restart++ },
-	})), container)
+	})))
 	env.Flush()
 
 	// The menu reads: 1. View tools, 2. Run prompt, 3. Attach resource,
@@ -2080,7 +2117,7 @@ func TestMCPToolPolicyLine(t *testing.T) {
 		{
 			name: "prohibited and dangerous",
 			tool: api.MCPToolSummary{Allowed: false, Annotations: api.ToolAnnotation{IsDangerous: true}},
-			want: "✘ Prohibited · [Dangerous]",
+			want: "✖ Prohibited · [Dangerous]",
 		},
 		{
 			name: "every annotation",
@@ -2105,7 +2142,7 @@ func TestMCPToolDetailEnablesProhibitedTool(t *testing.T) {
 
 	fixture := newMCPFixture(t, st, []api.MCPServer{mcpToolDetailServer()})
 
-	env := termtest.New(t, 100, 40)
+	env := termtest.New(t, termtest.Config{Width: 100, Height: 40})
 
 	defer func() {
 		mcpBackground.Wait()
@@ -2113,7 +2150,10 @@ func TestMCPToolDetailEnablesProhibitedTool(t *testing.T) {
 	}()
 	container := element.NewBox(env.Document())
 	env.Mount(container)
-	term.Render(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-enable-tool"})), container)
+
+	root := ui.CreateRoot(container)
+	t.Cleanup(root.Unmount)
+	root.Render(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-enable-tool"})))
 	env.Flush()
 
 	// Screen 1 -> 2 -> 3, then open the second tool, the prohibited one.
@@ -2127,7 +2167,7 @@ func TestMCPToolDetailEnablesProhibitedTool(t *testing.T) {
 	env.Flush()
 
 	out := strings.TrimSpace(env.DumpText())
-	for _, want := range []string{"drop_workspace", "Policy:     ✘ Prohibited · [Dangerous]", "e Enable in manifest"} {
+	for _, want := range []string{"drop_workspace", "Policy:     ✖ Prohibited · [Dangerous]", "e Enable in manifest"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("prohibited tool detail missing %q:\n%s", want, out)
 		}
@@ -2196,7 +2236,7 @@ func TestMCPToolDetailWithholdsEnableWhenItCannotWork(t *testing.T) {
 		t.Errorf("a user-scope manifest must not be offered for editing:\n%s", prohibited)
 	}
 
-	if !strings.Contains(prohibited, "✘ Prohibited") {
+	if !strings.Contains(prohibited, "✖ Prohibited") {
 		t.Errorf("expected the prohibited verdict to stay visible:\n%s", prohibited)
 	}
 }
@@ -2209,7 +2249,7 @@ func TestMCPToolDetailReportsEnableFailureInPlace(t *testing.T) {
 	fixture := newMCPFixture(t, st, []api.MCPServer{mcpToolDetailServer()})
 	fixture.failPolicyAllow = "read-only manifest"
 
-	env := termtest.New(t, 100, 40)
+	env := termtest.New(t, termtest.Config{Width: 100, Height: 40})
 
 	defer func() {
 		mcpBackground.Wait()
@@ -2217,7 +2257,14 @@ func TestMCPToolDetailReportsEnableFailureInPlace(t *testing.T) {
 	}()
 	container := element.NewBox(env.Document())
 	env.Mount(container)
-	term.Render(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-enable-fails"})), container)
+
+	root := ui.CreateRoot(container)
+	t.Cleanup(root.Unmount)
+	root.Render(
+		controller.Provider(st,
+			MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-enable-fails"}),
+		),
+	)
 	env.Flush()
 
 	env.SendKey(key.Key{Code: key.KeyEnter})
@@ -2294,7 +2341,7 @@ func TestMCPBrowserOpensToolDetailView(t *testing.T) {
 
 	newMCPFixture(t, st, mcpTestServers())
 
-	env := termtest.New(t, 100, 40)
+	env := termtest.New(t, termtest.Config{Width: 100, Height: 40})
 
 	defer func() {
 		mcpBackground.Wait()
@@ -2302,7 +2349,10 @@ func TestMCPBrowserOpensToolDetailView(t *testing.T) {
 	}()
 	container := element.NewBox(env.Document())
 	env.Mount(container)
-	term.Render(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-tools-drill"})), container)
+
+	root := ui.CreateRoot(container)
+	t.Cleanup(root.Unmount)
+	root.Render(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-tools-drill"})))
 
 	if _, ok := waitForRender(t, env, "notes", "sentry"); !ok {
 		t.Fatal(env.DumpText())
@@ -3243,7 +3293,7 @@ func TestMCPStatusIcons(t *testing.T) {
 			label:      "needs authentication",
 			foreground: scheme.Color.Text.Warning,
 		},
-		{status: api.MCPStatusError, icon: "✘", label: "failed to connect", foreground: scheme.Color.Text.Error},
+		{status: api.MCPStatusError, icon: "✖", label: "failed to connect", foreground: scheme.Color.Text.Error},
 		{status: api.MCPStatusConnecting, icon: "⟳", label: "connecting…", foreground: scheme.Color.Text.Info},
 		{status: api.MCPStatusDisconnected, icon: "○", label: "disconnected", foreground: scheme.Color.Text.Muted},
 		{status: api.MCPStatus("weird"), icon: "○", label: "disconnected", foreground: scheme.Color.Text.Muted},
@@ -3380,7 +3430,7 @@ func TestMCPBrowserSurvivesPaneSwitches(t *testing.T) {
 
 	fixture := newMCPFixture(t, st, nil)
 
-	env := termtest.New(t, 100, 40)
+	env := termtest.New(t, termtest.Config{Width: 100, Height: 40})
 	// Close only after background actions finish, so an action cannot report
 	// progress into an environment that is already gone.
 	defer func() {
@@ -3389,7 +3439,10 @@ func TestMCPBrowserSurvivesPaneSwitches(t *testing.T) {
 	}()
 	container := element.NewBox(env.Document())
 	env.Mount(container)
-	term.Render(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-switch"})), container)
+
+	root := ui.CreateRoot(container)
+	t.Cleanup(root.Unmount)
+	root.Render(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-switch"})))
 	env.Flush()
 
 	if out := strings.TrimSpace(env.DumpText()); !strings.Contains(out, "No MCP servers configured") {
@@ -3443,7 +3496,7 @@ func TestMCPReloadWorkspaceKey(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			st := testStore(t)
 			fixture := newMCPFixture(t, st, mcpTestServers())
-			env := termtest.New(t, 100, 40)
+			env := termtest.New(t, termtest.Config{Width: 100, Height: 40})
 
 			defer func() {
 				mcpBackground.Wait()
@@ -3451,7 +3504,10 @@ func TestMCPReloadWorkspaceKey(t *testing.T) {
 			}()
 			container := element.NewBox(env.Document())
 			env.Mount(container)
-			term.Render(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-reload"})), container)
+
+			root := ui.CreateRoot(container)
+			t.Cleanup(root.Unmount)
+			root.Render(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-reload"})))
 			env.Flush()
 
 			if got := len(fixture.pathCalls("/workspace/reload")); got != 0 {
@@ -3481,7 +3537,7 @@ func TestMCPReloadFromEmptyNotice(t *testing.T) {
 
 	fixture := newMCPFixture(t, st, nil)
 
-	env := termtest.New(t, 100, 30)
+	env := termtest.New(t, termtest.Config{Width: 100, Height: 30})
 
 	defer func() {
 		mcpBackground.Wait()
@@ -3489,7 +3545,10 @@ func TestMCPReloadFromEmptyNotice(t *testing.T) {
 	}()
 	container := element.NewBox(env.Document())
 	env.Mount(container)
-	term.Render(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-empty-reload"})), container)
+
+	root := ui.CreateRoot(container)
+	t.Cleanup(root.Unmount)
+	root.Render(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-empty-reload"})))
 	env.Flush()
 
 	if out := strings.TrimSpace(env.DumpText()); !strings.Contains(out, "No MCP servers configured") {
@@ -3529,7 +3588,7 @@ func TestMCPBrowserActionKeys(t *testing.T) {
 			fixture.authorizeThenConnect = true
 			mcpStubAuthFlow(t)
 
-			env := termtest.New(t, 100, 40)
+			env := termtest.New(t, termtest.Config{Width: 100, Height: 40})
 
 			defer func() {
 				mcpBackground.Wait()
@@ -3537,7 +3596,10 @@ func TestMCPBrowserActionKeys(t *testing.T) {
 			}()
 			container := element.NewBox(env.Document())
 			env.Mount(container)
-			term.Render(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-actions"})), container)
+
+			root := ui.CreateRoot(container)
+			t.Cleanup(root.Unmount)
+			root.Render(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-actions"})))
 			env.Flush()
 
 			env.SendKey(key.Key{Code: tc.key, Text: tc.char})
@@ -3700,9 +3762,9 @@ type mcpRecordingClipboard struct {
 	recorded *mcpOpenedURLs
 }
 
-func (c *mcpRecordingClipboard) WriteText(text string) *promise.Promise[struct{}] {
+func (c *mcpRecordingClipboard) WriteText(_ context.Context, text string) *promise.Void {
 	c.recorded.add(text)
-	return promise.Resolved(struct{}{})
+	return promise.Resolved(promise.None{})
 }
 
 // waitForTranscript pumps the render loop until the conversation timeline shows

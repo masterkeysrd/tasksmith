@@ -20,12 +20,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/masterkeysrd/kite/core/dom"
+	"github.com/masterkeysrd/kite/core/dom/domtest"
 	"github.com/masterkeysrd/kite/core/key"
 	kx "github.com/masterkeysrd/kite/kitex"
 	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/backend"
 	"github.com/masterkeysrd/kite/term/backend/mock"
 	"github.com/masterkeysrd/kite/term/termtest"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/kite/wind"
 )
@@ -43,8 +46,8 @@ const waitInterval = 5 * time.Millisecond
 // which is what you want when asserting that a state change updated the screen.
 type Env struct {
 	t *testing.T
-	*termtest.Harness
-	rawEnvironment
+	*termtest.Environment
+	root        *kx.Root
 	queryClient *wind.Client
 }
 
@@ -62,6 +65,7 @@ func WithClipboard(cb term.Clipboard) EnvOption {
 // rendered leaks into the next one via kitex's process-global component state.
 func NewEnv(t *testing.T, width, height int, opts ...EnvOption) *Env {
 	t.Helper()
+
 	queryClient := wind.NewClient()
 	t.Cleanup(queryClient.Close)
 
@@ -70,7 +74,8 @@ func NewEnv(t *testing.T, width, height int, opts ...EnvOption) *Env {
 		opt(&cfg)
 	}
 
-	renderOpts := []termtest.RenderOption{termtest.WithSize(width, height)}
+	var env *termtest.Environment
+
 	if cb := cfg.clipboard; cb != nil {
 		b := mock.New(width, height)
 		eng := term.New(
@@ -80,28 +85,27 @@ func NewEnv(t *testing.T, width, height int, opts ...EnvOption) *Env {
 				MacroTaskDuration: term.UnlimitedMacroTaskDuration,
 			}),
 		)
-		renderOpts = append(
-			renderOpts,
-			termtest.WithEnvOptions(termtest.WithBackend(b), termtest.WithEngine(eng)),
-		)
+		env = termtest.Bind(t, eng, b)
+	} else {
+		env = termtest.New(t, termtest.Config{Width: width, Height: height})
 	}
 
-	h := termtest.Render(t, nil, renderOpts...)
+	root := ui.CreateRoot(env.Document().Body())
+	t.Cleanup(root.Unmount)
 
 	return &Env{
-		t:              t,
-		Harness:        h,
-		rawEnvironment: rawEnvironment{h.Env},
-		queryClient:    queryClient,
+		t:           t,
+		Environment: env,
+		root:        root,
+		queryClient: queryClient,
 	}
 }
-
-type rawEnvironment struct{ *termtest.Environment }
 
 // Rerender reconciles node inside the environment's wind.Provider and flushes.
 func (e *Env) Rerender(node kx.Node) {
 	e.t.Helper()
-	e.Harness.Rerender(wind.Provider(wind.ProviderProps{Client: e.queryClient}, node))
+	e.root.Render(wind.Provider(wind.ProviderProps{Client: e.queryClient}, node))
+	e.Flush()
 }
 
 // Render mounts or updates node in this environment and returns the visible text.
@@ -138,7 +142,8 @@ func (e *Env) Press(k key.Key) string {
 func (e *Env) Type(text string) string {
 	e.t.Helper()
 	// Qualified because this method's name shadows the embedded one.
-	e.Harness.Type(text)
+	e.Environment.Type(text)
+	e.Flush()
 
 	return e.Text()
 }
@@ -147,9 +152,48 @@ func (e *Env) Type(text string) string {
 func (e *Env) KeyPress(keyOrChar string, mods ...key.Mod) string {
 	e.t.Helper()
 	// Qualified because this method's name shadows the embedded one.
-	e.Harness.KeyPress(keyOrChar, mods...)
+	e.Environment.KeyPress(keyOrChar, mods...)
+	e.Flush()
 
 	return e.Text()
+}
+
+// Play simulates a sequence of keyboard actions and flushes.
+func (e *Env) Play(actions ...string) {
+	e.t.Helper()
+	e.Environment.Play(actions...)
+	e.Flush()
+}
+
+// Resize resizes the viewport and flushes.
+func (e *Env) Resize(width, height int) {
+	e.t.Helper()
+	e.Environment.Resize(width, height)
+	e.Flush()
+}
+
+// GetByText returns the first deepest element matching text, failing the test if none matches.
+func (e *Env) GetByText(text string) dom.Element {
+	e.t.Helper()
+	return e.Environment.GetByText(e.t, text)
+}
+
+// GetAllByText returns all deepest elements matching text, failing the test if none matches.
+func (e *Env) GetAllByText(text string) []dom.Element {
+	e.t.Helper()
+	return e.Environment.GetAllByText(e.t, text)
+}
+
+// Expect checks a DOM node using the environment's test.
+func (e *Env) Expect(node dom.Node) *domtest.Assertion {
+	e.t.Helper()
+	return domtest.Expect(e.t, node)
+}
+
+// ExpectScreen checks the latest painted frame.
+func (e *Env) ExpectScreen() *termtest.ScreenAssertion {
+	e.t.Helper()
+	return termtest.ExpectScreen(e.t, e.Environment)
 }
 
 // Render mounts node in a fresh headless terminal of the given size and returns

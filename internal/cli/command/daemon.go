@@ -8,7 +8,7 @@ import (
 
 	"github.com/masterkeysrd/kite/kites"
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
@@ -186,13 +186,13 @@ var DaemonBrowser = kx.FC("DaemonBrowser", func(props SlotProps) kx.Node {
 	if running && !busy {
 		items = append(items, uicomponents.KVItem{
 			Label: "Workspaces",
-			ValueNode: term.Box.Style(sheet.Column,
-				term.Span.Style(sheet.Primary,
+			ValueNode: ui.Box.Style(sheet.Column,
+				ui.Span.Style(sheet.Primary,
 					kx.Textf("%d active", len(h.Workspaces)),
 				),
 				kx.Map(h.Workspaces, func(ws string, _ int) kx.Node {
-					return term.Box.Style(sheet.Row,
-						term.Span.Style(sheet.Secondary, kx.Text("• "+ws)),
+					return ui.Box.Style(sheet.Row,
+						ui.Span.Style(sheet.Secondary, kx.Text("• "+ws)),
 					)
 				}),
 			),

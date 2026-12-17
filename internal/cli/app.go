@@ -11,8 +11,8 @@ import (
 	"github.com/masterkeysrd/kite/core/key"
 	"github.com/masterkeysrd/kite/kites"
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/kite/wind"
 	"github.com/masterkeysrd/tasksmith/api"
@@ -76,8 +76,8 @@ var AppContent = kx.FC("AppContent", func(_ kx.NoProps) kx.Node {
 	})
 
 	if onboardingReq != nil {
-		return term.Box(
-			term.BoxProps{
+		return ui.Box(
+			ui.BoxProps{
 				Key: "onboarding-" + strconv.FormatUint(onboardingReq.ID, 10),
 				Style: style.S().
 					FlexDirection(style.FlexColumn).
@@ -165,7 +165,7 @@ var ReplShell = kx.FC("ReplShell", func(_ kx.NoProps) kx.Node {
 		}
 	}, CtrlCTimeout, st, ctrlCPending)
 
-	return term.Box.Style(
+	return ui.Box.Style(
 		style.S().
 			FlexDirection(style.FlexColumn).
 			Width(style.Pct(100)),

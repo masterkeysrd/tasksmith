@@ -5,8 +5,8 @@ import (
 
 	"github.com/masterkeysrd/kite/kites"
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
@@ -166,7 +166,7 @@ var SlotContent = kx.FC("SlotContent", func(props SlotContentProps) kx.Node {
 		return nil
 	}
 
-	return term.Box(term.BoxProps{
+	return ui.Box(ui.BoxProps{
 		Key: active.ID,
 		Style: style.S().
 			FlexDirection(style.FlexColumn).

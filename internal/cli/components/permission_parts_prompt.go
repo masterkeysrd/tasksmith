@@ -6,8 +6,8 @@ import (
 
 	"github.com/masterkeysrd/kite/core/event"
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
@@ -153,7 +153,7 @@ var PermissionPartsPrompt = kx.FC("PermissionPartsPrompt", func(props Permission
 		})
 	}
 
-	return term.Box.Style(
+	return ui.Box.Style(
 		sheet.Panel,
 		PermissionHeader.Props(PermissionHeaderProps{
 			Request: props.Request,
@@ -161,7 +161,7 @@ var PermissionPartsPrompt = kx.FC("PermissionPartsPrompt", func(props Permission
 			Total:   len(uncovered),
 		}),
 		kx.If(coveredCount > 0, func() kx.Node {
-			return term.Box.Style(
+			return ui.Box.Style(
 				sheet.Row,
 				components.Badge.Props(components.BadgeProps{
 					Icon:  "✓",
@@ -175,10 +175,10 @@ var PermissionPartsPrompt = kx.FC("PermissionPartsPrompt", func(props Permission
 			Command:  currentPart.Command,
 		}),
 		kx.If(repeatHint != "", func() kx.Node {
-			return term.Box.Style(sheet.Row, term.Span.Style(sheet.Hint, kx.Text(repeatHint)))
+			return ui.Box.Style(sheet.Row, ui.Span.Style(sheet.Hint, kx.Text(repeatHint)))
 		}),
 		kx.If(reviewReason != "", func() kx.Node {
-			return term.Box.Style(sheet.Row, term.Span.Style(sheet.Muted, kx.Text(reviewReason)))
+			return ui.Box.Style(sheet.Row, ui.Span.Style(sheet.Muted, kx.Text(reviewReason)))
 		}),
 		PermissionUnsandboxedWarning.Props(PermissionUnsandboxedWarningProps{Request: props.Request}),
 		trail.Newline(1),
@@ -218,7 +218,7 @@ var PermissionPartsPrompt = kx.FC("PermissionPartsPrompt", func(props Permission
 			},
 		}),
 		kx.If(menuIndex >= 1 && menuIndex <= len(patterns), func() kx.Node {
-			return term.Span.Style(sheet.Inspection,
+			return ui.Span.Style(sheet.Inspection,
 				kx.Textf("Rule %s: %s", scopeTag, patterns[menuIndex-1]),
 			)
 		}),
@@ -262,9 +262,9 @@ var PermissionPartHighlight = kx.FC("PermissionPartHighlight", func(props Permis
 
 	cmdText := compactSingleLine(format.ShortenHomeInText(props.Command), maxPartCommandRunes)
 
-	return term.Box.Style(
+	return ui.Box.Style(
 		partsSheet.PartRow,
-		term.Span.Style(partsSheet.PartLabel, kx.Text(label)),
+		ui.Span.Style(partsSheet.PartLabel, kx.Text(label)),
 		kx.IfElseFn(props.ToolName == "bash",
 			func() kx.Node {
 				return components.ShellHighlight.Props(components.ShellHighlightProps{
@@ -274,7 +274,7 @@ var PermissionPartHighlight = kx.FC("PermissionPartHighlight", func(props Permis
 				})
 			},
 			func() kx.Node {
-				return term.Span.Style(partsSheet.Command, kx.Text(cmdText))
+				return ui.Span.Style(partsSheet.Command, kx.Text(cmdText))
 			},
 		),
 	)
@@ -308,22 +308,23 @@ var PermissionPartLine = kx.FC("PermissionPartLine", func(props PermissionPartLi
 
 	cmdText := compactSingleLine(format.ShortenHomeInText(part.Command), maxPartCommandRunes)
 
-	return term.Box.Style(
+	return ui.Box.Style(
 		sheet.Line,
-		term.Span.Style(markerStyle, kx.Text(marker)),
+		ui.Span.Style(markerStyle, kx.Text(marker)),
 		kx.IfElseFn(props.ToolName == "bash",
 			func() kx.Node {
-				return term.Span.Style(
-					sheet.Shell,
-					components.HighlightShellSpans(cmdText, scheme, baseColor)...,
-				)
+				return components.ShellHighlight.Props(components.ShellHighlightProps{
+					Command: cmdText,
+					Style:   sheet.Shell,
+					Base:    baseColor,
+				})
 			},
 			func() kx.Node {
-				return term.Span.Style(commandStyle, kx.Text(cmdText))
+				return ui.Span.Style(commandStyle, kx.Text(cmdText))
 			},
 		),
 		kx.If(note != "", func() kx.Node {
-			return term.Span.Style(sheet.Note, kx.Text(note))
+			return ui.Span.Style(sheet.Note, kx.Text(note))
 		}),
 	)
 })

@@ -4,8 +4,8 @@ import (
 	"strings"
 
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
@@ -107,18 +107,18 @@ var MessageSources = kx.FC("MessageSources", func(props MessageSourcesProps) kx.
 		WhiteSpace(style.WhiteSpacePreWrap).
 		OverflowWrap(style.OverflowWrapAnywhere)
 
-	return term.Box.Style(common.Column.Display(style.DisplayFlex),
+	return ui.Box.Style(common.Column.Display(style.DisplayFlex),
 		kx.If(strings.TrimSpace(props.Text) != "", func() kx.Node {
 			return uicomponents.Markdown.Props(uicomponents.MarkdownProps{Source: props.Text})
 		}),
-		term.Span.Style(common.Muted, kx.Text("Sources")),
+		ui.Span.Style(common.Muted, kx.Text("Sources")),
 		kx.Map(props.Citations, func(citation api.Annotation, i int) kx.Node {
 			label := citation.URL
 			if citation.Title != "" && citation.Title != citation.URL {
 				label = citation.Title + " · " + citation.URL
 			}
 
-			return term.Span.Style(source, kx.Textf("[%d] %s", i+1, label))
+			return ui.Span.Style(source, kx.Textf("[%d] %s", i+1, label))
 		}),
 	)
 })
@@ -177,9 +177,9 @@ var MessageThought = kx.FC("MessageThought", func(props MessageThoughtProps) kx.
 		prefix = "○ Thinking ("
 	}
 
-	return term.Box.Style(sheet.Row,
-		term.Span.Style(sheet.Label, kx.Text(prefix)),
-		term.Span.Style(sheet.Details, kx.Text(line)),
-		term.Span.Style(sheet.Label, kx.Text(")")),
+	return ui.Box.Style(sheet.Row,
+		ui.Span.Style(sheet.Label, kx.Text(prefix)),
+		ui.Span.Style(sheet.Details, kx.Text(line)),
+		ui.Span.Style(sheet.Label, kx.Text(")")),
 	)
 })

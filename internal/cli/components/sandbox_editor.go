@@ -7,8 +7,8 @@ import (
 	"strings"
 
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/api"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components/icon"
@@ -145,7 +145,7 @@ var SandboxPolicyPage = kx.FC("SandboxPolicyPage", func(p sandboxPageData) kx.No
 
 	return kx.Fragment(
 		sandboxStatusBanner(sheet, warnIcon, p.SessionMode, p.Response.Availability, p.Response.Restricted),
-		term.Box.Style(
+		ui.Box.Style(
 			style.S().MarginTop(1),
 			uicomponents.SettingList.Props(uicomponents.SettingListProps{
 				HeaderLabel:     "Setting",
@@ -177,9 +177,9 @@ var SandboxExcludedPage = kx.FC("SandboxExcludedPage", func(p sandboxPageData) k
 
 	return kx.Fragment(
 		kx.If(effExclusionsOff, func() kx.Node {
-			return term.Box(
-				term.BoxProps{},
-				term.Span.Style(
+			return ui.Box(
+				ui.BoxProps{},
+				ui.Span.Style(
 					sheet.Warn,
 					icon.Warning(),
 					kx.Text(` Inactive: "Allow unsandboxed" is off, so excluded commands still run sandboxed.`),
@@ -282,19 +282,19 @@ func sandboxStatusBanner(
 			Items:         []uicomponents.KVItem{{Label: "Active session", Value: session}, backend},
 		}),
 		kx.If(!avail.Available && (avail.Error != "" || avail.Remediation != ""), func() kx.Node {
-			return term.Box.Style(
+			return ui.Box.Style(
 				sheet.AlertBox,
 				uicomponents.Alert.Props(
 					uicomponents.AlertProps{
 						Tone: uicomponents.ToneWarning,
 					},
 					kx.If(avail.Error != "", func() kx.Node {
-						return term.Box(term.BoxProps{}, term.Span.Style(sheet.Muted, kx.Text("error: "+avail.Error)))
+						return ui.Box(ui.BoxProps{}, ui.Span.Style(sheet.Muted, kx.Text("error: "+avail.Error)))
 					}),
 					kx.If(avail.Remediation != "", func() kx.Node {
-						return term.Box(
-							term.BoxProps{},
-							term.Span.Style(sheet.Wrap, kx.Text("Fix: "+avail.Remediation)),
+						return ui.Box(
+							ui.BoxProps{},
+							ui.Span.Style(sheet.Wrap, kx.Text("Fix: "+avail.Remediation)),
 						)
 					}),
 				),

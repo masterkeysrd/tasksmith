@@ -10,9 +10,9 @@ import (
 
 	"github.com/masterkeysrd/kite/core/key"
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/backend"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
 
@@ -38,8 +38,8 @@ func TestMascotMark(t *testing.T) {
 		{mascotRight, [3]string{"▜████████▛", "█▛█▜", "▟▛▀▀▜▙"}},
 	} {
 		text := env.Render(
-			controller.Provider(st, term.Box.Style(style.S().Display(style.DisplayFlex).FlexDirection(style.FlexRow),
-				MascotMark.Props(MascotMarkProps{Pose: tt.pose}), term.Span(term.SpanProps{}, kx.Text("TaskSmith")),
+			controller.Provider(st, ui.Box.Style(style.S().Display(style.DisplayFlex).FlexDirection(style.FlexRow),
+				MascotMark.Props(MascotMarkProps{Pose: tt.pose}), ui.Span(ui.SpanProps{}, kx.Text("TaskSmith")),
 			)),
 		)
 
@@ -65,17 +65,17 @@ func TestAnimatedMascotRespondsToPromptInput(t *testing.T) {
 	fastMascotAnimation(t)
 	st := testStore(t)
 
-	initial := testutils.Render(t, controller.Provider(st, term.Box.Style(style.S().FlexDirection(style.FlexColumn),
+	initial := testutils.Render(t, controller.Provider(st, ui.Box.Style(style.S().FlexDirection(style.FlexColumn),
 		AnimatedMascot.Props(AnimatedMascotProps{IdleWait: 10 * time.Millisecond}),
-		term.Input(term.InputProps{ID: "prompt"}),
+		ui.Input(ui.InputProps{ID: "prompt"}),
 	)), 80, 24)
 	if !strings.Contains(initial, "◥██████████◣") {
 		t.Fatalf("missing startup T:\n%s", initial)
 	}
 
-	app := testutils.NewApp(t, controller.Provider(st, term.Box.Style(style.S().FlexDirection(style.FlexColumn),
+	app := testutils.NewApp(t, controller.Provider(st, ui.Box.Style(style.S().FlexDirection(style.FlexColumn),
 		AnimatedMascot.Props(AnimatedMascotProps{IdleWait: 10 * time.Millisecond}),
-		term.Input(term.InputProps{ID: "prompt"}),
+		ui.Input(ui.InputProps{ID: "prompt"}),
 	)), 80, 24)
 	doc := app.Engine().Document()
 	doc.Focus(doc.GetElementByID("prompt"))

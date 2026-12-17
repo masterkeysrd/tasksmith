@@ -7,8 +7,8 @@ import (
 	"github.com/masterkeysrd/kite/core/dom"
 	"github.com/masterkeysrd/kite/core/event"
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
@@ -205,13 +205,13 @@ var PermissionCommandPrompt = kx.FC("PermissionCommandPrompt", func(props Permis
 		})
 	}
 
-	return term.Box.Style(
+	return ui.Box.Style(
 		sheet.Panel,
 		PermissionHeader.Props(PermissionHeaderProps{Request: props.Request}),
 		kx.If(hasParts, func() kx.Node {
 			return kx.Fragment(
-				term.Box.Style(sheet.Row,
-					term.Span.Style(sheet.Secondary,
+				ui.Box.Style(sheet.Row,
+					ui.Span.Style(sheet.Secondary,
 						kx.Text(permissionPartsSummaryLine(props.Request.Parts)),
 					),
 				),
@@ -224,10 +224,10 @@ var PermissionCommandPrompt = kx.FC("PermissionCommandPrompt", func(props Permis
 			)
 		}),
 		kx.If(repeatHint != "", func() kx.Node {
-			return term.Box.Style(sheet.Row, term.Span.Style(sheet.Hint, kx.Text(repeatHint)))
+			return ui.Box.Style(sheet.Row, ui.Span.Style(sheet.Hint, kx.Text(repeatHint)))
 		}),
 		kx.If(reviewReason != "", func() kx.Node {
-			return term.Box.Style(sheet.Row, term.Span.Style(sheet.Muted, kx.Text(reviewReason)))
+			return ui.Box.Style(sheet.Row, ui.Span.Style(sheet.Muted, kx.Text(reviewReason)))
 		}),
 		PermissionUnsandboxedWarning.Props(PermissionUnsandboxedWarningProps{
 			Request: props.Request,
@@ -257,7 +257,7 @@ var PermissionCommandPrompt = kx.FC("PermissionCommandPrompt", func(props Permis
 			},
 		}),
 		kx.If(cursor.Index >= 1 && cursor.Index <= len(patterns), func() kx.Node {
-			return term.Span.Style(sheet.Inspection,
+			return ui.Span.Style(sheet.Inspection,
 				kx.Textf("Rule %s: %s", scopeTag, patterns[cursor.Index-1]),
 			)
 		}),
@@ -307,18 +307,18 @@ var PermissionHeader = kx.FC("PermissionHeader", func(props PermissionHeaderProp
 	description := format.ShortenHomeInText(permissionDescription(perm))
 
 	return kx.Fragment(
-		term.Box.Style(sheet.Header,
-			term.Span.Style(sheet.Title, kx.Text(title)),
+		ui.Box.Style(sheet.Header,
+			ui.Span.Style(sheet.Title, kx.Text(title)),
 			kx.If(props.Total > 1 && props.Step >= 0, func() kx.Node {
-				return term.Span.Style(sheet.Secondary,
+				return ui.Span.Style(sheet.Secondary,
 					kx.Textf("%d/%d", props.Step+1, props.Total),
 				)
 			}),
 		),
 		trail.Newline(1),
 		kx.If(description != "", func() kx.Node {
-			return term.Box.Style(sheet.Row,
-				term.Span.Style(sheet.Secondary, kx.Text(description)),
+			return ui.Box.Style(sheet.Row,
+				ui.Span.Style(sheet.Secondary, kx.Text(description)),
 			)
 		}),
 		PermissionSubtitle.Props(PermissionSubtitleProps{Request: perm}),
@@ -340,11 +340,11 @@ var PermissionCommandViewer = kx.FC("PermissionCommandViewer", func(props Permis
 	scheme := theme.UseTheme()
 	closeViewer := props.OnClose
 
-	return term.Box.Style(
+	return ui.Box.Style(
 		sheet.Panel,
 		components.ScrollViewer.Props(components.ScrollViewerProps{
 			Header: []kx.Node{
-				term.Span.Style(sheet.Title, kx.Text("Command preview")),
+				ui.Span.Style(sheet.Title, kx.Text("Command preview")),
 			},
 			OnClose: closeViewer,
 			Actions: []components.ScrollViewerAction{
@@ -357,13 +357,11 @@ var PermissionCommandViewer = kx.FC("PermissionCommandViewer", func(props Permis
 				{Key: "p/esc", Label: "Back to permission"},
 			},
 		},
-			term.Span.Style(sheet.CommandViewer,
-				components.HighlightShellSpans(
-					format.ShortenHomeInText(props.Command),
-					scheme,
-					scheme.Color.Text.Primary,
-				)...,
-			),
+			components.ShellHighlight.Props(components.ShellHighlightProps{
+				Command: format.ShortenHomeInText(props.Command),
+				Style:   sheet.CommandViewer,
+				Base:    scheme.Color.Text.Primary,
+			}),
 		),
 	)
 })
@@ -383,8 +381,8 @@ var PermissionUnsandboxedWarning = kx.FC(
 
 		return kx.Fragment(
 			trail.Newline(1),
-			term.Box.Style(sheet.Row,
-				term.Span.Style(sheet.Warning,
+			ui.Box.Style(sheet.Row,
+				ui.Span.Style(sheet.Warning,
 					icon.Warning(),
 					kx.Text(" UNSANDBOXED — runs directly on the host, outside the OS sandbox"),
 				),
@@ -407,7 +405,7 @@ var PermissionFeedback = kx.FC("PermissionFeedback", func(props PermissionFeedba
 	inputRef := kx.UseRef[dom.Element](nil)
 	trail.UseFocus(inputRef, trail.FocusOptions{AutoFocus: true, IsActive: true})
 
-	return term.Box.Style(sheet.FeedbackRow, term.Span.Style(sheet.FeedbackLabel, kx.Text("Feedback: ")),
+	return ui.Box.Style(sheet.FeedbackRow, ui.Span.Style(sheet.FeedbackLabel, kx.Text("Feedback: ")),
 		FeedbackInput.Props(FeedbackInputProps{
 			Ref:           inputRef,
 			Value:         text(),
@@ -428,7 +426,7 @@ type PermissionPartsSummaryProps struct {
 var PermissionPartsSummary = kx.FC("PermissionPartsSummary", func(props PermissionPartsSummaryProps) kx.Node {
 	sheet := styles.Use(NewPermissionPartsStyles)
 
-	return term.Box.Style(sheet.List,
+	return ui.Box.Style(sheet.List,
 		kx.Map(props.Parts, func(part api.PermissionPart, _ int) kx.Node {
 			return PermissionPartLine.Props(PermissionPartLineProps{
 				ToolName: props.ToolName,
@@ -456,15 +454,15 @@ var PermissionSubtitle = kx.FC("PermissionSubtitle", func(props PermissionSubtit
 		return nil
 	}
 
-	return term.Box.Style(
+	return ui.Box.Style(
 		sheet.Subtitle,
 		kx.If(
 			props.Request.ToolName != "",
-			func() kx.Node { return term.Span.Style(sheet.Tool, kx.Text(props.Request.ToolName)) },
+			func() kx.Node { return ui.Span.Style(sheet.Tool, kx.Text(props.Request.ToolName)) },
 		),
 		kx.If(
 			props.Request.ToolName != "" && targetText != "",
-			func() kx.Node { return term.Span.Style(sheet.Delimiter, kx.Text(" · ")) },
+			func() kx.Node { return ui.Span.Style(sheet.Delimiter, kx.Text(" · ")) },
 		),
 		kx.If(targetText != "", func() kx.Node {
 			if props.Request.ToolName == "bash" {
@@ -475,7 +473,7 @@ var PermissionSubtitle = kx.FC("PermissionSubtitle", func(props PermissionSubtit
 				})
 			}
 
-			return term.Span.Style(sheet.Target, kx.Text(targetText))
+			return ui.Span.Style(sheet.Target, kx.Text(targetText))
 		}),
 	)
 })

@@ -4,9 +4,9 @@ import (
 	"github.com/masterkeysrd/kite/core/dom"
 	"github.com/masterkeysrd/kite/core/event"
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/element"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
@@ -53,7 +53,7 @@ var FeedbackInput = kx.FC("FeedbackInput", func(props FeedbackInputProps) kx.Nod
 		props.OnValueChange(next)
 	}
 
-	return term.TextArea(term.TextAreaProps{
+	return ui.TextArea(ui.TextAreaProps{
 		Ref:           props.Ref,
 		Value:         props.Value,
 		Style:         sheet.Input,

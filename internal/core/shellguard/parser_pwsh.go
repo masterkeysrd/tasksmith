@@ -532,6 +532,7 @@ func (d pwshDialect) appendStmt(
 
 	case *pwshsyntax.FunctionDef:
 		chain.IsCompound = true
+
 		if s.Body != nil {
 			sub := d.parseScriptBlock(s.Body, src, depth)
 			chain.Pipelines = append(chain.Pipelines, sub.Pipelines...)
@@ -739,7 +740,7 @@ func (d pwshDialect) parseCommandExpr(
 	}
 
 	redirs := lowerPwshRedirections(ce.Redirections, src)
-	redirSubst, redirHasSubst, _ := d.extractSubstFromRedirections(ce.Redirections, src, depth)
+	redirSubst, redirHasSubst := d.extractSubstFromRedirections(ce.Redirections, src, depth)
 	substCmds = append(substCmds, redirSubst...)
 
 	if redirHasSubst {
@@ -794,11 +795,12 @@ func (d pwshDialect) parseCommand(cmd *pwshsyntax.Command, src string, depth int
 	unsafeDotNet := pwshHasUnsafeDotNet(cmd)
 	redirUnsafe := pwshRedirectionsUnsafe(cmd.Redirections)
 
-	substCmds, hasSubst, _ := d.extractSubstFromRedirections(cmd.Redirections, src, depth)
+	substCmds, hasSubst := d.extractSubstFromRedirections(cmd.Redirections, src, depth)
 
 	cmdName, hasStaticName := cmd.StaticName()
 
 	var argElems []pwshsyntax.CommandElement
+
 	if len(cmd.Elements) > 0 {
 		if hasStaticName {
 			argElems = cmd.Elements[1:]
@@ -1019,6 +1021,7 @@ func (d pwshDialect) extractSubstFromNode(
 			var subFlags pwshBlockFlags
 
 			d.appendStmts(&subChain, &subFlags, sub.Stmts, src, depth)
+
 			if subChain.IsCompound {
 				isCompound = true
 			}
@@ -1034,6 +1037,7 @@ func (d pwshDialect) extractSubstFromNode(
 			var subFlags pwshBlockFlags
 
 			d.appendStmts(&subChain, &subFlags, sub.Stmts, src, depth)
+
 			if subChain.IsCompound {
 				isCompound = true
 			}
@@ -1053,6 +1057,7 @@ func (d pwshDialect) extractSubstFromNode(
 			var subFlags pwshBlockFlags
 
 			d.appendStmt(&subChain, &subFlags, sub.Pipeline, src, depth)
+
 			if subChain.IsCompound {
 				isCompound = true
 			}
@@ -1096,29 +1101,24 @@ func (d pwshDialect) extractSubstFromRedirections(
 	redirs []*pwshsyntax.Redirection,
 	src string,
 	depth int,
-) ([]ParsedCommand, bool, bool) {
+) ([]ParsedCommand, bool) {
 	var cmds []ParsedCommand
 	var hasSubst bool
-	var isCompound bool
 
 	for _, r := range redirs {
 		if r == nil || r.Target == nil {
 			continue
 		}
 
-		sc, hs, ic := d.extractSubstFromNode(r.Target, src, depth)
+		sc, hs, _ := d.extractSubstFromNode(r.Target, src, depth)
 		cmds = append(cmds, sc...)
 
 		if hs {
 			hasSubst = true
 		}
-
-		if ic {
-			isCompound = true
-		}
 	}
 
-	return cmds, hasSubst, isCompound
+	return cmds, hasSubst
 }
 
 func pwshElementsToTokens(elems []pwshsyntax.CommandElement, src string) []pwshArgToken {
@@ -1615,7 +1615,8 @@ func pwshRedirectionTarget(r *pwshsyntax.Redirection, src string) (target string
 		return lit, false
 	}
 
-	if v, ok := r.Target.(*pwshsyntax.VariableExpr); ok && !v.Splat && v.Scope == "" && strings.EqualFold(v.Name, "null") {
+	if v, ok := r.Target.(*pwshsyntax.VariableExpr); ok &&
+		!v.Splat && v.Scope == "" && strings.EqualFold(v.Name, "null") {
 		return "$null", false
 	}
 

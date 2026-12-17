@@ -8,8 +8,8 @@ import (
 
 	"github.com/masterkeysrd/kite/core/dom"
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
@@ -374,9 +374,9 @@ var ModelAliasEditor = kx.FC("ModelAliasEditor", func(props ModelAliasEditorProp
 	}
 
 	return uicomponents.Panel.Props(uicomponents.PanelProps{
-		Header: term.Box.Style(
+		Header: ui.Box.Style(
 			sheet.Row.Gap(0, 1),
-			term.Span.Style(
+			ui.Span.Style(
 				sheet.Title,
 				kx.Text("Model aliases · "+props.Provider+"/"+props.ModelName),
 			),
@@ -390,7 +390,7 @@ var ModelAliasEditor = kx.FC("ModelAliasEditor", func(props ModelAliasEditorProp
 			{Label: "Manifest", Value: props.ManifestPath, Tone: uicomponents.ToneMuted, OmitEmpty: true},
 		}}),
 		kx.If(props.Loading, func() kx.Node {
-			return term.Span.Style(sheet.Muted, kx.Text("Loading alias assignments…"))
+			return ui.Span.Style(sheet.Muted, kx.Text("Loading alias assignments…"))
 		}),
 		kx.If(!props.Loading, func() kx.Node {
 			return kx.Fragment(
@@ -405,13 +405,13 @@ var ModelAliasEditor = kx.FC("ModelAliasEditor", func(props ModelAliasEditorProp
 					Cursor: cur - len(StandardModelAliases),
 				}),
 				kx.If(staged().inputOpen, func() kx.Node {
-					return term.Box.Style(
+					return ui.Box.Style(
 						sheet.Row,
-						term.Span.Style(
+						ui.Span.Style(
 							sheet.Title.WhiteSpace(style.WhiteSpacePre),
 							kx.Text("  @"),
 						),
-						term.Input(term.InputProps{
+						ui.Input(ui.InputProps{
 							Ref:   inputRef,
 							Value: staged().inputVal,
 							Style: sheet.Input,
@@ -426,7 +426,7 @@ var ModelAliasEditor = kx.FC("ModelAliasEditor", func(props ModelAliasEditorProp
 			)
 		}),
 		kx.If(props.Saving, func() kx.Node {
-			return term.Span.Style(sheet.Muted, kx.Text("Saving…"))
+			return ui.Span.Style(sheet.Muted, kx.Text("Saving…"))
 		}),
 	)
 })
@@ -440,8 +440,8 @@ type AliasChecklistSectionProps struct {
 var AliasChecklistSection = kx.FC("AliasChecklistSection", func(props AliasChecklistSectionProps) kx.Node {
 	s := styles.Use(NewModelAliasEditorStyles)
 
-	return term.Box.Style(s.Column.MarginTop(1),
-		term.Span.Style(s.Subtitle, kx.Text(props.Title)),
+	return ui.Box.Style(s.Column.MarginTop(1),
+		ui.Span.Style(s.Subtitle, kx.Text(props.Title)),
 		kx.Map(props.Rows, func(row aliasEditorRow, i int) kx.Node {
 			mark := "[ ]"
 			if row.checked {
@@ -463,15 +463,15 @@ var AliasChecklistSection = kx.FC("AliasChecklistSection", func(props AliasCheck
 				state = s.Warning
 			}
 
-			return term.Box.Style(s.ChecklistRow,
-				term.Span.Style(s.Gutter, kx.Text(gutter)),
-				term.Span.Style(s.Name.Bold(i == props.Cursor), kx.Text(label)),
-				term.Span.Style(s.Gutter, kx.Text("  ")),
-				term.Span.Style(state, kx.Text(row.state)),
+			return ui.Box.Style(s.ChecklistRow,
+				ui.Span.Style(s.Gutter, kx.Text(gutter)),
+				ui.Span.Style(s.Name.Bold(i == props.Cursor), kx.Text(label)),
+				ui.Span.Style(s.Gutter, kx.Text("  ")),
+				ui.Span.Style(state, kx.Text(row.state)),
 			)
 		}),
 		kx.If(len(props.Rows) == 0, func() kx.Node {
-			return term.Span.Style(s.Muted, kx.Text("  none"))
+			return ui.Span.Style(s.Muted, kx.Text("  none"))
 		}),
 	)
 })

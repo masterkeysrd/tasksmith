@@ -132,6 +132,7 @@ func (b *pwshScriptBuilder) command(cmd *pwshsyntax.Command) {
 		}
 	case scriptWrappers[name]:
 		b.add(text, &pcmd)
+
 		if len(pcmd.Args) > 0 {
 			b.absorbNested(b.dialect.ParseScript(strings.Join(pcmd.Args, " ")))
 		}

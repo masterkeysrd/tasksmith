@@ -7,8 +7,8 @@ import (
 	"github.com/masterkeysrd/kite/core/event"
 	"github.com/masterkeysrd/kite/kites"
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
@@ -57,7 +57,7 @@ type WarningsViewProps struct{ SlotID string }
 var WarningsView = kx.FC("WarningsView", func(props WarningsViewProps) kx.Node {
 	st := controller.Use()
 	sheet := styles.Use(NewWarningsViewStyles)
-	window := term.UseViewportSize()
+	window := ui.UseViewportSize()
 	warnings := state.UseWarnings()
 	cursor := uicomponents.UseCursor(len(warnings), 0)
 	selected, setSelected := kx.UseState(state.WarningItem{})
@@ -84,13 +84,13 @@ var WarningsView = kx.FC("WarningsView", func(props WarningsViewProps) kx.Node {
 		}
 	}, trail.InputOptions{IsActive: !inspecting})
 
-	title := term.Span.Style(
+	title := ui.Span.Style(
 		sheet.Heading,
 		kx.Textf("Warnings · %d unresolved", len(warnings)))
 	if inspecting {
 		return uicomponents.ScrollViewer.Props(uicomponents.ScrollViewerProps{
 			Header: []kx.Node{title},
-			Meta: []kx.Node{term.Span.Style(
+			Meta: []kx.Node{ui.Span.Style(
 				sheet.Meta, kx.Text("Source: "+detail.Source))},
 			MaxHeight: max(1, min(20, int(window.Height)-6)),
 			Bindings: []uicomponents.KeyBinding{
@@ -98,7 +98,7 @@ var WarningsView = kx.FC("WarningsView", func(props WarningsViewProps) kx.Node {
 				{Key: "esc", Label: "Back"},
 			},
 			OnClose: func() { setSelected(state.WarningItem{}) },
-		}, term.Span.Style(
+		}, ui.Span.Style(
 			sheet.Detail,
 			kx.Text(detail.Message)))
 	}
@@ -117,7 +117,7 @@ var WarningsView = kx.FC("WarningsView", func(props WarningsViewProps) kx.Node {
 		}
 	}
 
-	return term.Box.Style(sheet.Column,
+	return ui.Box.Style(sheet.Column,
 		title,
 		uicomponents.OptionList.Props(uicomponents.OptionListProps{
 			Options:    options,
@@ -213,7 +213,7 @@ func warningPreviewOption(
 	}
 
 	line := func(text string, sty style.Style) kx.Node {
-		return term.Box(term.BoxProps{}, term.Span.Style(sty,
+		return ui.Box(ui.BoxProps{}, ui.Span.Style(sty,
 			kx.Text(format.CompactSingleLine(text, width))))
 	}
 
@@ -228,8 +228,8 @@ func warningPreviewOption(
 
 	return uicomponents.Option{
 		Cells: []string{"", ""},
-		Icon:  term.Span.Style(sheet.Icon, icon.Warning()),
-		CellNodes: []kx.Node{nil, term.Box.Style(
+		Icon:  ui.Span.Style(sheet.Icon, icon.Warning()),
+		CellNodes: []kx.Node{nil, ui.Box.Style(
 			sheet.Preview, lines...)},
 	}
 }

@@ -7,8 +7,8 @@ import (
 	"time"
 
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components/icon"
@@ -87,12 +87,12 @@ var DaemonAlert = kx.FC("DaemonAlert", func(_ kx.NoProps) kx.Node {
 			Tone:         tone,
 			MarginBottom: 1,
 		},
-		term.Box.Style(sheet.Header,
-			term.Span.Style(
+		ui.Box.Style(sheet.Header,
+			ui.Span.Style(
 				title, kx.Text(line1Text)),
 		),
-		term.Box.Style(sheet.Header,
-			term.Span.Style(
+		ui.Box.Style(sheet.Header,
+			ui.Span.Style(
 				sheet.Detail, kx.Text(line2Text), detail),
 		),
 	)

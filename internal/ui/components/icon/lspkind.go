@@ -5,8 +5,8 @@ import (
 	"strings"
 
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
@@ -26,7 +26,7 @@ func LspKindIcon(kind string, t *theme.Scheme) (kx.Node, color.Color) {
 
 	g, col := lspKindGlyphAndColor(kind, t)
 
-	return term.Span.Style(style.S().Foreground(col), lspKindGlyph.Props(lspKindGlyphProps{Glyph: g})), col
+	return ui.Span.Style(style.S().Foreground(col), lspKindGlyph.Props(lspKindGlyphProps{Glyph: g})), col
 }
 
 func lspKindGlyphAndColor(kind string, t *theme.Scheme) (Glyph, color.Color) {

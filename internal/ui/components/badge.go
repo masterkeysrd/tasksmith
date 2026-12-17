@@ -4,8 +4,8 @@ import (
 	"strings"
 
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 )
 
@@ -29,7 +29,7 @@ type BadgeProps struct {
 var Badge = kx.FC("Badge", func(props BadgeProps) kx.Node {
 	s := styles.UseCommon()
 
-	return term.Span.Style(props.Tone.textStyle(s),
+	return ui.Span.Style(props.Tone.textStyle(s),
 		kx.Text(strings.TrimSpace(props.Icon+" "+props.Label)),
 	)
 })

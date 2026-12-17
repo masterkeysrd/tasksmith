@@ -9,8 +9,8 @@ import (
 	"github.com/masterkeysrd/kite/core/event"
 	"github.com/masterkeysrd/kite/core/key"
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -165,7 +165,7 @@ var ActionMenu = kx.FC("ActionMenu", func(props ActionMenuProps) kx.Node {
 		indentStr = strings.Repeat(" ", props.Indent)
 	}
 
-	return term.Box.Style(sheet.Menu, kx.Map(props.Items, func(item ActionMenuItem, i int) kx.Node {
+	return ui.Box.Style(sheet.Menu, kx.Map(props.Items, func(item ActionMenuItem, i int) kx.Node {
 		label := actionMenuDisplayLabel(i, item, props.Numbered)
 		prefix := "  "
 		row := unselectedStyle
@@ -181,16 +181,16 @@ var ActionMenu = kx.FC("ActionMenu", func(props ActionMenuProps) kx.Node {
 			row = pre
 		}
 
-		return term.Box.Style(sheet.Row,
-			term.Span.Style(pre, kx.Text(indentStr+prefix)),
-			term.Span.Style(row, kx.Text(label)),
+		return ui.Box.Style(sheet.Row,
+			ui.Span.Style(pre, kx.Text(indentStr+prefix)),
+			ui.Span.Style(row, kx.Text(label)),
 			kx.If(item.Badge != "", func() kx.Node {
 				badge := sheet.Badge
 				if item.BadgeStyle != nil {
 					badge = item.BadgeStyle.WhiteSpace(style.WhiteSpacePre)
 				}
 
-				return term.Span.Style(badge, kx.Text(item.Badge))
+				return ui.Span.Style(badge, kx.Text(item.Badge))
 			}),
 		)
 	}))

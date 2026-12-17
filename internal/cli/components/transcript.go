@@ -5,8 +5,8 @@ import (
 	"time"
 
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
@@ -26,7 +26,7 @@ var Transcript = kx.FC("Transcript", func(_ kx.NoProps) kx.Node {
 	})
 	items := state.UseTranscript(state.TranscriptState.SelectItems)
 
-	width := int(term.UseViewportSize().Width)
+	width := int(ui.UseViewportSize().Width)
 	hasScrollback := frozen && len(items) > 0
 	lastWidth := kx.UseRef(0)
 	latest := kx.UseRef(transcriptResizeSnapshot{})
@@ -112,7 +112,7 @@ var Transcript = kx.FC("Transcript", func(_ kx.NoProps) kx.Node {
 		}
 	}
 
-	return term.Box(term.BoxProps{
+	return ui.Box(ui.BoxProps{
 		Key: fmt.Sprintf("transcript-%d-%d", cleared().epoch, cleared().redraw),
 		Style: style.S().
 			FlexDirection(style.FlexColumn).

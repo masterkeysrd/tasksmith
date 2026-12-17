@@ -5,8 +5,8 @@ import (
 	"time"
 
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
@@ -129,28 +129,28 @@ var TasksBar = kx.FC("TasksBar", func(props TasksBarProps) kx.Node {
 			elapsed = format.Duration(time.Since(sub.CreatedAt).Truncate(time.Second))
 		}
 
-		subagentRow := term.Box.Style(
+		subagentRow := ui.Box.Style(
 			sheet.Row,
-			term.Span.Style(
+			ui.Span.Style(
 				sheet.Agent.Foreground(agentColor),
 				kx.Text("● "),
 			),
-			term.Span.Style(
+			ui.Span.Style(
 				sheet.Label,
 				kx.Text("Agent("),
 			),
-			term.Span.Style(
+			ui.Span.Style(
 				sheet.AgentName.Foreground(agentColor),
 				kx.Text(sub.Config.Agent),
 			),
-			term.Span.Style(
+			ui.Span.Style(
 				sheet.Title,
 				kx.Text(": "+title+")"),
 			),
 			SubagentModelBadge.Props(SubagentModelBadgeProps{Session: sub}),
-			term.Span.Style(
+			ui.Span.Style(
 				sheet.Activity, kx.Text(activity)),
-			term.Span.Style(
+			ui.Span.Style(
 				sheet.Elapsed,
 				kx.Text(" · "+elapsed),
 			),
@@ -179,17 +179,17 @@ var TasksBar = kx.FC("TasksBar", func(props TasksBarProps) kx.Node {
 		}
 
 		rowChildren := []kx.Node{
-			term.Span.Style(sheet.Dot, kx.Text("● ")),
-			term.Span.Style(sheet.Time, kx.Text("["+timeStr+"] ")),
-			term.Span.Style(sheet.Summary, kx.Text(summaryText)),
-			term.Span.Style(sheet.Status, kx.Text(string(t.Status))),
+			ui.Span.Style(sheet.Dot, kx.Text("● ")),
+			ui.Span.Style(sheet.Time, kx.Text("["+timeStr+"] ")),
+			ui.Span.Style(sheet.Summary, kx.Text(summaryText)),
+			ui.Span.Style(sheet.Status, kx.Text(string(t.Status))),
 		}
 
-		rows = append(rows, term.Box.Style(
+		rows = append(rows, ui.Box.Style(
 			sheet.Row, rowChildren...))
 	}
 
-	return term.Box.Style(
+	return ui.Box.Style(
 		sheet.Container, rows...)
 })
 

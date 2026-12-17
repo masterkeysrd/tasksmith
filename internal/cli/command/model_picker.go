@@ -7,8 +7,8 @@ import (
 	"strings"
 
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
@@ -227,9 +227,9 @@ var ModelEffortRow = kx.FC("ModelEffortRow", func(props ModelEffortRowProps) kx.
 		line = format.CompactSingleLine(line, props.Width-2)
 	}
 
-	return term.Box.Style(style.S().Margin(1, 0, 0, 0),
-		term.Box.Style(common.Row, term.Span.Style(common.Title, kx.Text(title))),
-		term.Box.Style(common.Row, term.Span.Style(common.Muted, kx.Text(line))),
+	return ui.Box.Style(style.S().Margin(1, 0, 0, 0),
+		ui.Box.Style(common.Row, ui.Span.Style(common.Title, kx.Text(title))),
+		ui.Box.Style(common.Row, ui.Span.Style(common.Muted, kx.Text(line))),
 	)
 })
 
@@ -304,10 +304,10 @@ var ModelQuotaDiagnosticRow = kx.FC("ModelQuotaDiagnosticRow", func(props ModelQ
 		}
 	}
 
-	return term.Box.Style(style.S().Margin(1, 0, 0, 0),
-		term.Box.Style(common.Row, term.Span.Style(tone, kx.Text(headline))),
+	return ui.Box.Style(style.S().Margin(1, 0, 0, 0),
+		ui.Box.Style(common.Row, ui.Span.Style(tone, kx.Text(headline))),
 		kx.If(hint != "", func() kx.Node {
-			return term.Box.Style(common.Row, term.Span.Style(common.Muted, kx.Text(hint)))
+			return ui.Box.Style(common.Row, ui.Span.Style(common.Muted, kx.Text(hint)))
 		}),
 	)
 })

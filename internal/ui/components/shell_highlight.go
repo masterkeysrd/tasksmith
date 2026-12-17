@@ -6,8 +6,8 @@ import (
 	"github.com/alecthomas/chroma/v3"
 	"github.com/alecthomas/chroma/v3/lexers"
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/internal/core/shell"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
@@ -31,7 +31,7 @@ var ShellHighlight = kx.FC("ShellHighlight", func(props ShellHighlightProps) kx.
 		base = scheme.Color.Text.Primary
 	}
 
-	return term.Span.Style(
+	return ui.Span.Style(
 		props.Style,
 		highlightShellSpans(props.Command, props.Flavor, scheme, base)...,
 	)
@@ -77,7 +77,7 @@ func renderHighlightSpans(
 			j++
 		}
 
-		spans = append(spans, term.Span.Style(resolveTokenStyle(scheme, kinds[i], base), kx.Text(cmd[i:j])))
+		spans = append(spans, ui.Span.Style(resolveTokenStyle(scheme, kinds[i], base), kx.Text(cmd[i:j])))
 		i = j
 	}
 
@@ -91,7 +91,7 @@ func highlightChromaFallback(
 	base color.Color,
 ) []kx.Node {
 	span := func(text string, kind chroma.TokenType) kx.Node {
-		return term.Span.Style(resolveTokenStyle(scheme, kind, base), kx.Text(text))
+		return ui.Span.Style(resolveTokenStyle(scheme, kind, base), kx.Text(text))
 	}
 
 	lexer := lexers.Get(lexerName)

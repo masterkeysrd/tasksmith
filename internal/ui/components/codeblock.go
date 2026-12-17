@@ -8,8 +8,8 @@ import (
 	"github.com/alecthomas/chroma/v3"
 	"github.com/alecthomas/chroma/v3/lexers"
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
@@ -116,7 +116,7 @@ var CodeBlock = kx.FC("CodeBlock", func(props CodeBlockProps) kx.Node {
 		content := highlightedCode(&sheet, t, lang, codeStr, props.Wrap)
 		code := sheet.Code.When(props.Wrap, sheet.WrapCode).When(props.Compact, sheet.Compact)
 
-		codeContainer := term.Box.Style(code, content...)
+		codeContainer := ui.Box.Style(code, content...)
 		if props.ShowLineNumbers {
 			codeContainer = NumberedCode.Props(NumberedCodeProps{
 				Sheet: &sheet,
@@ -125,11 +125,11 @@ var CodeBlock = kx.FC("CodeBlock", func(props CodeBlockProps) kx.Node {
 			}, content...)
 		}
 
-		return term.Box.Style(wrapper,
+		return ui.Box.Style(wrapper,
 			kx.If(!props.HideHeader, func() kx.Node {
-				return term.Box.Style(sheet.Title,
-					term.Span(term.SpanProps{}, kx.Text(strings.ToUpper(lang))),
-					term.Span(term.SpanProps{}, kx.Text("READONLY")),
+				return ui.Box.Style(sheet.Title,
+					ui.Span(ui.SpanProps{}, kx.Text(strings.ToUpper(lang))),
+					ui.Span(ui.SpanProps{}, kx.Text("READONLY")),
 				)
 			}),
 			codeContainer,
@@ -184,14 +184,14 @@ var NumberedCode = kx.FCC("NumberedCode", func(p NumberedCodeProps, contentNodes
 	gutterText := gutterBuilder.String()
 	separatorText := sepBuilder.String()
 
-	return term.Box.Style(p.Sheet.Row,
-		term.Box.Style(gutterStyle,
+	return ui.Box.Style(p.Sheet.Row,
+		ui.Box.Style(gutterStyle,
 			kx.Text(gutterText),
 		),
-		term.Box.Style(separatorStyle,
+		ui.Box.Style(separatorStyle,
 			kx.Text(separatorText),
 		),
-		term.Box.Style(codeBoxStyle,
+		ui.Box.Style(codeBoxStyle,
 			contentNodes...,
 		),
 	)
@@ -211,7 +211,7 @@ func highlightedCode(sheet *CodeBlockStyles, t *theme.Scheme, lang, codeStr stri
 	iterator, err := lexer.Tokenise(codeStr)
 
 	if err != nil {
-		return []kx.Node{term.Span.Style(sheet.Token.When(wrap, sheet.WrapToken), kx.Text(codeStr))}
+		return []kx.Node{ui.Span.Style(sheet.Token.When(wrap, sheet.WrapToken), kx.Text(codeStr))}
 	}
 	token := sheet.Token.When(wrap, sheet.WrapToken)
 	var currentType chroma.TokenType
@@ -221,7 +221,7 @@ func highlightedCode(sheet *CodeBlockStyles, t *theme.Scheme, lang, codeStr stri
 	flushCurrent := func() {
 		if hasPending {
 			tokenStyle := token.Merge(resolveTokenStyle(t, currentType, t.Color.Text.Primary))
-			contentNodes = append(contentNodes, term.Span.Style(tokenStyle,
+			contentNodes = append(contentNodes, ui.Span.Style(tokenStyle,
 				kx.Text(currentText.String()),
 			))
 			currentText.Reset()

@@ -4,7 +4,7 @@ import (
 	"strings"
 
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
@@ -78,7 +78,7 @@ var ExitPlanToolWidget = kx.FC("ExitPlanToolWidget", func(props MessageToolProps
 			PrefixColor: scheme.Color.Text.Secondary,
 			Wrap:        true,
 			Nodes: []kx.Node{
-				term.Span.Style(
+				ui.Span.Style(
 					sheet.WrappedDetail, kx.Text(subline)),
 			},
 		}

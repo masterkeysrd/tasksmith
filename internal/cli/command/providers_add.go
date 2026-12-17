@@ -11,8 +11,8 @@ import (
 	"github.com/masterkeysrd/kite/core/dom"
 	"github.com/masterkeysrd/kite/core/event"
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
@@ -467,12 +467,12 @@ var ProviderAddForm = kx.FC("ProviderAddForm", func(props ProviderAddFormProps) 
 			labelStyle = sheet.FieldFocused
 		}
 
-		return term.Box.Style(
+		return ui.Box.Style(
 			sheet.InputRow,
-			term.Span.Style(sheet.Prompt, kx.Text(gutter)),
-			term.Span.Style(labelStyle, kx.Text(label)),
+			ui.Span.Style(sheet.Prompt, kx.Text(gutter)),
+			ui.Span.Style(labelStyle, kx.Text(label)),
 			kx.If(focused && hint != "", func() kx.Node {
-				return term.Span.Style(sheet.FieldHint, kx.Text("   "+hint))
+				return ui.Span.Style(sheet.FieldHint, kx.Text("   "+hint))
 			}),
 		)
 	}
@@ -485,13 +485,13 @@ var ProviderAddForm = kx.FC("ProviderAddForm", func(props ProviderAddFormProps) 
 	) kx.Node {
 		errText := cur.fieldErrs[keyName]
 
-		return term.Box.Style(
+		return ui.Box.Style(
 			sheet.FieldGroup,
 			renderFieldHeader(field, label, ""),
-			term.Box.Style(
+			ui.Box.Style(
 				sheet.InputRow,
-				term.Span.Style(sheet.FieldLabel, kx.Text("  ")),
-				term.Input(term.InputProps{
+				ui.Span.Style(sheet.FieldLabel, kx.Text("  ")),
+				ui.Input(ui.InputProps{
 					ID:               "provider-add-" + keyName,
 					Name:             keyName,
 					Value:            val,
@@ -506,10 +506,10 @@ var ProviderAddForm = kx.FC("ProviderAddForm", func(props ProviderAddFormProps) 
 				}),
 			),
 			kx.If(errText != "", func() kx.Node {
-				return term.Box.Style(
+				return ui.Box.Style(
 					sheet.InputRow,
-					term.Span.Style(sheet.FieldLabel, kx.Text("  ")),
-					term.Span.Style(sheet.Error, kx.Text(errText)),
+					ui.Span.Style(sheet.FieldLabel, kx.Text("  ")),
+					ui.Span.Style(sheet.Error, kx.Text(errText)),
 				)
 			}),
 		)
@@ -546,19 +546,19 @@ var ProviderAddForm = kx.FC("ProviderAddForm", func(props ProviderAddFormProps) 
 			Error:    cur.rootErr,
 			Bindings: bindings,
 		},
-		term.Box.Style(
+		ui.Box.Style(
 			sheet.Body,
 			kx.If(subtitle != "", func() kx.Node {
-				return term.Box.Style(sheet.Row, term.Span.Style(sheet.Subtitle, kx.Text(subtitle)))
+				return ui.Box.Style(sheet.Row, ui.Span.Style(sheet.Subtitle, kx.Text(subtitle)))
 			}),
-			term.Box.Style(
+			ui.Box.Style(
 				sheet.FieldGroup,
 				renderFieldHeader(addFieldScope, "Scope", "(←/→ to change)"),
-				term.Box.Style(
+				ui.Box.Style(
 					sheet.InputRow,
-					term.Span.Style(sheet.FieldLabel, kx.Text("  ")),
-					term.Button(
-						term.ButtonProps{
+					ui.Span.Style(sheet.FieldLabel, kx.Text("  ")),
+					ui.Button(
+						ui.ButtonProps{
 							Ref:      firstRef,
 							Disabled: saving,
 							Style:    sheet.OptionControl,
@@ -575,20 +575,20 @@ var ProviderAddForm = kx.FC("ProviderAddForm", func(props ProviderAddFormProps) 
 								}
 							},
 						},
-						term.Box.Style(
+						ui.Box.Style(
 							sheet.OptionRow,
 							kx.Map(scopeOptions, func(opt struct{ id, label string }, _ int) kx.Node {
 								if opt.id == props.Scope {
 									if scopeFocused {
-										return term.Span.Style(sheet.OptionFocused, kx.Text("◀ ["+opt.label+"] ▶"))
+										return ui.Span.Style(sheet.OptionFocused, kx.Text("◀ ["+opt.label+"] ▶"))
 									}
 
-									return term.Span.Style(sheet.OptionActive, kx.Text("["+opt.label+"]"))
+									return ui.Span.Style(sheet.OptionActive, kx.Text("["+opt.label+"]"))
 								}
 
-								return term.Span.Style(sheet.OptionMuted, kx.Text(opt.label))
+								return ui.Span.Style(sheet.OptionMuted, kx.Text(opt.label))
 							}),
-							term.Span.Style(sheet.OptionMuted, kx.Text("("+scopePath+")")),
+							ui.Span.Style(sheet.OptionMuted, kx.Text("("+scopePath+")")),
 						),
 					),
 				),
@@ -613,14 +613,14 @@ var ProviderAddForm = kx.FC("ProviderAddForm", func(props ProviderAddFormProps) 
 						},
 					),
 					kx.If(isCustom, func() kx.Node {
-						return term.Box.Style(
+						return ui.Box.Style(
 							sheet.FieldGroup,
 							renderFieldHeader(addFieldType, "Provider type", "(←/→ to change)"),
-							term.Box.Style(
+							ui.Box.Style(
 								sheet.InputRow,
-								term.Span.Style(sheet.FieldLabel, kx.Text("  ")),
-								term.Button(
-									term.ButtonProps{
+								ui.Span.Style(sheet.FieldLabel, kx.Text("  ")),
+								ui.Button(
+									ui.ButtonProps{
 										Disabled: saving,
 										Style:    sheet.OptionControl,
 										OnFocus:  func(*event.FocusEvent) { setFocused(addFieldType) },
@@ -640,18 +640,18 @@ var ProviderAddForm = kx.FC("ProviderAddForm", func(props ProviderAddFormProps) 
 											}
 										},
 									},
-									term.Box.Style(
+									ui.Box.Style(
 										sheet.OptionRow,
 										kx.Map(providerAddCustomTypes, func(pt string, _ int) kx.Node {
 											if pt == cur.provType {
 												if typeFocused {
-													return term.Span.Style(sheet.OptionFocused, kx.Text("◀ ["+pt+"] ▶"))
+													return ui.Span.Style(sheet.OptionFocused, kx.Text("◀ ["+pt+"] ▶"))
 												}
 
-												return term.Span.Style(sheet.OptionActive, kx.Text("["+pt+"]"))
+												return ui.Span.Style(sheet.OptionActive, kx.Text("["+pt+"]"))
 											}
 
-											return term.Span.Style(sheet.OptionMuted, kx.Text(pt))
+											return ui.Span.Style(sheet.OptionMuted, kx.Text(pt))
 										}),
 									),
 								),
@@ -712,7 +712,7 @@ var ProviderAddForm = kx.FC("ProviderAddForm", func(props ProviderAddFormProps) 
 				)
 			}),
 			kx.If(saving, func() kx.Node {
-				return term.Box.Style(
+				return ui.Box.Style(
 					sheet.FieldGroup,
 					components.Spinner.Props(components.SpinnerProps{Text: "Creating provider…"}),
 				)

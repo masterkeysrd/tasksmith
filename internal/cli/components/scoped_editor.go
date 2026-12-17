@@ -4,8 +4,8 @@ import (
 	"strings"
 
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/strutils"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
@@ -66,7 +66,7 @@ type ScopedEditorShellProps struct {
 // and close footer bindings.
 var ScopedEditorShell = kx.FC("ScopedEditorShell", func(props ScopedEditorShellProps) kx.Node {
 	sheet := styles.Use(NewScopedEditorShellStyles)
-	winSize := term.UseViewportSize()
+	winSize := ui.UseViewportSize()
 	scopeIndex, setScopeIndex := kx.UseState(0)
 
 	activeScope := api.ScopeProject
@@ -127,7 +127,7 @@ var ScopedEditorShell = kx.FC("ScopedEditorShell", func(props ScopedEditorShellP
 	}
 
 	return uicomponents.Tabs.Props(uicomponents.TabsProps{
-		Header:      term.Box(term.BoxProps{}, term.Span.Style(sheet.Title, kx.Text(title))),
+		Header:      ui.Box(ui.BoxProps{}, ui.Span.Style(sheet.Title, kx.Text(title))),
 		Error:       props.ErrorMessage,
 		ArrowKeys:   true,
 		SwitchHint:  "←/→",
@@ -168,7 +168,7 @@ var scopedFileHeaderView = kx.FC("ScopedFileHeader", func(props scopedFileHeader
 		line, _ = strutils.TruncateLine(line, props.Width, "…")
 	}
 
-	return term.Box(term.BoxProps{}, term.Span.Style(sheet.Muted, kx.Text(line)))
+	return ui.Box(ui.BoxProps{}, ui.Span.Style(sheet.Muted, kx.Text(line)))
 })
 
 // ScopedTabMeta formats the tab-strip metadata showing the active scope and

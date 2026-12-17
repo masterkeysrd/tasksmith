@@ -10,8 +10,8 @@ import (
 
 	"github.com/masterkeysrd/kite/kites"
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
@@ -105,7 +105,7 @@ var OnboardingWizard = kx.FC("OnboardingWizard", func(props OnboardingWizardProp
 			SetError: setTrustError,
 		})
 		if trustError() != "" {
-			content = kx.Fragment(term.Span.Style(
+			content = kx.Fragment(ui.Span.Style(
 				sheet.Error, kx.Text(trustError())), content)
 		}
 	case StepProviderSrc:
@@ -155,7 +155,7 @@ var OnboardingWizard = kx.FC("OnboardingWizard", func(props OnboardingWizardProp
 		content = nil
 	}
 
-	return term.Box.Style(
+	return ui.Box.Style(
 		sheet.Root,
 		frame,
 		content,
@@ -237,20 +237,20 @@ var WizardHeader = kx.FC("WizardHeader", func(props WizardHeaderProps) kx.Node {
 		}
 
 		return kx.Fragment(
-			kx.If(i > 0, func() kx.Node { return term.Span.Style(sheet.PreMuted, kx.Text(" ─ ")) }),
-			term.Span.Style(dotStyle.WhiteSpace(style.WhiteSpacePre), kx.Text(dot)),
-			term.Span.Style(labelStyle, kx.Text(c.label)),
+			kx.If(i > 0, func() kx.Node { return ui.Span.Style(sheet.PreMuted, kx.Text(" ─ ")) }),
+			ui.Span.Style(dotStyle.WhiteSpace(style.WhiteSpacePre), kx.Text(dot)),
+			ui.Span.Style(labelStyle, kx.Text(c.label)),
 		)
 	})
 
-	return term.Box.Style(
+	return ui.Box.Style(
 		sheet.Header,
 		AnimatedMascot.Props(AnimatedMascotProps{IdleWait: mascotIdleWait}),
-		term.Box.Style(
+		ui.Box.Style(
 			sheet.Column,
-			term.Box(term.BoxProps{}, term.Span.Style(sheet.Title, kx.Text("TaskSmith setup"))),
-			term.Box(term.BoxProps{}, term.Span.Style(sheet.Muted, kx.Text(shortPath))),
-			term.Box.Style(sheet.Row, breadcrumbs),
+			ui.Box(ui.BoxProps{}, ui.Span.Style(sheet.Title, kx.Text("TaskSmith setup"))),
+			ui.Box(ui.BoxProps{}, ui.Span.Style(sheet.Muted, kx.Text(shortPath))),
+			ui.Box.Style(sheet.Row, breadcrumbs),
 		),
 	)
 })
@@ -427,9 +427,9 @@ var ProviderPickStep = kx.FC("ProviderPickStep", func(props ProviderPickStepProp
 		{"project", "Project"},
 	}
 
-	scopeStrip := term.Box.Style(
+	scopeStrip := ui.Box.Style(
 		sheet.ScopeStrip,
-		term.Span.Style(sheet.PreMuted, kx.Text("Scope: ")),
+		ui.Span.Style(sheet.PreMuted, kx.Text("Scope: ")),
 		kx.Map(scopes, func(sc struct{ id, label string }, i int) kx.Node {
 			text := sc.label
 			sty := sheet.PreMuted
@@ -440,11 +440,11 @@ var ProviderPickStep = kx.FC("ProviderPickStep", func(props ProviderPickStepProp
 			}
 
 			return kx.Fragment(
-				kx.If(i > 0, func() kx.Node { return term.Span.Style(sheet.PreMuted, kx.Text(" · ")) }),
-				term.Span.Style(sty, kx.Text(text)),
+				kx.If(i > 0, func() kx.Node { return ui.Span.Style(sheet.PreMuted, kx.Text(" · ")) }),
+				ui.Span.Style(sty, kx.Text(text)),
 			)
 		}),
-		term.Span.Style(sheet.PreMuted, kx.Text("   (tab to switch)")),
+		ui.Span.Style(sheet.PreMuted, kx.Text("   (tab to switch)")),
 	)
 
 	return Picker.Props(PickerProps{
@@ -755,9 +755,9 @@ var AttributionStep = kx.FC("AttributionStep", func(props AttributionStepProps) 
 		options = []uicomponents.Option{disableOpt, enableOpt}
 	}
 
-	headerNode := term.Box.Style(
+	headerNode := ui.Box.Style(
 		sheet.Summary,
-		term.Box.Style(sheet.Row, term.Span.Style(sheet.Muted, kx.Text("Preview when enabled:"))),
+		ui.Box.Style(sheet.Row, ui.Span.Style(sheet.Muted, kx.Text("Preview when enabled:"))),
 		uicomponents.KVList.Props(uicomponents.KVListProps{
 			Indent: 2,
 			Items: []uicomponents.KVItem{
@@ -966,25 +966,25 @@ var ReviewStep = kx.FC("ReviewStep", func(props ReviewStepProps) kx.Node {
 			Error:    writeError(),
 			Bindings: bindings,
 		},
-		term.Box.Style(
+		ui.Box.Style(
 			sheet.Summary,
 			uicomponents.KVList.Props(uicomponents.KVListProps{
 				Indent: 2,
 				Items:  kvItems,
 			}),
-			term.Box.Style(
+			ui.Box.Style(
 				sheet.FileSection,
-				term.Box.Style(sheet.Row, term.Span.Style(sheet.Muted, kx.Text("Files to update:"))),
+				ui.Box.Style(sheet.Row, ui.Span.Style(sheet.Muted, kx.Text("Files to update:"))),
 				kx.Map(changes, func(change reviewChange, _ int) kx.Node {
-					return term.Box.Style(
+					return ui.Box.Style(
 						sheet.Row,
-						term.Span.Style(change.tone.WhiteSpace(style.WhiteSpacePre), kx.Text("  "+change.prefix)),
-						term.Span.Style(sheet.Primary, kx.Text(change.text)),
+						ui.Span.Style(change.tone.WhiteSpace(style.WhiteSpacePre), kx.Text("  "+change.prefix)),
+						ui.Span.Style(sheet.Primary, kx.Text(change.text)),
 					)
 				}),
 			),
 			kx.If(isSaving, func() kx.Node {
-				return term.Box.Style(
+				return ui.Box.Style(
 					sheet.FileSection,
 					Spinner.Props(SpinnerProps{Text: "Saving configuration…"}),
 				)
