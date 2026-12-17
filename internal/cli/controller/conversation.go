@@ -545,11 +545,41 @@ func (acc *conversationAccumulator) addPendingCommand(id, cmd string) {
 
 		return
 	}
+	acc.markParentTurnLocked()
 	acc.status = uistate.StreamRunning
 	acc.sessionStatus = api.StatusExecuting
 	acc.pendingCommandID = id
 	acc.pendingCommand = cmd
 	acc.publishLocked()
+}
+
+func (acc *conversationAccumulator) filterActiveQueueLocked(items []api.QueueItem) []api.QueueItem {
+	if len(items) == 0 {
+		return nil
+	}
+
+	var activeUserID string
+	if acc.pendingUser != nil {
+		activeUserID = acc.pendingUser.ID
+	}
+
+	if acc.pendingCommandID == "" && activeUserID == "" {
+		return slices.Clone(items)
+	}
+
+	filtered := make([]api.QueueItem, 0, len(items))
+	for _, item := range items {
+		if item.ID != "" && (item.ID == acc.pendingCommandID || item.ID == activeUserID) {
+			continue
+		}
+		filtered = append(filtered, item)
+	}
+
+	if len(filtered) == 0 {
+		return nil
+	}
+
+	return filtered
 }
 
 func (acc *conversationAccumulator) cancelPendingUser(id string, err error) {

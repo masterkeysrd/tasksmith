@@ -265,3 +265,86 @@ func TestREPLPromptAndSlashCommands(t *testing.T) {
 		t.Errorf("expected no resume message on draft session exit, got:\n%s", bufDraft.String())
 	}
 }
+
+func TestREPLDirectCommandNotShownInQueueWhileRunning(t *testing.T) {
+	d := driver.New(t, testEnv, driver.WithGatewayPool(&driver.FakeLLM{}))
+	c := d.Daemon().Client()
+
+	wsDir := d.Env().Workspace().Dir()
+	if _, err := workspace.EnsureMetadata(wsDir, version.Get()); err != nil {
+		t.Fatal(err)
+	}
+
+	sess, err := c.CreateSession(context.Background(), api.CreateSessionRequest{
+		Title: "Direct Command Queue Test",
+	})
+	if err != nil {
+		t.Fatalf("CreateSession: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+
+	b := mock.New(100, 24)
+
+	var seenExecuting bool
+	var seenQueuedWhileExecuting string
+
+	go func() {
+		if !waitForMockCondition(ctx, func() bool {
+			return b.LastFrame().Surface != nil && strings.Contains(composerText(testutils.SurfaceText(b)), ">")
+		}) {
+			return
+		}
+
+		// Enter bash mode with '!' and type a command that runs for 500ms.
+		for _, r := range "!sleep 0.5" {
+			b.PostEvent(&backend.RawKeyEvent{Code: r, Text: string(r)})
+		}
+
+		if !waitForMockCondition(ctx, func() bool {
+			return strings.Contains(composerText(testutils.SurfaceText(b)), "sleep 0.5")
+		}) {
+			return
+		}
+
+		b.PostEvent(&backend.RawKeyEvent{Code: key.KeyEnter})
+
+		// Watch frames while the command executes.
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) && ctx.Err() == nil {
+			txt := testutils.SurfaceText(b)
+			if strings.Contains(txt, "Executing") {
+				seenExecuting = true
+
+				if strings.Contains(txt, "edit queued") {
+					seenQueuedWhileExecuting = txt
+				}
+			} else if seenExecuting {
+				break
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+
+		for _, r := range "/exit" {
+			b.PostEvent(&backend.RawKeyEvent{Code: r, Text: string(r)})
+		}
+		time.Sleep(50 * time.Millisecond)
+		b.PostEvent(&backend.RawKeyEvent{Code: key.KeyEnter})
+	}()
+
+	if _, err := d.TUI().Run(ctx, cli.Options{
+		SessionID: sess.ID,
+		Backend:   b,
+	}); err != nil {
+		t.Fatalf("repl run failed: %v", err)
+	}
+
+	if !seenExecuting {
+		t.Fatal("expected to observe command executing")
+	}
+
+	if seenQueuedWhileExecuting != "" {
+		t.Fatalf("command remained in queue while executing:\n%s", seenQueuedWhileExecuting)
+	}
+}

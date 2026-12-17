@@ -131,6 +131,9 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 			if p.Entry.Kind == api.TimelineKindCommand {
 				acc.pendingCommand = ""
 				acc.pendingCommandID = ""
+				acc.queue = slices.DeleteFunc(acc.queue, func(item api.QueueItem) bool {
+					return item.ID == p.Entry.ID
+				})
 				acc.publishLocked()
 				acc.appendTimeline(p.Entry)
 
@@ -406,7 +409,7 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 		if acc.sessionID != "" && p.SessionID != acc.sessionID {
 			return
 		}
-		acc.queue = slices.Clone(p.Queue)
+		acc.queue = acc.filterActiveQueueLocked(p.Queue)
 		acc.publishLocked()
 
 	case api.EventCompleted:

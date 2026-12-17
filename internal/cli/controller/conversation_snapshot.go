@@ -404,7 +404,7 @@ func (s *Controller) SeedQueue(items []api.QueueItem) {
 func (acc *conversationAccumulator) SeedQueue(items []api.QueueItem) {
 	acc.mu.Lock()
 	defer acc.mu.Unlock()
-	acc.queue = slices.Clone(items)
+	acc.queue = acc.filterActiveQueueLocked(items)
 	acc.publishLocked()
 }
 

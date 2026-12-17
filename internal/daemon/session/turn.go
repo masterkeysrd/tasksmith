@@ -122,22 +122,55 @@ func (s *Session) sendWithUserIntent(ctx context.Context, req api.SendRequest, u
 			return fmt.Errorf("%w: cannot specify both message and command", ErrInvalidConfig)
 		}
 
-		if err := s.enqueueItem(queueItem{
-			ID:      id,
-			Kind:    api.QueueKindCommand,
-			Command: cmd,
-		}); err != nil {
-			return err
+		item := queueItem{
+			ID:        id,
+			Kind:      api.QueueKindCommand,
+			Command:   cmd,
+			CreatedAt: time.Now().UTC(),
 		}
+		if item.ID == "" {
+			item.ID = uuid.NewString()
+		}
+
 		s.Lock()
+		if s.closing {
+			s.Unlock()
+			return context.Canceled
+		}
+		s.queue = append(s.queue, item)
 		running := s.Running
+		waiting := s.waitingForInteractionLocked()
+
+		published := running || waiting
+		if published {
+			s.publishQueueLocked()
+		}
 		s.Unlock()
 
 		if running {
 			return nil
 		}
 
-		return s.startTurn(harness.Input{})
+		err := s.startTurn(harness.Input{})
+		if errors.Is(err, ErrSessionRunning) {
+			if !published {
+				s.Lock()
+				s.publishQueueLocked()
+				s.Unlock()
+			}
+
+			return nil
+		}
+
+		if err == nil && !published {
+			s.Lock()
+			if !s.Running && len(s.visibleQueueLocked()) > 0 {
+				s.publishQueueLocked()
+			}
+			s.Unlock()
+		}
+
+		return err
 	}
 
 	var blocks []message.Block
@@ -317,6 +350,7 @@ func (s *Session) Cancel(ctx context.Context) error {
 		s.deferredReplyText = ""
 	}
 	hadVisibleQueue := len(s.visibleQueueLocked()) > 0
+
 	s.queue = slices.DeleteFunc(s.queue, func(it queueItem) bool {
 		if isSubagent {
 			return true
@@ -324,13 +358,10 @@ func (s *Session) Cancel(ctx context.Context) error {
 
 		return it.Kind == api.QueueKindMessage || it.Kind == api.QueueKindCommand
 	})
-	s.Unlock()
-
 	if hadVisibleQueue {
-		s.publisher.Publish(api.SessionStreamTopic(s.ID), api.QueueUpdatedEvent{
-			SessionID: s.ID,
-		})
+		s.publishQueueLocked()
 	}
+	s.Unlock()
 
 	for _, ch := range children {
 		if isSubagent || ch.IsCommandDelegated() {
@@ -413,6 +444,13 @@ func (s *Session) visibleQueueLocked() []api.QueueItem {
 	return vis
 }
 
+func (s *Session) publishQueueLocked() {
+	s.publisher.Publish(api.SessionStreamTopic(s.ID), api.QueueUpdatedEvent{
+		SessionID: s.ID,
+		Queue:     s.visibleQueueLocked(),
+	})
+}
+
 func (s *Session) enqueueItem(item queueItem) error {
 	if item.ID == "" && !uuid.Validate(item.ID) {
 		item.ID = uuid.NewString()
@@ -422,7 +460,6 @@ func (s *Session) enqueueItem(item queueItem) error {
 		item.CreatedAt = time.Now().UTC()
 	}
 
-	var vis []api.QueueItem
 	s.Lock()
 	if s.closing {
 		s.Unlock()
@@ -430,18 +467,10 @@ func (s *Session) enqueueItem(item queueItem) error {
 	}
 	s.queue = append(s.queue, item)
 
-	isVisible := item.Kind == api.QueueKindMessage || item.Kind == api.QueueKindCommand
-	if isVisible {
-		vis = s.visibleQueueLocked()
+	if item.Kind == api.QueueKindMessage || item.Kind == api.QueueKindCommand {
+		s.publishQueueLocked()
 	}
 	s.Unlock()
-
-	if isVisible {
-		s.publisher.Publish(api.SessionStreamTopic(s.ID), api.QueueUpdatedEvent{
-			SessionID: s.ID,
-			Queue:     vis,
-		})
-	}
 
 	return nil
 }
@@ -528,13 +557,8 @@ func (s *Session) PopQueue() []api.QueueItem {
 	}
 
 	s.queue = remaining
-	vis := s.visibleQueueLocked()
+	s.publishQueueLocked()
 	s.Unlock()
-
-	s.publisher.Publish(api.SessionStreamTopic(s.ID), api.QueueUpdatedEvent{
-		SessionID: s.ID,
-		Queue:     vis,
-	})
 
 	return popped
 }
@@ -564,13 +588,8 @@ func (s *Session) PopCommand() (id, command string, ok bool) {
 	}
 	item := s.queue[0]
 	s.queue = s.queue[1:]
-	vis := s.visibleQueueLocked()
+	s.publishQueueLocked()
 	s.Unlock()
-
-	s.publisher.Publish(api.SessionStreamTopic(s.ID), api.QueueUpdatedEvent{
-		SessionID: s.ID,
-		Queue:     vis,
-	})
 
 	return item.ID, item.Command, true
 }
@@ -598,18 +617,10 @@ func (s *Session) PopMessages() []message.Message {
 		popped = append(popped, item)
 	}
 
-	var vis []api.QueueItem
 	if hadMessage {
-		vis = s.visibleQueueLocked()
+		s.publishQueueLocked()
 	}
 	s.Unlock()
-
-	if hadMessage {
-		s.publisher.Publish(api.SessionStreamTopic(s.ID), api.QueueUpdatedEvent{
-			SessionID: s.ID,
-			Queue:     vis,
-		})
-	}
 
 	if len(popped) == 0 {
 		return nil
@@ -1173,11 +1184,7 @@ func (s *Session) enqueueWithPendingRelease(msg message.Message, releasePending 
 	s.forkMu.RLock()
 	defer s.forkMu.RUnlock()
 
-	var (
-		vis      []api.QueueItem
-		canStart bool
-		enqueued bool
-	)
+	var canStart bool
 	s.Lock()
 	if releasePending && s.pendingDeliveries > 0 {
 		s.pendingDeliveries--
@@ -1185,21 +1192,13 @@ func (s *Session) enqueueWithPendingRelease(msg message.Message, releasePending 
 
 	if !s.closing {
 		s.queue = append(s.queue, item)
-		enqueued = true
 
 		if item.Kind == api.QueueKindMessage || item.Kind == api.QueueKindCommand {
-			vis = s.visibleQueueLocked()
+			s.publishQueueLocked()
 		}
 		canStart = !s.Running && !s.waitingForInteractionLocked()
 	}
 	s.Unlock()
-
-	if enqueued && (item.Kind == api.QueueKindMessage || item.Kind == api.QueueKindCommand) {
-		s.publisher.Publish(api.SessionStreamTopic(s.ID), api.QueueUpdatedEvent{
-			SessionID: s.ID,
-			Queue:     vis,
-		})
-	}
 
 	if canStart {
 		_ = s.startTurn(harness.Input{})

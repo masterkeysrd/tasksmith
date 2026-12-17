@@ -2947,3 +2947,57 @@ func TestCompletionTimelineEntriesLiveAndResume(t *testing.T) {
 		t.Fatalf("inFlightTurnStart = %v, want zero for between-turn completion markers", got)
 	}
 }
+
+func TestConversationQueueFiltersActiveCommandAndMarksParentTurn(t *testing.T) {
+	uiStore := testStore(t)
+	acc := uiStore.conversation
+	acc.setSessionID("sess-cmd-queue")
+
+	uiStore.Session.Update(kites.Bind((*uistate.SessionState).UpsertSubagent, api.Session{
+		ID:       "sub-1",
+		ParentID: "sess-cmd-queue",
+		Title:    "/review",
+		Status:   api.StatusThinking,
+		Config:   api.SessionConfig{Agent: "main"},
+	}))
+
+	// 1. Sending a direct command while idle marks the parent turn active.
+	acc.addPendingCommand("cmd-active", "go test ./...")
+
+	st := uiStore.FlushStreamSnapshot()
+	if st.PendingCommand != "go test ./..." {
+		t.Fatalf("expected PendingCommand 'go test ./...', got %q", st.PendingCommand)
+	}
+
+	if st.Delegated {
+		t.Fatal("expected direct command not to render as delegated subagent wait")
+	}
+
+	// 2. A stale QueueUpdatedEvent referencing the active command must not show it in Queue,
+	// while genuinely queued follow-up items remain visible.
+	acc.applyEvent(api.Event{
+		Type: api.EventQueueUpdated,
+		Payload: api.QueueUpdatedEvent{
+			SessionID: "sess-cmd-queue",
+			Queue: []api.QueueItem{
+				{ID: "cmd-active", Kind: api.QueueKindCommand, Command: "go test ./..."},
+				{ID: "cmd-next", Kind: api.QueueKindCommand, Command: "git status"},
+			},
+		},
+	})
+
+	st = uiStore.FlushStreamSnapshot()
+	if len(st.Queue) != 1 || st.Queue[0].ID != "cmd-next" {
+		t.Fatalf("expected active command filtered out of Queue, got %+v", st.Queue)
+	}
+
+	// 3. SeedQueue also filters out the active command.
+	acc.SeedQueue([]api.QueueItem{
+		{ID: "cmd-active", Kind: api.QueueKindCommand, Command: "go test ./..."},
+	})
+
+	st = uiStore.FlushStreamSnapshot()
+	if len(st.Queue) != 0 {
+		t.Fatalf("expected empty Queue after SeedQueue with only active command, got %+v", st.Queue)
+	}
+}

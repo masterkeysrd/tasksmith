@@ -110,6 +110,7 @@ func (s *Controller) startSessionStreamWatcher(lc *sessionLifecycle, sessionID s
 							s.conversation.reconcilePermissions(sess.PendingPermissions)
 							s.conversation.SeedQuestions(sess.PendingQuestions)
 							s.conversation.SeedPlanReviews(sess.PendingPlanReviews)
+							s.SeedQueue(sess.Queue)
 							s.conversation.ReconcileStreamStatus(sess)
 						}
 						since = resyncSince
@@ -501,10 +502,7 @@ func (s *Controller) resyncDaemonState(ctx context.Context, c *client.Client, lc
 		}
 		s.conversation.SeedQuestions(sess.PendingQuestions)
 		s.conversation.SeedPlanReviews(sess.PendingPlanReviews)
-
-		if len(sess.Queue) > 0 {
-			s.SeedQueue(sess.Queue)
-		}
+		s.SeedQueue(sess.Queue)
 
 		if len(sess.Todos) > 0 {
 			s.SeedTodos(sess.Todos)

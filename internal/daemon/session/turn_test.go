@@ -955,3 +955,45 @@ func TestQueueItemAttachmentsAndSlashCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestSessionImmediateCommandDoesNotPublishQueuedItem(t *testing.T) {
+	ctx := t.Context()
+	cfg := sessionConfig(t)
+	pub := &testPublisher{}
+	cfg.Publisher = pub
+
+	var (
+		sess   *session.Session
+		popped string
+	)
+
+	cfg.Harness = streamHarness{run: func(_ context.Context) error {
+		if _, cmd, ok := sess.PopCommand(); ok {
+			popped = cmd
+		}
+
+		return nil
+	}}
+
+	sess = openSession(t, cfg)
+	pub.reset()
+
+	cmdID := uuid.NewString()
+	if err := sess.Send(ctx, api.SendRequest{ID: cmdID, Command: "echo hi"}); err != nil {
+		t.Fatalf("Send command: %v", err)
+	}
+
+	if err := sess.Wait(ctx); err != nil {
+		t.Fatalf("Wait: %v", err)
+	}
+
+	if popped != "echo hi" {
+		t.Fatalf("expected popped command 'echo hi', got %q", popped)
+	}
+
+	for _, ev := range pub.recorded() {
+		if qe, ok := ev.(api.QueueUpdatedEvent); ok && len(qe.Queue) > 0 {
+			t.Fatalf("immediate command on idle session must not publish non-empty QueueUpdatedEvent, got %+v", qe)
+		}
+	}
+}

@@ -693,10 +693,7 @@ func (s *Controller) SwitchSession(sessionID string) {
 		}
 		s.conversation.SeedQuestions(loaded.PendingQuestions)
 		s.conversation.SeedPlanReviews(loaded.PendingPlanReviews)
-
-		if len(loaded.Queue) > 0 {
-			s.SeedQueue(loaded.Queue)
-		}
+		s.SeedQueue(loaded.Queue)
 
 		if len(loaded.Todos) > 0 {
 			s.SeedTodos(loaded.Todos)

@@ -495,3 +495,28 @@ func TestActiveStreamDelegatedSpinnerLabel(t *testing.T) {
 		t.Fatalf("delegated turn must not render as local thinking, got: %q", txt)
 	}
 }
+
+func TestActiveStreamDirectCommandHidesUnrelatedTodoActiveText(t *testing.T) {
+	st := testStore(t)
+	render := renderComponent(t, st, 100)
+
+	st.SeedTodos([]api.TodoItem{
+		{Content: "Task 43A", ActiveText: "Waiting for task 43A agent", Status: "in_progress"},
+	})
+	st.ApplyEvent(api.Event{
+		Type: api.EventCommandStarted,
+		Payload: api.CommandStartedEvent{
+			ID:      "cmd-1",
+			Command: "go test ./...",
+		},
+	})
+
+	txt := render(ActiveStream())
+	if !strings.Contains(txt, "! go test ./...") || !strings.Contains(txt, "Executing...") {
+		t.Fatalf("expected direct command and Executing... spinner, got:\n%s", txt)
+	}
+
+	if strings.Contains(txt, "Waiting for task 43A agent") {
+		t.Fatalf("direct command spinner must not show unrelated agent todo active_text, got:\n%s", txt)
+	}
+}

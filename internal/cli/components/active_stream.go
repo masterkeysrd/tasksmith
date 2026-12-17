@@ -115,6 +115,11 @@ var ActiveStream = kx.FC("ActiveStream", func(_ kx.NoProps) kx.Node {
 
 	activeText := activeTodoText(todos)
 
+	spinnerActiveText := activeText
+	if pendingCmd != "" {
+		spinnerActiveText = ""
+	}
+
 	if streaming && !waitingPerm {
 		var spinnerText string
 		if delegated {
@@ -125,7 +130,7 @@ var ActiveStream = kx.FC("ActiveStream", func(_ kx.NoProps) kx.Node {
 				SpinnerProps{
 					Text:       spinnerText,
 					Status:     status,
-					ActiveText: activeText,
+					ActiveText: spinnerActiveText,
 					StartedAt:  turn.StartedAt,
 					Input:      turn.input(totals),
 					Output:     turn.output(totals),
