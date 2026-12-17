@@ -96,6 +96,12 @@ var (
 	SyncGlyph = Glyph{Nerd: "⟳", Unicode: "⟳", ASCII: "~"}
 	// CircleOutlineGlyph is the mode-aware glyph used for idle or disconnected indicators.
 	CircleOutlineGlyph = Glyph{Nerd: "○", Unicode: "○", ASCII: "o"}
+	// TodoPendingGlyph is the mode-aware glyph used for pending checklist items.
+	TodoPendingGlyph = Glyph{Nerd: "󰄱", Unicode: "□", ASCII: "-"}
+	// TodoActiveGlyph is the mode-aware glyph used for in-progress checklist items.
+	TodoActiveGlyph = Glyph{Nerd: "󰄮", Unicode: "■", ASCII: "*"}
+	// TodoDoneGlyph is the mode-aware glyph used for completed checklist items.
+	TodoDoneGlyph = Glyph{Nerd: "󰄲", Unicode: "✓", ASCII: "+"}
 )
 
 var (
@@ -111,6 +117,12 @@ var (
 	Sync = iconFC("IconSync", SyncGlyph)
 	// CircleOutline is an idle/disconnected circle icon.
 	CircleOutline = iconFC("IconCircleOutline", CircleOutlineGlyph)
+	// TodoPending is a pending checklist item icon.
+	TodoPending = iconFC("IconTodoPending", TodoPendingGlyph)
+	// TodoActive is an in-progress checklist item icon.
+	TodoActive = iconFC("IconTodoActive", TodoActiveGlyph)
+	// TodoDone is a completed checklist item icon.
+	TodoDone = iconFC("IconTodoDone", TodoDoneGlyph)
 	// ChevronRight is a right-pointing chevron.
 	ChevronRight = iconFC("IconChevronRight", Glyph{Nerd: "▶", Unicode: "▸", ASCII: ">"})
 	// ChevronDown is a down-pointing chevron.

@@ -10,6 +10,7 @@ import (
 	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
+	"github.com/masterkeysrd/tasksmith/internal/ui/components/icon"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
@@ -187,24 +188,25 @@ type ChecklistRowProps struct {
 
 var ChecklistRow = kx.FC("ChecklistRow", func(props ChecklistRowProps) kx.Node {
 	sheet := styles.Use(NewActiveStreamStyles)
-	marker := "◻ "
+	mode := icon.UseMode()
+	glyph := icon.TodoPendingGlyph
 	markerStyle := sheet.PendingMarker
 	contentStyle := sheet.Secondary
 
 	switch props.Item.Status {
 	case "in_progress":
-		marker = "◼ "
+		glyph = icon.TodoActiveGlyph
 		markerStyle = sheet.ActiveMarker
 		contentStyle = sheet.Title
 	case "completed":
-		marker = "✔ "
+		glyph = icon.TodoDoneGlyph
 		markerStyle = sheet.DoneMarker
 		contentStyle = sheet.Muted
 	}
 
 	return ui.Box.Style(sheet.Row,
 		ui.Span.Style(sheet.PendingMarker, kx.Text(props.Prefix)),
-		ui.Span.Style(markerStyle, kx.Text(marker)),
+		ui.Span.Style(markerStyle, kx.Text(glyph.For(mode)+" ")),
 		ui.Span.Style(contentStyle, kx.Text(props.Item.Content)),
 	)
 })

@@ -8,6 +8,7 @@ import (
 	"github.com/masterkeysrd/kite/kites"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
+	"github.com/masterkeysrd/tasksmith/internal/ui/components/icon"
 )
 
 func TestActiveStreamNilWhenIdle(t *testing.T) {
@@ -222,13 +223,42 @@ func TestActiveStreamPinnedChecklistWhileIdle(t *testing.T) {
 		t.Fatalf("expected header with count, got %q", got)
 	}
 
-	if !strings.Contains(got, "⎿") || !strings.Contains(got, "◼ Implement todos tool") {
+	if !strings.Contains(got, "⎿") || !strings.Contains(got, "󰄮 Implement todos tool") {
 		t.Fatalf("expected row 1 with ⎿ and in_progress marker, got %q", got)
 	}
 
-	if !strings.Contains(got, "◻ Run unit tests") {
+	if !strings.Contains(got, "󰄱 Run unit tests") {
 		t.Fatalf("expected row 2 with pending marker, got %q", got)
 	}
+
+	t.Cleanup(func() { icon.SetMode(icon.ModeNerd) })
+
+	// Completed + in_progress + pending icons adapt across icon modes
+	st.SeedTodos([]api.TodoItem{
+		{Content: "Done task", Status: "completed"},
+		{Content: "Active task", Status: "in_progress"},
+		{Content: "Pending task", Status: "pending"},
+	})
+
+	icon.SetMode(icon.ModeUnicode)
+
+	got = render(ActiveStream())
+	if !strings.Contains(got, "✓ Done task") ||
+		!strings.Contains(got, "■ Active task") ||
+		!strings.Contains(got, "□ Pending task") {
+		t.Fatalf("expected unicode checklist icons, got %q", got)
+	}
+
+	icon.SetMode(icon.ModeASCII)
+
+	got = render(ActiveStream())
+	if !strings.Contains(got, "+ Done task") ||
+		!strings.Contains(got, "* Active task") ||
+		!strings.Contains(got, "- Pending task") {
+		t.Fatalf("expected ascii checklist icons, got %q", got)
+	}
+
+	icon.SetMode(icon.ModeNerd)
 
 	// 2. Mark all as completed -> pinned checklist hides automatically
 	st.SeedTodos([]api.TodoItem{
@@ -298,11 +328,11 @@ func TestActiveStreamStreamingSpinnerWithActiveTextAndChecklist(t *testing.T) {
 		t.Fatalf("expected spinner with active text 'Thinking (Implementing todos tool)...', got %q", got)
 	}
 
-	if !strings.Contains(got, "⎿") || !strings.Contains(got, "◼ Implement todos tool") {
+	if !strings.Contains(got, "⎿") || !strings.Contains(got, "󰄮 Implement todos tool") {
 		t.Fatalf("expected checklist row 1 underneath spinner, got %q", got)
 	}
 
-	if !strings.Contains(got, "◻ Run unit tests") {
+	if !strings.Contains(got, "󰄱 Run unit tests") {
 		t.Fatalf("expected checklist row 2 underneath spinner, got %q", got)
 	}
 }
