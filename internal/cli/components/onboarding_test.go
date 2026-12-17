@@ -828,12 +828,14 @@ func TestOnboardingCustomProviderStepAndReview(t *testing.T) {
 		36,
 	)
 
-	// Initial focus indicator sits exclusively on Name.
+	// Initial focus indicator sits exclusively on Name and renders no box borders.
 	initial := app.Text()
 	if !strings.Contains(initial, "❯ Name") ||
 		strings.Contains(initial, "❯ Provider type") ||
-		strings.Contains(initial, "◀ [openai] ▶") {
-		t.Fatalf("expected initial focus indicator on Name only:\n%s", initial)
+		strings.Contains(initial, "◀ [openai] ▶") ||
+		strings.Contains(initial, "┌") ||
+		strings.Contains(initial, "└") {
+		t.Fatalf("expected borderless form with initial focus on Name only:\n%s", initial)
 	}
 
 	// Empty submit validates name.
@@ -858,9 +860,20 @@ func TestOnboardingCustomProviderStepAndReview(t *testing.T) {
 		t.Fatalf("expected Right arrow to update focused provider type:\n%s", onAnthropic)
 	}
 
-	onEndpoint := app.Press(key.Key{Code: key.KeyTab})
+	onEndpoint := app.Press(key.Key{Code: key.KeyDown})
 	if !strings.Contains(onEndpoint, "❯ Endpoint") || strings.Contains(onEndpoint, "◀ [anthropic] ▶") {
-		t.Fatalf("expected focus indicator to move to Endpoint:\n%s", onEndpoint)
+		t.Fatalf("expected Down arrow to move focus to Endpoint:\n%s", onEndpoint)
+	}
+
+	// Up / Ctrl+P and Ctrl+N also move focus between form fields.
+	backToType := app.Press(key.Key{Code: 'p', Mod: key.ModCtrl})
+	if !strings.Contains(backToType, "❯ Provider type") {
+		t.Fatalf("expected Ctrl+P to move focus back to Provider type:\n%s", backToType)
+	}
+
+	onEndpoint = app.Press(key.Key{Code: 'n', Mod: key.ModCtrl})
+	if !strings.Contains(onEndpoint, "❯ Endpoint") {
+		t.Fatalf("expected Ctrl+N to move focus to Endpoint:\n%s", onEndpoint)
 	}
 
 	app.Type("https://proxy.example.com/v1")

@@ -294,13 +294,13 @@ New entries inherit available limits, capabilities, supported reasoning settings
 
 ### Adding a Provider
 
-`a` / `n` first lists the built-in presets (with auth and model count) plus `Custom provider…`; `Esc` returns to the browser. Regular providers show a field form — `Scope` (Workspace or User), `Name`, `Type` (custom only), `Endpoint`, `Auth env var`, `API key` (masked as `•` while preserving the raw value for submission), and `Create provider`. Tab between fields and type directly; touched fields validate inline when focus leaves them as well as on submit, and Enter in a text field submits the form.
+`a` / `n` first lists the built-in presets (with auth method, model count, and a `✓ configured` badge when already installed) plus `Custom provider…` (filterable); `Esc` returns to the browser. Regular providers show a borderless field form with a moving `❯` focus indicator — `Scope` (`Workspace` or `User`, switched with `←/→`), `Name`, `Provider type` (custom only: `openai`, `anthropic`, `google-genai`, `ollama`, `typesafe`, switched with `←/→`), `Endpoint`, `Auth env var`, and `API key` (masked as `•` while preserving the raw value for submission). Tab between fields, validate slug/URL inline on submit, and press `Enter` to create (locking inputs with an animated spinner while saving).
 
 [Keyboard shortcuts](./keybindings.md#adding-a-provider).
 
-For Codex, Claude Code, and GitHub Copilot, the form only shows `Scope` and `Create provider`. These browser-only presets use fixed names, types, and OAuth settings; endpoint, auth env var, and API key overrides are rejected. After creating the preset, [sign in](#provider-sign-in-login) if needed. Adding a browser-only preset does not check live connectivity.
+For Codex, Claude Code, and GitHub Copilot, the form only shows `Scope`. These browser-only presets use fixed names, types, and OAuth settings; endpoint, auth env var, and API key overrides are rejected. When an OAuth provider needs sign-in, `/providers` transitions straight into the [sign-in](#provider-sign-in-login) screen after creating it. Adding a browser-only preset does not check live connectivity.
 
-For regular providers, the daemon writes the manifest, stores any supplied key **exclusively** in the scope's `.env` (`~/.config/tasksmith/.env` or `<workspace-root>/.env`, with `.env` added to `.gitignore` in Workspace scope), references it from the manifest as `${env:<NAME>_API_KEY}`, and reloads the workspace. The CLI then reports catalog visibility (`Added provider <name> (Active) · N catalog models visible`).
+For regular providers, the daemon writes the manifest, stores any supplied key **exclusively** in the scope's `.env` (`~/.config/tasksmith/.env` or `<workspace-root>/.env`, with `.env` added to `.gitignore` in Workspace scope), references it from the manifest as `${env:<NAME>_API_KEY}`, and reloads the workspace. `/providers` then opens the newly created provider's model manager with the catalog visibility notice (`Added provider <name> (Ready) · N catalog models visible`).
 
 ## Model Alias Editor (`F2`)
 

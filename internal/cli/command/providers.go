@@ -76,6 +76,7 @@ var ProvidersScreen = kx.FC("ProvidersScreen", func(props ProvidersScreenProps) 
 	st := controller.Use()
 	nav := flight.UseNavigation()
 	c := st.Client()
+	cache := queries.UseCache()
 
 	setEnabled := queries.UseSetProviderEnabled()
 	saveModels := queries.UseUpdateProviderModels()
@@ -207,16 +208,24 @@ var ProvidersScreen = kx.FC("ProvidersScreen", func(props ProvidersScreenProps) 
 		})
 	case providersPaneAdd:
 		return ProvidersAddPane.Props(ProvidersAddPaneProps{
-			Busy:   busy() != "",
-			Client: c,
-			OnBack: back,
+			Busy:     busy() != "",
+			Client:   c,
+			Existing: providers,
+			OnBack:   back,
 			OnCreated: func(created api.WorkspaceProvider, verdict string) {
-				st.Slot.Update(kites.Bind((*state.SlotState).Remove, props.SlotID))
-				st.AppendCommandOutput(
-					"/providers",
-					"Added provider "+created.Name+" ("+providerStatusLabel(created.Status)+")"+verdict+".",
-				)
+				queries.SetProvidersData(cache, c, upsertWorkspaceProvider(providers, created))
+				refetchProviders()
 				st.AppendSkippedPresetAliasNotices(created.SkippedPresetAliases)
+				setNotice(
+					"Added provider " + created.Name + " (" + providerStatusLabel(created.Status) + ")" + verdict + ".",
+				)
+
+				if created.AuthType == "oauth2" && !created.HasKey {
+					nav.Replace(providerRoute{pane: providersPaneAuth, provider: created.Name})
+					return
+				}
+
+				nav.Replace(providerRoute{pane: providersPaneModels, provider: created.Name})
 			},
 		})
 	case providersPaneAlias:
@@ -405,6 +414,18 @@ var ProviderStatusBadge = kx.FC("ProviderStatusBadge", func(props ProviderStatus
 
 	return uicomponents.Badge.Props(badge)
 })
+
+func upsertWorkspaceProvider(list []api.WorkspaceProvider, created api.WorkspaceProvider) []api.WorkspaceProvider {
+	next := slices.Clone(list)
+	for i, existing := range next {
+		if existing.Name == created.Name {
+			next[i] = created
+			return next
+		}
+	}
+
+	return append(next, created)
+}
 
 func providerStatusLabel(status string) string {
 	switch status {

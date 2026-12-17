@@ -91,7 +91,7 @@ func NewOnboardingCredentialsStyles(s *theme.Scheme) OnboardingCredentialsStyles
 			Flex(1).
 			MinWidth(style.Cells(0)),
 		Prompt:      prompt,
-		TypeControl: style.S(),
+		TypeControl: style.S().Border(false).Padding(0),
 		TypeRow: common.Row.
 			Display(style.DisplayFlex).
 			FlexWrap(style.FlexWrapOn).
@@ -543,6 +543,7 @@ var CustomProviderCredentialsStep = kx.FC(
 		})
 		cur := draftState()
 
+		focusMgr := trail.UseFocusManager()
 		firstRef := kx.UseRef[dom.Element](nil)
 		trail.UseFocus(firstRef, trail.FocusOptions{AutoFocus: true, IsActive: true})
 
@@ -601,6 +602,14 @@ var CustomProviderCredentialsStep = kx.FC(
 
 		handleKey := func(ke *event.KeyEvent) {
 			switch {
+			case ke.MatchString("down", "ctrl+n"):
+				ke.PreventDefault()
+				ke.StopPropagation()
+				focusMgr.FocusNext()
+			case ke.MatchString("up", "ctrl+p"):
+				ke.PreventDefault()
+				ke.StopPropagation()
+				focusMgr.FocusPrevious()
 			case ke.MatchString("enter"):
 				ke.PreventDefault()
 				ke.StopPropagation()
@@ -613,7 +622,7 @@ var CustomProviderCredentialsStep = kx.FC(
 		}
 
 		bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
-			{Hint: "tab/shift+tab", Label: "Next/previous field"},
+			{Hint: "↑/↓ or tab", Label: "Navigate"},
 			{Hint: "←/→", Label: "Type"},
 			{Hint: "enter", Label: "Continue"},
 			{
@@ -677,7 +686,7 @@ var CustomProviderCredentialsStep = kx.FC(
 						Style:            sheet.Input,
 						OnValueChange:    onChange,
 						OnFocus:          func(*event.FocusEvent) { setFocused(field) },
-						OnKeyDown:        handleKey,
+						OnKeyDownCapture: handleKey,
 					}),
 				),
 			)
@@ -728,14 +737,14 @@ var CustomProviderCredentialsStep = kx.FC(
 							term.ButtonProps{
 								Style:   sheet.TypeControl,
 								OnFocus: func(*event.FocusEvent) { setFocused(customFieldType) },
-								OnPress: func() { cycleType(1) },
-								OnKeyDown: func(ke *event.KeyEvent) {
+								OnClick: func(*event.MouseEvent) { cycleType(1) },
+								OnKeyDownCapture: func(ke *event.KeyEvent) {
 									switch {
 									case ke.MatchString("left", "h"):
 										ke.PreventDefault()
 										ke.StopPropagation()
 										cycleType(-1)
-									case ke.MatchString("right", "l"):
+									case ke.MatchString("right", "l", "space"):
 										ke.PreventDefault()
 										ke.StopPropagation()
 										cycleType(1)

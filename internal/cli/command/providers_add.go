@@ -1,13 +1,15 @@
 package command
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/masterkeysrd/kite/core/dom"
 	"github.com/masterkeysrd/kite/core/event"
-	"github.com/masterkeysrd/kite/form"
 	kx "github.com/masterkeysrd/kite/kitex"
 	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
@@ -21,27 +23,94 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
+const (
+	customProviderPresetRow  = "__custom"
+	providerAddOllamaDefault = "http://localhost:11434"
+)
+
+var (
+	providerAddCustomTypes = []string{
+		"openai",
+		"anthropic",
+		"google-genai",
+		"ollama",
+		"typesafe",
+	}
+	providerAddSlugPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
+)
+
 type ProvidersAddStyles struct {
 	styles.Common
-	Control style.Style
-	Input   style.Style
+	Body          style.Style
+	FieldGroup    style.Style
+	FieldLabel    style.Style
+	FieldFocused  style.Style
+	FieldHint     style.Style
+	InputRow      style.Style
+	Input         style.Style
+	Prompt        style.Style
+	OptionControl style.Style
+	OptionRow     style.Style
+	OptionActive  style.Style
+	OptionFocused style.Style
+	OptionMuted   style.Style
+	Subtitle      style.Style
 }
 
 func NewProvidersAddStyles(s *theme.Scheme) ProvidersAddStyles {
 	common := styles.NewCommon(s)
-	common.Column = common.Column.Display(style.DisplayFlex).Width(style.Pct(100))
-	control := common.Primary.Focus(common.Selected)
+	prompt := style.S().
+		Foreground(s.Color.Icon.Primary).
+		Bold(true).
+		WhiteSpace(style.WhiteSpacePre)
 
 	return ProvidersAddStyles{
-		Common:  common,
-		Control: control,
-		Input:   control.Height(style.Cells(1)).Width(style.Pct(100)),
+		Common: common,
+		Body: common.Column.
+			Display(style.DisplayFlex).
+			Width(style.Pct(100)),
+		FieldGroup: common.Column.
+			Display(style.DisplayFlex).
+			Width(style.Pct(100)).
+			MarginTop(1),
+		FieldLabel: common.Muted.
+			WhiteSpace(style.WhiteSpacePre),
+		FieldFocused: common.Primary.
+			Bold(true).
+			WhiteSpace(style.WhiteSpacePre),
+		FieldHint: common.Muted.
+			WhiteSpace(style.WhiteSpacePre),
+		InputRow: common.Row.
+			Display(style.DisplayFlex).
+			AlignItems(style.AlignCenter).
+			Width(style.Pct(100)),
+		Input: common.Primary.
+			Flex(1).
+			MinWidth(style.Cells(0)),
+		Prompt:        prompt,
+		OptionControl: style.S().Border(false).Padding(0),
+		OptionRow: common.Row.
+			Display(style.DisplayFlex).
+			FlexWrap(style.FlexWrapOn).
+			Gap(0, 2),
+		OptionActive: style.S().
+			Bold(true).
+			Foreground(s.Color.Icon.Primary).
+			WhiteSpace(style.WhiteSpacePre),
+		OptionFocused: common.Selected.
+			Bold(true).
+			WhiteSpace(style.WhiteSpacePre),
+		OptionMuted: common.Muted.
+			WhiteSpace(style.WhiteSpacePre),
+		Subtitle: common.Muted.
+			WhiteSpace(style.WhiteSpacePreWrap),
 	}
 }
 
 type ProvidersAddPaneProps struct {
 	Busy      bool
 	Client    *client.Client
+	Existing  []api.WorkspaceProvider
 	OnBack    func()
 	OnCreated func(created api.WorkspaceProvider, verdict string)
 }
@@ -52,10 +121,11 @@ var ProvidersAddPane = kx.FC("ProvidersAddPane", func(props ProvidersAddPaneProp
 	presets := queries.UseProviderPresets(props.Client)
 
 	if preset := selection(); preset != nil {
-		props.OnBack = func() { setSelection(nil) }
+		formProps := props
+		formProps.OnBack = func() { setSelection(nil) }
 
 		return ProviderAddForm.Props(ProviderAddFormProps{
-			ProvidersAddPaneProps: props,
+			ProvidersAddPaneProps: formProps,
 			Preset:                *preset,
 			Scope:                 scope(),
 			OnScope:               setScope,
@@ -66,25 +136,38 @@ var ProvidersAddPane = kx.FC("ProvidersAddPane", func(props ProvidersAddPaneProp
 		return uicomponents.Panel.Props(uicomponents.PanelProps{Title: "Loading provider presets…"})
 	}
 
+	configured := make(map[string]api.WorkspaceProvider, len(props.Existing))
+	for _, p := range props.Existing {
+		configured[p.Name] = p
+	}
+
 	options := make([]uicomponents.Option, 0, len(presets.Data)+1)
 	for _, p := range presets.Data {
-		desc := firstNonEmpty(strings.TrimSpace(p.AuthEnv), p.AuthType)
-		if len(p.Models) > 0 {
-			desc = strings.TrimSpace(desc + fmt.Sprintf(" · %d models", len(p.Models)))
+		desc := providerPresetDescription(p)
+		if existing, ok := configured[p.Name]; ok {
+			tag := "✓ configured"
+			if scopeLabel := providerScopeName(existing); scopeLabel != "" {
+				tag = "✓ configured (" + scopeLabel + ")"
+			}
+
+			desc = strings.TrimSpace(desc + "    [" + tag + "]")
 		}
 
 		options = append(options, uicomponents.Option{
 			Value:       p.Name,
 			Label:       components.ProviderDisplayName(p.Name, p.DisplayName),
 			Description: desc,
-			Search:      p.Name + " " + p.AuthEnv,
+			Search:      strings.TrimSpace(p.Name + " " + p.DisplayName + " " + p.AuthEnv),
 		})
 	}
+
 	options = append(options, uicomponents.Option{
 		Value:       customProviderPresetRow,
 		Label:       "Custom provider…",
-		Description: "Author a ModelProvider manifest for any supported type",
+		Description: "OpenAI-compatible, Anthropic, Gemini, Ollama, or TypeSafe",
+		Search:      "custom endpoint openai anthropic gemini ollama",
 	})
+
 	picker := components.NewPicker("Add provider", options, func(opt uicomponents.Option) {
 		if opt.Value == customProviderPresetRow {
 			setSelection(&api.ProviderSummary{})
@@ -103,7 +186,9 @@ var ProvidersAddPane = kx.FC("ProvidersAddPane", func(props ProvidersAddPaneProp
 	if presets.Error != nil {
 		picker.Subtitle = "Failed to load presets: " + presets.Error.Error()
 	}
+
 	picker.Filterable = true
+	picker.FilterSafeKeys = true
 	picker.Bindings = []uicomponents.KeyBinding{
 		{Key: "↑/↓", Label: "Select"},
 		{Key: "enter", Label: "Continue"},
@@ -114,6 +199,26 @@ var ProvidersAddPane = kx.FC("ProvidersAddPane", func(props ProvidersAddPaneProp
 	return components.Picker.Props(picker)
 })
 
+const (
+	addFieldScope = iota
+	addFieldName
+	addFieldType
+	addFieldEndpoint
+	addFieldAuthEnv
+	addFieldAPIKey
+)
+
+type providerAddDraft struct {
+	focused   int
+	name      string
+	provType  string
+	endpoint  string
+	authEnv   string
+	apiKey    string
+	fieldErrs map[string]string
+	rootErr   string
+}
+
 type ProviderAddFormProps struct {
 	ProvidersAddPaneProps
 	Preset  api.ProviderSummary
@@ -123,225 +228,498 @@ type ProviderAddFormProps struct {
 
 var ProviderAddForm = kx.FC("ProviderAddForm", func(props ProviderAddFormProps) kx.Node {
 	sheet := styles.Use(NewProvidersAddStyles)
-	creating, setCreating := kx.UseState(false)
-	f := form.Use(form.Options[providerAddFormData]{
-		InitialValues: providerAddFormData{
-			Scope: props.Scope,
-			Name:  props.Preset.Name,
-			Type:  props.Preset.Name,
-		},
-		Mode: form.ValidateOnBlur,
-		Validate: func(d providerAddFormData) map[string]string {
-			if props.Preset.Name != "" {
-				d.Type = props.Preset.Name
-			}
-
-			if props.Preset.BrowserAuthLabel != "" {
-				d.Name = props.Preset.Name
-			}
-
-			return validateProviderAdd(d)
-		},
-	})
-	saving := f.State().IsSubmitting || creating()
-	create := queries.UseCreateProvider(props.Client)
-	first := kx.UseRef[dom.Element](nil)
-	trail.UseFocus(first, trail.FocusOptions{AutoFocus: true, IsActive: true})
+	isCustom := props.Preset.Name == ""
 	browserOnly := props.Preset.BrowserAuthLabel != ""
-	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
-		{Hint: "tab/shift+tab", Label: "Next/previous field"},
-		{Hint: "←/→", Label: "Scope"},
-		{Hint: "enter", Label: "Submit"},
-		{Keys: []string{"esc", "escape"}, Label: "Back", OnPress: props.OnBack, Disabled: saving},
-	}, true)
 
-	submit := f.HandleSubmitAsync(func(ctx context.Context, d providerAddFormData) error {
-		defer setCreating(false)
+	initialType := props.Preset.Name
+	if isCustom {
+		initialType = providerAddCustomTypes[0]
+	}
 
-		req := api.CreateProviderRequest{
-			Scope: d.Scope,
-			Name:  strings.TrimSpace(d.Name),
-			Type:  strings.TrimSpace(d.Type),
-		}
-		if !browserOnly {
-			req.Endpoint = strings.TrimSpace(d.Endpoint)
-			req.AuthEnv = strings.ToUpper(strings.TrimSpace(d.AuthEnv))
-			req.APIKey = strings.TrimSpace(d.APIKey)
-		}
-
-		result, err := create(ctx, queries.ProviderCreate{Request: req, BrowserOnly: browserOnly})
-		if err != nil {
-			return err
-		}
-
-		if props.OnCreated != nil && ctx.Err() == nil {
-			props.OnCreated(result.Provider, result.Verdict)
-		}
-
-		return nil
+	creating, setCreating := kx.UseState(false)
+	draftState, setDraftState := kx.UseState(providerAddDraft{
+		focused:  addFieldScope,
+		name:     props.Preset.Name,
+		provType: initialType,
+		authEnv:  props.Preset.AuthEnv,
 	})
-	onSubmit := func(raw map[string]any) {
-		if saving || props.Busy || props.Client == nil {
+	cur := draftState()
+	saving := creating() || props.Busy
+
+	create := queries.UseCreateProvider(props.Client)
+	focusMgr := trail.UseFocusManager()
+	firstRef := kx.UseRef[dom.Element](nil)
+	trail.UseFocus(firstRef, trail.FocusOptions{AutoFocus: true, IsActive: !saving})
+
+	setFocused := func(field int) {
+		setDraftState.Update(func(d providerAddDraft) providerAddDraft {
+			d.focused = field
+			return d
+		})
+	}
+
+	toggleScope := func() {
+		if saving || props.OnScope == nil {
 			return
 		}
-		setCreating(true)
 
-		if props.Preset.Name != "" {
-			raw["type"] = props.Preset.Name
+		if props.Scope == "user" {
+			props.OnScope("workspace")
+			return
+		}
+
+		props.OnScope("user")
+	}
+
+	cycleType := func(delta int) {
+		if saving {
+			return
+		}
+
+		setDraftState.Update(func(d providerAddDraft) providerAddDraft {
+			idx := max(slices.Index(providerAddCustomTypes, d.provType), 0)
+
+			d.provType = providerAddCustomTypes[(idx+delta+len(providerAddCustomTypes))%len(providerAddCustomTypes)]
+			d.fieldErrs = nil
+			d.rootErr = ""
+
+			return d
+		})
+	}
+
+	submit := func() {
+		if saving || props.Client == nil {
+			return
+		}
+
+		d := draftState()
+		name := strings.TrimSpace(d.name)
+		provType := strings.TrimSpace(d.provType)
+		endpoint := strings.TrimSpace(d.endpoint)
+		authEnv := strings.ToUpper(strings.TrimSpace(d.authEnv))
+		apiKey := strings.TrimSpace(d.apiKey)
+
+		if !isCustom {
+			provType = props.Preset.Name
 		}
 
 		if browserOnly {
-			raw["name"] = props.Preset.Name
+			name = props.Preset.Name
 		}
-		submit(raw)
-	}
-	submitCurrentValues := func(ke *event.KeyEvent) {
-		if !ke.MatchString("enter") || saving || props.Busy || props.Client == nil {
+
+		if errs := validateProviderAdd(providerAddFormData{
+			Scope:    props.Scope,
+			Name:     name,
+			Type:     provType,
+			Endpoint: endpoint,
+			AuthEnv:  authEnv,
+			APIKey:   apiKey,
+		}, isCustom); len(errs) > 0 {
+			setDraftState.Update(func(s providerAddDraft) providerAddDraft {
+				s.fieldErrs = errs
+				s.rootErr = ""
+
+				return s
+			})
+
 			return
 		}
-		ke.PreventDefault()
-		ke.StopPropagation()
 
-		values := f.State().Values
-
-		values.Scope = props.Scope
-		if props.Preset.Name != "" {
-			values.Name = props.Preset.Name
-			values.Type = props.Preset.Name
+		if isCustom && endpoint == "" && provType == "ollama" {
+			endpoint = providerAddOllamaDefault
 		}
-		onSubmit(map[string]any{
-			"scope":    values.Scope,
-			"name":     values.Name,
-			"type":     values.Type,
-			"endpoint": values.Endpoint,
-			"auth_env": values.AuthEnv,
-			"api_key":  values.APIKey,
+
+		req := api.CreateProviderRequest{
+			Scope: props.Scope,
+			Name:  name,
+			Type:  provType,
+		}
+		if !browserOnly {
+			req.Endpoint = endpoint
+			req.AuthEnv = authEnv
+			req.APIKey = apiKey
+		}
+
+		setCreating(true)
+		setDraftState.Update(func(s providerAddDraft) providerAddDraft {
+			s.fieldErrs = nil
+			s.rootErr = ""
+
+			return s
+		})
+
+		go func() {
+			ctx := context.Background()
+			result, err := create(ctx, queries.ProviderCreate{
+				Request:     req,
+				BrowserOnly: browserOnly,
+			})
+
+			setCreating(false)
+
+			if err != nil {
+				setDraftState.Update(func(s providerAddDraft) providerAddDraft {
+					s.rootErr = "Failed to create provider: " + err.Error()
+					return s
+				})
+
+				return
+			}
+
+			if props.OnCreated != nil {
+				props.OnCreated(result.Provider, result.Verdict)
+			}
+		}()
+	}
+
+	goBack := func() {
+		if saving {
+			return
+		}
+
+		if props.OnBack != nil {
+			props.OnBack()
+		}
+	}
+
+	handleKey := func(ke *event.KeyEvent) {
+		switch {
+		case !browserOnly && ke.MatchString("down", "ctrl+n"):
+			ke.PreventDefault()
+			ke.StopPropagation()
+			focusMgr.FocusNext()
+		case !browserOnly && ke.MatchString("up", "ctrl+p"):
+			ke.PreventDefault()
+			ke.StopPropagation()
+			focusMgr.FocusPrevious()
+		case ke.MatchString("enter"):
+			ke.PreventDefault()
+			ke.StopPropagation()
+			submit()
+		case ke.MatchString("esc", "escape"):
+			ke.PreventDefault()
+			ke.StopPropagation()
+			goBack()
+		}
+	}
+
+	var keyActions []uicomponents.KeyAction
+	if !browserOnly {
+		keyActions = append(keyActions, uicomponents.KeyAction{
+			Hint:     "↑/↓ or tab",
+			Label:    "Navigate",
+			Disabled: saving,
 		})
 	}
+
+	switchHintLabel := "Scope"
+	if cur.focused == addFieldType {
+		switchHintLabel = "Type"
+	}
+
+	keyActions = append(keyActions,
+		uicomponents.KeyAction{
+			Hint:     "←/→",
+			Label:    switchHintLabel,
+			Disabled: saving,
+		},
+		uicomponents.KeyAction{
+			Hint:     "enter",
+			Label:    "Create provider",
+			Disabled: saving,
+		},
+		uicomponents.KeyAction{
+			Keys:     []string{"esc", "escape"},
+			Hint:     "esc",
+			Label:    "Back",
+			Disabled: saving,
+			OnPress:  goBack,
+		},
+	)
+
+	bindings := uicomponents.UseKeyMap(keyActions, !saving)
+	if saving {
+		bindings = nil
+	}
+
 	title := firstNonEmpty(props.Preset.Name, "custom")
 	subtitle := ""
 
 	if browserOnly {
 		title = components.ProviderDisplayName(props.Preset.Name, props.Preset.DisplayName)
-		subtitle = "Fixed browser OAuth preset · sign in via /login " + props.Preset.Name + " after creating"
+		subtitle = "Fixed browser OAuth preset · sign in opens right after creating."
+	} else if !isCustom {
+		title = components.ProviderDisplayName(props.Preset.Name, props.Preset.DisplayName)
 	}
 
-	rootError := f.State().Errors["root"]
-	if rootError != "" {
-		rootError = "Failed to create provider: " + rootError
+	scopePath := ".agents/providers"
+	if props.Scope == "user" {
+		scopePath = "~/.config/tasksmith/agents/providers"
 	}
 
-	submitLabel := "Create provider"
-	if saving {
-		submitLabel = "Loading… Creating provider"
-	}
+	renderFieldHeader := func(field int, label, hint string) kx.Node {
+		focused := !saving && cur.focused == field
+		gutter := "  "
+		labelStyle := sheet.FieldLabel
 
-	return uicomponents.Panel.Props(uicomponents.PanelProps{
-		Title:    "Add provider · " + title,
-		Error:    rootError,
-		Bindings: bindings,
-	}, term.Form(term.FormProps{
-		Ref:      f.Ref,
-		Style:    sheet.Column,
-		OnSubmit: onSubmit,
-	},
-		kx.If(browserOnly, func() kx.Node { return term.Span.Style(sheet.Muted, kx.Text(subtitle)) }),
-		kx.Text("Scope"),
-		term.RadioGroup(term.RadioGroupProps{
-			Value:         props.Scope,
-			OnValueChange: props.OnScope,
-			Style:         sheet.Column,
-			OnKeyDown:     submitCurrentValues,
-		},
-			term.Radio(term.RadioProps{
-				Ref:            first,
-				Name:           "scope",
-				Value:          "workspace",
-				Style:          sheet.Control,
-				CheckedGlyph:   "(•) Workspace (.agents/providers)",
-				UncheckedGlyph: "( ) Workspace (.agents/providers)",
+		if focused {
+			gutter = "❯ "
+			labelStyle = sheet.FieldFocused
+		}
+
+		return term.Box.Style(
+			sheet.InputRow,
+			term.Span.Style(sheet.Prompt, kx.Text(gutter)),
+			term.Span.Style(labelStyle, kx.Text(label)),
+			kx.If(focused && hint != "", func() kx.Node {
+				return term.Span.Style(sheet.FieldHint, kx.Text("   "+hint))
 			}),
-			term.Radio(term.RadioProps{
-				Name:           "scope",
-				Value:          "user",
-				Style:          sheet.Control,
-				CheckedGlyph:   "(•) User (~/.config/tasksmith/agents/providers)",
-				UncheckedGlyph: "( ) User (~/.config/tasksmith/agents/providers)",
+		)
+	}
+
+	renderInput := func(
+		field int,
+		keyName, label, val, placeholder string,
+		password bool,
+		onChange func(string),
+	) kx.Node {
+		errText := cur.fieldErrs[keyName]
+
+		return term.Box.Style(
+			sheet.FieldGroup,
+			renderFieldHeader(field, label, ""),
+			term.Box.Style(
+				sheet.InputRow,
+				term.Span.Style(sheet.FieldLabel, kx.Text("  ")),
+				term.Input(term.InputProps{
+					ID:               "provider-add-" + keyName,
+					Name:             keyName,
+					Value:            val,
+					Placeholder:      placeholder,
+					PlaceholderStyle: sheet.Muted,
+					Password:         password,
+					Disabled:         saving,
+					Style:            sheet.Input,
+					OnValueChange:    onChange,
+					OnFocus:          func(*event.FocusEvent) { setFocused(field) },
+					OnKeyDownCapture: handleKey,
+				}),
+			),
+			kx.If(errText != "", func() kx.Node {
+				return term.Box.Style(
+					sheet.InputRow,
+					term.Span.Style(sheet.FieldLabel, kx.Text("  ")),
+					term.Span.Style(sheet.Error, kx.Text(errText)),
+				)
+			}),
+		)
+	}
+
+	scopeFocused := !saving && cur.focused == addFieldScope
+	typeFocused := !saving && cur.focused == addFieldType
+
+	scopeOptions := []struct {
+		id    string
+		label string
+	}{
+		{"workspace", "Workspace"},
+		{"user", "User"},
+	}
+
+	endpointHint := "leave empty to use the preset endpoint"
+	if isCustom {
+		endpointHint = "https://api.example.com/v1"
+		if cur.provType == "ollama" {
+			endpointHint = providerAddOllamaDefault
+		}
+	}
+
+	authEnvHint := "leave empty to derive <NAME>_API_KEY"
+	if trimmedName := strings.TrimSpace(cur.name); isCustom && trimmedName != "" {
+		authEnvHint = "leave empty to derive " +
+			strings.ToUpper(strings.ReplaceAll(trimmedName, "-", "_")) + "_API_KEY"
+	}
+
+	return uicomponents.Panel.Props(
+		uicomponents.PanelProps{
+			Title:    "Add provider · " + title,
+			Error:    cur.rootErr,
+			Bindings: bindings,
+		},
+		term.Box.Style(
+			sheet.Body,
+			kx.If(subtitle != "", func() kx.Node {
+				return term.Box.Style(sheet.Row, term.Span.Style(sheet.Subtitle, kx.Text(subtitle)))
+			}),
+			term.Box.Style(
+				sheet.FieldGroup,
+				renderFieldHeader(addFieldScope, "Scope", "(←/→ to change)"),
+				term.Box.Style(
+					sheet.InputRow,
+					term.Span.Style(sheet.FieldLabel, kx.Text("  ")),
+					term.Button(
+						term.ButtonProps{
+							Ref:      firstRef,
+							Disabled: saving,
+							Style:    sheet.OptionControl,
+							OnFocus:  func(*event.FocusEvent) { setFocused(addFieldScope) },
+							OnClick:  func(*event.MouseEvent) { toggleScope() },
+							OnKeyDownCapture: func(ke *event.KeyEvent) {
+								switch {
+								case ke.MatchString("left", "right", "h", "l", "space"):
+									ke.PreventDefault()
+									ke.StopPropagation()
+									toggleScope()
+								default:
+									handleKey(ke)
+								}
+							},
+						},
+						term.Box.Style(
+							sheet.OptionRow,
+							kx.Map(scopeOptions, func(opt struct{ id, label string }, _ int) kx.Node {
+								if opt.id == props.Scope {
+									if scopeFocused {
+										return term.Span.Style(sheet.OptionFocused, kx.Text("◀ ["+opt.label+"] ▶"))
+									}
+
+									return term.Span.Style(sheet.OptionActive, kx.Text("["+opt.label+"]"))
+								}
+
+								return term.Span.Style(sheet.OptionMuted, kx.Text(opt.label))
+							}),
+							term.Span.Style(sheet.OptionMuted, kx.Text("("+scopePath+")")),
+						),
+					),
+				),
+			),
+			kx.If(!browserOnly, func() kx.Node {
+				return kx.Fragment(
+					renderInput(
+						addFieldName,
+						"name",
+						"Name",
+						cur.name,
+						"lowercase slug; the manifest file name",
+						false,
+						func(next string) {
+							setDraftState.Update(func(d providerAddDraft) providerAddDraft {
+								d.name = next
+								d.fieldErrs = nil
+								d.rootErr = ""
+
+								return d
+							})
+						},
+					),
+					kx.If(isCustom, func() kx.Node {
+						return term.Box.Style(
+							sheet.FieldGroup,
+							renderFieldHeader(addFieldType, "Provider type", "(←/→ to change)"),
+							term.Box.Style(
+								sheet.InputRow,
+								term.Span.Style(sheet.FieldLabel, kx.Text("  ")),
+								term.Button(
+									term.ButtonProps{
+										Disabled: saving,
+										Style:    sheet.OptionControl,
+										OnFocus:  func(*event.FocusEvent) { setFocused(addFieldType) },
+										OnClick:  func(*event.MouseEvent) { cycleType(1) },
+										OnKeyDownCapture: func(ke *event.KeyEvent) {
+											switch {
+											case ke.MatchString("left", "h"):
+												ke.PreventDefault()
+												ke.StopPropagation()
+												cycleType(-1)
+											case ke.MatchString("right", "l", "space"):
+												ke.PreventDefault()
+												ke.StopPropagation()
+												cycleType(1)
+											default:
+												handleKey(ke)
+											}
+										},
+									},
+									term.Box.Style(
+										sheet.OptionRow,
+										kx.Map(providerAddCustomTypes, func(pt string, _ int) kx.Node {
+											if pt == cur.provType {
+												if typeFocused {
+													return term.Span.Style(sheet.OptionFocused, kx.Text("◀ ["+pt+"] ▶"))
+												}
+
+												return term.Span.Style(sheet.OptionActive, kx.Text("["+pt+"]"))
+											}
+
+											return term.Span.Style(sheet.OptionMuted, kx.Text(pt))
+										}),
+									),
+								),
+							),
+						)
+					}),
+					renderInput(
+						addFieldEndpoint,
+						"endpoint",
+						"Endpoint",
+						cur.endpoint,
+						endpointHint,
+						false,
+						func(next string) {
+							setDraftState.Update(func(d providerAddDraft) providerAddDraft {
+								d.endpoint = next
+								d.fieldErrs = nil
+								d.rootErr = ""
+
+								return d
+							})
+						},
+					),
+					renderInput(
+						addFieldAuthEnv,
+						"auth_env",
+						"Auth env var",
+						cur.authEnv,
+						authEnvHint,
+						false,
+						func(next string) {
+							setDraftState.Update(func(d providerAddDraft) providerAddDraft {
+								d.authEnv = next
+								d.fieldErrs = nil
+								d.rootErr = ""
+
+								return d
+							})
+						},
+					),
+					renderInput(
+						addFieldAPIKey,
+						"api_key",
+						"API key",
+						cur.apiKey,
+						"stored only in the scope .env, never in YAML",
+						true,
+						func(next string) {
+							setDraftState.Update(func(d providerAddDraft) providerAddDraft {
+								d.apiKey = next
+								d.fieldErrs = nil
+								d.rootErr = ""
+
+								return d
+							})
+						},
+					),
+				)
+			}),
+			kx.If(saving, func() kx.Node {
+				return term.Box.Style(
+					sheet.FieldGroup,
+					components.Spinner.Props(components.SpinnerProps{Text: "Creating provider…"}),
+				)
 			}),
 		),
-		kx.If(!browserOnly, func() kx.Node {
-			return ProviderAddFields.Props(ProviderAddFieldsProps{
-				Preset: props.Preset,
-				Sheet:  sheet,
-				Errs:   f.State().Errors,
-			})
-		}),
-		kx.If(saving, func() kx.Node {
-			return term.Span.Style(sheet.Muted, kx.Text("Loading… Creating provider"))
-		}),
-		uicomponents.Button.Props(uicomponents.ButtonProps{
-			Type:     "submit",
-			Disabled: saving || props.Busy,
-			Variant:  uicomponents.ButtonText,
-		}, kx.Text(submitLabel)),
-	))
-})
-
-type ProviderAddFieldsProps struct {
-	Preset api.ProviderSummary
-	Sheet  ProvidersAddStyles
-	Errs   map[string]string
-}
-
-var ProviderAddFields = kx.FC("ProviderAddFields", func(props ProviderAddFieldsProps) kx.Node {
-	field := func(name, label, value, hint string) kx.Node {
-		return ProviderAddField.Props(ProviderAddFieldProps{
-			Name:    name,
-			Label:   label,
-			Initial: value,
-			Hint:    hint,
-			Err:     props.Errs[name],
-			Sheet:   props.Sheet,
-		})
-	}
-
-	return kx.Fragment(
-		field("name", "Name", props.Preset.Name, "lowercase slug; the manifest file name"),
-		kx.If(props.Preset.Name == "", func() kx.Node {
-			return field("type", "Type", "", "anthropic, openai, google-genai, ollama, …")
-		}),
-		field("endpoint", "Endpoint", "", "leave empty to use the preset endpoint"),
-		field("auth_env", "Auth env var", props.Preset.AuthEnv, "leave empty to derive <NAME>_API_KEY"),
-		field("api_key", "API key", "", "stored only in the scope .env, never in YAML"),
 	)
 })
-
-type ProviderAddFieldProps struct {
-	Name, Label, Initial, Hint, Err string
-	Sheet                           ProvidersAddStyles
-}
-
-var ProviderAddField = kx.FC("ProviderAddField", func(p ProviderAddFieldProps) kx.Node {
-	value, setValue := kx.UseState(p.Initial)
-	id := "provider-add-" + p.Name
-
-	return term.Box.Style(p.Sheet.Column,
-		term.Label(term.LabelProps{For: id}, kx.Text(p.Label)),
-		term.Input(term.InputProps{
-			ID:               id,
-			Name:             p.Name,
-			Password:         p.Name == "api_key",
-			Value:            value(),
-			OnValueChange:    setValue,
-			Placeholder:      p.Hint,
-			PlaceholderStyle: p.Sheet.Muted,
-			Style:            p.Sheet.Input,
-		}),
-		kx.If(p.Err != "", func() kx.Node { return term.Span.Style(p.Sheet.Error, kx.Text(p.Err)) }),
-	)
-})
-
-const customProviderPresetRow = "__custom"
 
 type providerAddFormData struct {
 	Scope    string `json:"scope"`
@@ -352,17 +730,57 @@ type providerAddFormData struct {
 	APIKey   string `json:"api_key"`
 }
 
-func validateProviderAdd(d providerAddFormData) map[string]string {
+func validateProviderAdd(d providerAddFormData, isCustom bool) map[string]string {
 	errs := map[string]string{}
-	if strings.TrimSpace(d.Name) == "" {
+	name := strings.TrimSpace(d.Name)
+	provType := strings.TrimSpace(d.Type)
+	endpoint := strings.TrimSpace(d.Endpoint)
+
+	if name == "" {
 		errs["name"] = "A provider name is required (lowercase slug)."
+	} else if !providerAddSlugPattern.MatchString(name) {
+		errs["name"] = "Name must use lowercase letters, digits, hyphens, or underscores."
 	}
 
-	if strings.TrimSpace(d.Type) == "" {
+	if provType == "" {
 		errs["type"] = "A provider type is required."
 	}
 
+	if endpoint != "" && !strings.HasPrefix(endpoint, "http://") && !strings.HasPrefix(endpoint, "https://") {
+		errs["endpoint"] = "Endpoint must start with http:// or https://."
+	} else if isCustom && endpoint == "" && provType != "ollama" {
+		errs["endpoint"] = "An endpoint URL is required (e.g. https://api.example.com/v1)."
+	}
+
 	return errs
+}
+
+func providerPresetDescription(p api.ProviderSummary) string {
+	var base string
+
+	switch {
+	case p.BrowserAuthLabel != "":
+		base = p.BrowserAuthLabel + " (browser sign-in)"
+	case p.AuthType == "oauth2":
+		base = "Browser OAuth sign-in"
+	case p.Name == "ollama":
+		base = "Local models (" + providerAddOllamaDefault + ")"
+	case strings.TrimSpace(p.AuthEnv) != "":
+		base = "API key (" + strings.TrimSpace(p.AuthEnv) + ")"
+	default:
+		base = cmp.Or(strings.TrimSpace(p.AuthType), "API key")
+	}
+
+	if len(p.Models) > 0 {
+		label := "models"
+		if len(p.Models) == 1 {
+			label = "model"
+		}
+
+		base = strings.TrimSpace(fmt.Sprintf("%s · %d %s", base, len(p.Models), label))
+	}
+
+	return base
 }
 
 func firstNonEmpty(values ...string) string {

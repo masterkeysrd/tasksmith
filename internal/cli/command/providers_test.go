@@ -1,6 +1,7 @@
 package command
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -29,18 +30,20 @@ import (
 // so the /providers panes can be exercised without a running daemon. Mutations
 // update the in-memory listing, mirroring the daemon's patch-then-reload flow.
 type providerFixture struct {
-	t             *testing.T
-	mu            sync.Mutex
-	providers     []api.WorkspaceProvider
-	aliases       []api.AliasAssignment
-	presets       []api.ProviderSummary
-	authURL       string
-	callback      chan string
-	catalog       []api.ProviderCatalogEntry
-	created       []api.CreateProviderRequest
-	assigned      []api.AssignModelAliasesRequest
-	createStarted chan struct{}
-	createRelease chan struct{}
+	t              *testing.T
+	mu             sync.Mutex
+	providers      []api.WorkspaceProvider
+	aliases        []api.AliasAssignment
+	presets        []api.ProviderSummary
+	authURL        string
+	callback       chan string
+	catalog        []api.ProviderCatalogEntry
+	created        []api.CreateProviderRequest
+	assigned       []api.AssignModelAliasesRequest
+	createStarted  chan struct{}
+	createRelease  chan struct{}
+	createAuthType string
+	createStatus   string
 }
 
 func newProviderFixture(t *testing.T, st *controller.Controller, providers []api.WorkspaceProvider) *providerFixture {
@@ -127,9 +130,22 @@ func (f *providerFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 			}
 		}
 
-		return mcpJSONResponse(http.StatusOK, api.WorkspaceProvider{
-			Name: req.Name, Type: req.Type, Scope: req.Scope, Enabled: true, Status: "active", Writable: true,
-		})
+		f.mu.Lock()
+		status := cmp.Or(f.createStatus, "active")
+		authType := f.createAuthType
+		created := api.WorkspaceProvider{
+			Name:     req.Name,
+			Type:     req.Type,
+			Scope:    req.Scope,
+			AuthType: authType,
+			Enabled:  true,
+			Status:   status,
+			Writable: true,
+		}
+		f.providers = append(f.providers, created)
+		f.mu.Unlock()
+
+		return mcpJSONResponse(http.StatusOK, created)
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -557,7 +573,7 @@ func TestProvidersBrowserAddPaneWalksPresetAndForm(t *testing.T) {
 		"Auth env var",
 		"OPENAI_API_KEY",
 		"API key",
-		"tab/shift+tab Next/previous field",
+		"↑/↓ or tab Navigate",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("form missing %q:\\n%s", want, text)
@@ -945,17 +961,23 @@ func TestProvidersAddBrowserOAuthPreset(t *testing.T) {
 			})
 			for _, want := range []string{
 				"Add provider · " + tc.label,
-				"/login " + tc.name,
-				"Workspace (.agents/providers)",
-				"Create provider",
+				"sign in opens right after creating",
+				"◀ [Workspace] ▶",
+				".agents/providers",
+				"enter Create provider",
 			} {
 				if !strings.Contains(frame, want) {
 					t.Errorf("missing %q in form:\n%s", want, frame)
 				}
 			}
 
+			if strings.Contains(frame, "┌") || strings.Contains(frame, "└") {
+				t.Errorf("expected borderless scope selector:\n%s", frame)
+			}
+
 			frame = app.Press(key.Key{Code: key.KeyRight})
-			if !strings.Contains(frame, "(•) User (~/.config/tasksmith/agents/providers)") {
+			if !strings.Contains(frame, "◀ [User] ▶") ||
+				!strings.Contains(frame, "~/.config/tasksmith/agents/providers") {
 				t.Fatalf("right arrow did not select user scope:\n%s", frame)
 			}
 
@@ -978,9 +1000,13 @@ func TestProvidersAddBrowserOAuthPreset(t *testing.T) {
 			case <-time.After(time.Second):
 				t.Fatalf("create request did not start:\n%s", app.Text())
 			}
-			app.WaitFor(func(out string) bool {
-				return strings.Contains(out, "Loading… Creating provider")
+
+			saving := app.WaitFor(func(out string) bool {
+				return strings.Contains(out, "Creating provider…")
 			})
+			if strings.Contains(saving, "enter Create provider") || strings.Contains(saving, "esc Back") {
+				t.Errorf("expected shortcut hints hidden while creating:\n%s", saving)
+			}
 			close(createRelease)
 			app.WaitFor(func(string) bool {
 				return len(verdicts) > 0
@@ -1030,10 +1056,18 @@ func TestProvidersAddRegularPresetKeepsEditing(t *testing.T) {
 	app.Press(key.Key{Code: key.KeyEnter})
 
 	frame := app.WaitFor(func(out string) bool {
-		return strings.Contains(out, "Create provider")
+		return strings.Contains(out, "enter Create provider")
 	})
-	for _, want := range []string{"Name", "Endpoint", "Auth env var", "API key", "OPENAI_API_KEY",
-		"leave empty to use the preset endpoint", "stored only in the scope .env, never in YAML"} {
+	for _, want := range []string{
+		"❯ Scope",
+		"Name",
+		"Endpoint",
+		"Auth env var",
+		"API key",
+		"OPENAI_API_KEY",
+		"leave empty to use the preset endpoint",
+		"stored only in the scope .env, never in YAML",
+	} {
 		if !strings.Contains(frame, want) {
 			t.Errorf("missing regular field %q:\n%s", want, frame)
 		}
@@ -1043,7 +1077,7 @@ func TestProvidersAddRegularPresetKeepsEditing(t *testing.T) {
 	app.Press(key.Key{Code: key.KeyTab})
 	app.Press(key.Key{Code: 'x', Text: "x"})
 	app.Press(key.Key{Code: key.KeyTab})
-	app.Press(key.Key{Code: 'e', Text: "endpoint"})
+	app.Type("https://proxy.example.com/v1")
 	app.Press(key.Key{Code: key.KeyTab})
 	app.Press(key.Key{Code: key.KeyTab})
 
@@ -1073,7 +1107,7 @@ func TestProvidersAddRegularPresetKeepsEditing(t *testing.T) {
 		Scope:    "user",
 		Name:     "openaix",
 		Type:     "openai",
-		Endpoint: "endpoint",
+		Endpoint: "https://proxy.example.com/v1",
 		AuthEnv:  "OPENAI_API_KEY",
 		APIKey:   secret,
 	}
@@ -1102,27 +1136,51 @@ func TestProvidersAddCustomValidation(t *testing.T) {
 	})
 	for _, hint := range []string{
 		"lowercase slug; the manifest file name",
-		"anthropic, openai, google-genai, ollama, …",
+		"Provider type",
+		"[openai]",
+		"https://api.example.com/v1",
 		"leave empty to derive <NAME>_API_KEY",
 	} {
 		if !strings.Contains(frame, hint) {
-			t.Errorf("missing placeholder %q:\n%s", hint, frame)
+			t.Errorf("missing custom field hint %q:\n%s", hint, frame)
 		}
 	}
 
-	app.Press(key.Key{Code: key.KeyRight})
-	app.Press(key.Key{Code: key.KeyTab})
-	app.Press(key.Key{Code: key.KeyTab})
-	app.WaitFor(func(out string) bool {
-		return strings.Contains(out, "A provider name is required")
-	})
+	if strings.Contains(frame, "┌") || strings.Contains(frame, "└") {
+		t.Errorf("expected borderless custom provider form:\n%s", frame)
+	}
+
+	// Down / Ctrl+N and Up / Ctrl+P navigate between fields alongside Tab.
+	app.Press(key.Key{Code: key.KeyDown})
+
+	onType := app.Press(key.Key{Code: 'n', Mod: key.ModCtrl})
+	if !strings.Contains(onType, "❯ Provider type") || !strings.Contains(onType, "◀ [openai] ▶") {
+		t.Fatalf("expected focus cue on Provider type:\n%s", onType)
+	}
+
+	backToName := app.Press(key.Key{Code: 'p', Mod: key.ModCtrl})
+	if !strings.Contains(backToName, "❯ Name") {
+		t.Fatalf("expected Ctrl+P to move focus back to Name:\n%s", backToName)
+	}
+
+	onType = app.Press(key.Key{Code: key.KeyDown})
+	if !strings.Contains(onType, "❯ Provider type") {
+		t.Fatalf("expected Down arrow to return to Provider type:\n%s", onType)
+	}
+
+	onAnthropic := app.Press(key.Key{Code: key.KeyRight})
+	if !strings.Contains(onAnthropic, "◀ [anthropic] ▶") {
+		t.Fatalf("expected Right arrow to switch provider type:\n%s", onAnthropic)
+	}
+
+	// Submitting without Name and Endpoint surfaces both inline validation errors.
 	app.Press(key.Key{Code: key.KeyEnter})
 
 	frame = app.WaitFor(func(out string) bool {
 		return strings.Contains(out, "A provider name is required")
 	})
-	if !strings.Contains(frame, "A provider type is required") {
-		t.Fatalf("missing type error:\n%s", frame)
+	if !strings.Contains(frame, "An endpoint URL is required") {
+		t.Fatalf("missing endpoint validation error:\n%s", frame)
 	}
 
 	f.mu.Lock()
@@ -1300,4 +1358,96 @@ func TestProvidersAuthRouteAcceptsCallbackText(t *testing.T) {
 	}); !ok {
 		t.Fatalf("completing sign-in did not restore the provider list:\n%s", text)
 	}
+}
+
+func TestProvidersAddConfiguredBadgeAndPostCreateNavigation(t *testing.T) {
+	t.Run("preset picker marks already-configured providers", func(t *testing.T) {
+		st := testStore(t)
+		newProviderFixture(t, st, nil)
+
+		app := testutils.NewApp(t, controller.Provider(st, ProvidersAddPane.Props(ProvidersAddPaneProps{
+			Client: st.Client(),
+			Existing: []api.WorkspaceProvider{
+				{Name: "openai", Scope: "workspace"},
+			},
+		})), 100, 30)
+
+		out := app.WaitFor(func(s string) bool { return strings.Contains(s, "OpenAI") })
+		if !strings.Contains(out, "✓ configured (Workspace)") {
+			t.Fatalf("expected configured badge on installed preset:\n%s", out)
+		}
+	})
+
+	t.Run("regular create lands on models pane with notice", func(t *testing.T) {
+		st := testStore(t)
+		f := newProviderFixture(t, st, testWorkspaceProviders())
+
+		if err := NewRegistry(st).handleProviders(nil); err != nil {
+			t.Fatal(err)
+		}
+
+		app := testutils.NewApp(t, controller.Provider(st, components.Slot()), 100, 32)
+		app.WaitFor(func(s string) bool { return strings.Contains(s, "Manage model providers") })
+
+		app.Press(key.Key{Code: 'a', Text: "a"})
+		app.WaitFor(func(s string) bool { return strings.Contains(s, "Add provider") && strings.Contains(s, "OpenAI") })
+
+		app.Press(key.Key{Code: key.KeyEnter})
+		app.WaitFor(func(s string) bool { return strings.Contains(s, "Add provider · OpenAI") })
+
+		app.Press(key.Key{Code: key.KeyEnter})
+
+		out := app.WaitFor(func(s string) bool {
+			return strings.Contains(s, "Models · openai") &&
+				strings.Contains(s, "Added provider openai (Ready)")
+		})
+		if st.Slot.Get().Active == nil {
+			t.Fatalf("expected /providers slot to stay open on models pane:\n%s", out)
+		}
+
+		f.mu.Lock()
+		createdCount := len(f.created)
+		f.mu.Unlock()
+
+		if createdCount != 1 {
+			t.Fatalf("expected 1 create request, got %d", createdCount)
+		}
+	})
+
+	t.Run("oauth create needing sign-in opens auth view directly", func(t *testing.T) {
+		st := testStore(t)
+		f := newProviderFixture(t, st, testWorkspaceProviders())
+		stubAuthBrowser(t)
+
+		f.mu.Lock()
+		f.presets = []api.ProviderSummary{
+			{Name: "codex", DisplayName: "Codex", AuthType: "oauth2", BrowserAuthLabel: "Continue with ChatGPT"},
+		}
+		f.authURL = "https://auth.example.com/codex"
+		f.createAuthType = "oauth2"
+		f.createStatus = "missing_auth"
+		f.mu.Unlock()
+
+		if err := NewRegistry(st).handleProviders(nil); err != nil {
+			t.Fatal(err)
+		}
+
+		app := testutils.NewApp(t, controller.Provider(st, components.Slot()), 100, 32)
+		app.WaitFor(func(s string) bool { return strings.Contains(s, "Manage model providers") })
+
+		app.Press(key.Key{Code: 'a', Text: "a"})
+		app.WaitFor(func(s string) bool { return strings.Contains(s, "Codex") })
+
+		app.Press(key.Key{Code: key.KeyEnter})
+		app.WaitFor(func(s string) bool { return strings.Contains(s, "Add provider · Codex") })
+
+		app.Press(key.Key{Code: key.KeyEnter})
+
+		out := app.WaitFor(func(s string) bool {
+			return strings.Contains(s, "Sign in") || strings.Contains(s, "https://auth.example.com/codex")
+		})
+		if st.Slot.Get().Active == nil {
+			t.Fatalf("expected /providers slot to transition into auth view:\n%s", out)
+		}
+	})
 }
