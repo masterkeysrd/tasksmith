@@ -2,7 +2,6 @@ package components
 
 import (
 	"cmp"
-	"fmt"
 	"slices"
 	"strings"
 
@@ -14,42 +13,85 @@ import (
 	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components"
+	"github.com/masterkeysrd/tasksmith/internal/ui/components/icon"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
 type QuestionPromptStyles struct {
-	Primary, Secondary, Answer, Input, Title, ActiveTab, InactiveTab, Width, Row, TabRow, Error, Panel style.Style
+	HeaderTitle, HeaderDesc, Question, Description        style.Style
+	Option, FocusedOption, Recommended                    style.Style
+	Cursor, SelectedMark, MutedMark                       style.Style
+	Input, InputLabel, Placeholder                        style.Style
+	ActiveTab, DoneTabIcon, InactiveTab, TabSep           style.Style
+	Width, Row, TabRow, OptionDescRow, OptionDesc, Footer style.Style
+	ReviewRow, ReviewLabel, ReviewValue, ReviewFocused    style.Style
+	Error, Panel, PanelSubmitting                         style.Style
 }
 
 func NewQuestionPromptStyles(s *theme.Scheme) QuestionPromptStyles {
 	c := styles.NewCommon(s)
-	primary := c.Primary.
+	wrappedPrimary := c.Primary.
 		WhiteSpace(style.WhiteSpacePreWrap).
 		OverflowWrap(style.OverflowWrapAnywhere)
-	answer := primary.Bold(true)
-	highlight := style.S().
+	wrappedSecondary := c.Secondary.
+		WhiteSpace(style.WhiteSpacePreWrap).
+		OverflowWrap(style.OverflowWrapAnywhere)
+	wrappedMuted := c.Muted.
+		WhiteSpace(style.WhiteSpacePreWrap).
+		OverflowWrap(style.OverflowWrapAnywhere)
+	accent := style.S().
 		Bold(true).
 		Foreground(s.Color.Icon.Primary)
-	row := c.Row.Width(style.Pct(100))
+	fixed := style.S().
+		Flex(0, 0).
+		WhiteSpace(style.WhiteSpacePre)
+	row := c.Row.
+		Display(style.DisplayFlex).
+		Width(style.Pct(100)).
+		MinWidth(style.Cells(0))
 
 	return QuestionPromptStyles{
-		Primary: primary,
-		Secondary: c.Secondary.
-			WhiteSpace(style.WhiteSpacePreWrap).
-			OverflowWrap(style.OverflowWrapAnywhere),
-		Answer:      answer,
-		Input:       answer.Flex(1),
-		Title:       highlight.WhiteSpace(style.WhiteSpacePreWrap),
-		ActiveTab:   highlight.WhiteSpace(style.WhiteSpacePre),
-		InactiveTab: c.Secondary.WhiteSpace(style.WhiteSpacePre),
-		Width:       style.S().Width(style.Pct(100)),
-		Row:         row,
-		TabRow:      row.MarginTop(1),
-		Error:       c.Error,
+		HeaderTitle:   wrappedPrimary.Bold(true),
+		HeaderDesc:    wrappedMuted,
+		Question:      accent.WhiteSpace(style.WhiteSpacePreWrap),
+		Description:   wrappedSecondary,
+		Option:        wrappedPrimary,
+		FocusedOption: wrappedPrimary.Bold(true),
+		Recommended:   fixed.Foreground(s.Color.Text.Success),
+		Cursor:        fixed.Bold(true).Foreground(s.Color.Icon.Primary),
+		SelectedMark:  fixed.Foreground(s.Color.Text.Success),
+		MutedMark:     fixed.Foreground(s.Color.Text.Muted),
+		Input: wrappedPrimary.
+			Bold(true).
+			Flex(1, 1).
+			MinWidth(style.Cells(0)),
+		InputLabel:    fixed.Bold(true).Foreground(s.Color.Text.Primary),
+		Placeholder:   c.Muted,
+		ActiveTab:     accent.WhiteSpace(style.WhiteSpacePre),
+		DoneTabIcon:   fixed.Foreground(s.Color.Text.Success),
+		InactiveTab:   c.Secondary.WhiteSpace(style.WhiteSpacePre),
+		TabSep:        c.Muted.WhiteSpace(style.WhiteSpacePre),
+		Width:         style.S().Width(style.Pct(100)),
+		Row:           row,
+		TabRow:        row.MarginTop(1),
+		OptionDescRow: style.S().Width(style.Pct(100)).Padding(0, 0, 0, 4),
+		OptionDesc:    wrappedMuted,
+		Footer:        style.S().Width(style.Pct(100)).MarginTop(1),
+		ReviewRow:     row,
+		ReviewLabel:   fixed.Foreground(s.Color.Text.Secondary),
+		ReviewValue:   wrappedPrimary.Flex(1, 1).MinWidth(style.Cells(0)),
+		ReviewFocused: wrappedPrimary.Bold(true).Flex(1, 1).MinWidth(style.Cells(0)),
+		Error:         c.Error.WhiteSpace(style.WhiteSpacePreWrap),
 		Panel: c.Column.
+			Display(style.DisplayFlex).
+			Border(style.RoundedBorder().Color(s.Color.Border.Focus)).
+			Padding(1, 2).
+			Width(style.Pct(100)),
+		PanelSubmitting: c.Column.
+			Display(style.DisplayFlex).
 			Border(style.RoundedBorder().Color(s.Color.Border.Default)).
-			Padding(0, 1).
+			Padding(1, 2).
 			Width(style.Pct(100)),
 	}
 }
@@ -61,6 +103,7 @@ type QuestionPromptProps struct {
 
 var QuestionPrompt = kx.FC("QuestionPrompt", func(props QuestionPromptProps) kx.Node {
 	sheet := styles.Use(NewQuestionPromptStyles)
+	mode := icon.UseMode()
 	form, setForm := kx.UseStateFunc(func() questionForm {
 		return newQuestionForm(props.Request)
 	})
@@ -86,6 +129,13 @@ var QuestionPrompt = kx.FC("QuestionPrompt", func(props QuestionPromptProps) kx.
 	}
 	move := func(n *questionForm, step int) {
 		n.step, n.cursor, n.err = step, 0, ""
+
+		if step == len(req.Questions) {
+			n.cursor = len(req.Questions)
+			n.editing = false
+
+			return
+		}
 
 		n.editing = step < len(req.Questions) && req.Questions[step].Type == string(api.QuestionTypeText)
 		if step < len(req.Questions) {
@@ -231,7 +281,21 @@ var QuestionPrompt = kx.FC("QuestionPrompt", func(props QuestionPromptProps) kx.
 		}
 
 		if n.step == len(req.Questions) {
+			if next, ok := components.StepCursor(n.cursor, len(req.Questions)+1, k); ok {
+				n.cursor = next
+				update(n)
+
+				return
+			}
+
 			if k.MatchString("enter") {
+				if n.cursor >= 0 && n.cursor < len(req.Questions) {
+					move(&n, n.cursor)
+					update(n)
+
+					return
+				}
+
 				for i, answered := range n.answered {
 					if !answered {
 						move(&n, i)
@@ -304,124 +368,172 @@ var QuestionPrompt = kx.FC("QuestionPrompt", func(props QuestionPromptProps) kx.
 		}
 	})
 
+	handleInputChange := func(val string) {
+		n := form()
+		n.input = val
+		setForm(n)
+	}
+
+	handleInputKeyDown := func(q api.Question) func(*event.KeyEvent) {
+		return func(ke *event.KeyEvent) {
+			switch {
+			case ke.MatchString("enter"):
+				ke.PreventDefault()
+				ke.StopPropagation()
+				commitInput()
+			case ke.MatchString("tab") &&
+				!ke.MatchString("shift+tab") &&
+				q.Type == string(api.QuestionTypeText) &&
+				len(req.Questions) > 1:
+				ke.PreventDefault()
+				ke.StopPropagation()
+
+				n := clone()
+				if strings.TrimSpace(n.input) == "" {
+					n.err = "Enter an answer."
+				} else {
+					n.answers[n.step].Text = strings.TrimSpace(n.input)
+					n.answered[n.step] = true
+					move(&n, n.step+1)
+
+					if n.step == len(req.Questions) {
+						for i, answered := range n.answered {
+							if !answered {
+								move(&n, i)
+								n.err = "Answer this question before continuing."
+
+								break
+							}
+						}
+					}
+				}
+				setForm(n)
+			case ke.MatchString("shift+tab") &&
+				q.Type == string(api.QuestionTypeText) &&
+				f.step > 0:
+				ke.PreventDefault()
+				ke.StopPropagation()
+				n := clone()
+				n.answers[n.step].Text = n.input
+				move(&n, n.step-1)
+				setForm(n)
+			case ke.MatchString("esc", "escape"):
+				ke.PreventDefault()
+				ke.StopPropagation()
+
+				n := form()
+				if q.Type == string(api.QuestionTypeText) {
+					n.canceling = true
+				} else {
+					n.editing = false
+				}
+				setForm(n)
+			}
+		}
+	}
+
 	review := f.step == len(req.Questions)
 
 	var content kx.Node
 	if review {
 		content = QuestionReview.Props(QuestionReviewProps{
-			Questions: req.Questions,
-			Answers:   f.answers,
+			Questions:  req.Questions,
+			Answers:    f.answers,
+			Cursor:     f.cursor,
+			Mode:       mode,
+			Submitting: f.submitting,
 		})
 	} else {
 		q := req.Questions[f.step]
+		isTextQuestion := q.Type == string(api.QuestionTypeText)
+
 		content = kx.Fragment(
-			questionLine(sheet.Width, sheet.Title, q.Question),
-			questionLine(sheet.Width, sheet.Secondary, q.Description),
+			questionLine(sheet.Width, sheet.Question, q.Question),
+			questionLine(sheet.Width, sheet.Description, q.Description),
 			trail.Newline(1),
 			QuestionOptions.Props(QuestionOptionsProps{
-				Question: q,
-				Form:     f,
+				Question:      q,
+				Form:          f,
+				Mode:          mode,
+				InputRef:      inputRef,
+				OnInputChange: handleInputChange,
+				OnInputKey:    handleInputKeyDown(q),
 			}),
-			kx.If(f.editing && !f.canceling, func() kx.Node {
+			kx.If(isTextQuestion && f.editing && !f.canceling, func() kx.Node {
 				return ui.Box.Style(sheet.Row,
-					ui.Span.Style(sheet.Primary, kx.Text("Answer: ")),
+					ui.Span.Style(sheet.Cursor, kx.Text("❯ ")),
 					ui.Input(ui.InputProps{
-						Ref:   inputRef,
-						Value: f.input,
-						Style: sheet.Input,
-						OnValueChange: func(val string) {
-							n := form()
-							n.input = val
-							setForm(n)
-						},
-						OnKeyDown: func(ke *event.KeyEvent) {
-							switch {
-							case ke.MatchString("enter"):
-								ke.PreventDefault()
-								ke.StopPropagation()
-								commitInput()
-							case ke.MatchString("tab") &&
-								!ke.MatchString("shift+tab") &&
-								q.Type == string(api.QuestionTypeText) &&
-								len(req.Questions) > 1:
-								ke.PreventDefault()
-								ke.StopPropagation()
-
-								n := clone()
-								if strings.TrimSpace(n.input) == "" {
-									n.err = "Enter an answer."
-								} else {
-									n.answers[n.step].Text = strings.TrimSpace(n.input)
-									n.answered[n.step] = true
-									move(&n, n.step+1)
-
-									if n.step == len(req.Questions) {
-										for i, answered := range n.answered {
-											if !answered {
-												move(&n, i)
-												n.err = "Answer this question before continuing."
-
-												break
-											}
-										}
-									}
-								}
-								setForm(n)
-							case ke.MatchString("shift+tab") &&
-								q.Type == string(api.QuestionTypeText) &&
-								f.step > 0:
-								ke.PreventDefault()
-								ke.StopPropagation()
-								n := clone()
-								n.answers[n.step].Text = n.input
-								move(&n, n.step-1)
-								setForm(n)
-							case ke.MatchString("esc", "escape"):
-								ke.PreventDefault()
-								ke.StopPropagation()
-
-								n := form()
-								if q.Type == string(api.QuestionTypeText) {
-									n.canceling = true
-								} else {
-									n.editing = false
-								}
-								setForm(n)
-							}
-						},
+						Ref:              inputRef,
+						Value:            f.input,
+						Placeholder:      "Type your answer…",
+						PlaceholderStyle: sheet.Placeholder,
+						Disabled:         f.submitting,
+						Style:            sheet.Input,
+						OnValueChange:    handleInputChange,
+						OnKeyDown:        handleInputKeyDown(q),
 					}),
 				)
 			}),
 		)
 	}
 
+	panelStyle := sheet.Panel
+	if f.submitting {
+		panelStyle = sheet.PanelSubmitting
+	}
+
 	return ui.Box.Style(
-		sheet.Panel,
-		questionLine(sheet.Width, sheet.Title, cmp.Or(req.Title, "Question")),
+		panelStyle,
+		questionLine(sheet.Width, sheet.HeaderTitle, cmp.Or(req.Title, "Question")),
 		kx.If(
 			req.Description != "",
-			func() kx.Node { return questionLine(sheet.Width, sheet.Secondary, req.Description) },
+			func() kx.Node { return questionLine(sheet.Width, sheet.HeaderDesc, req.Description) },
 		),
 		QuestionTabs.Props(QuestionTabsProps{
 			Questions: req.Questions,
+			Answered:  f.answered,
 			Step:      f.step,
+			Mode:      mode,
 		}),
 		trail.Newline(1),
 		content,
 		kx.If(f.canceling, func() kx.Node {
-			return questionLine(sheet.Width, sheet.Title, "Cancel this question? y/enter: yes  n/esc: no")
+			return ui.Box.Style(
+				sheet.Footer,
+				ui.Span.Style(sheet.Question, kx.Text("Cancel this question? y/enter: yes  n/esc: no")),
+			)
 		}),
-		kx.If(f.submitting, func() kx.Node { return questionLine(sheet.Width, sheet.Secondary, "Submitting…") }),
-		kx.If(f.err != "", func() kx.Node { return questionLine(sheet.Width, sheet.Error, f.err) }),
+		kx.If(f.submitting, func() kx.Node {
+			return ui.Box.Style(
+				sheet.Footer,
+				Spinner.Props(SpinnerProps{
+					Text:   "Submitting...",
+					Status: api.StatusExecuting,
+				}),
+			)
+		}),
+		kx.If(f.err != "", func() kx.Node {
+			return ui.Box.Style(
+				sheet.Footer,
+				ui.Span.Style(sheet.Error, kx.Text(f.err)),
+			)
+		}),
 		kx.If(!f.submitting && !f.canceling, func() kx.Node {
-			return components.KeyboardHint.Props(components.KeyboardHintProps{Bindings: questionBindings(req, f)})
+			return ui.Box.Style(
+				sheet.Footer,
+				components.KeyboardHint.Props(components.KeyboardHintProps{
+					Bindings: questionBindings(req, f),
+				}),
+			)
 		}),
 	)
 })
 
 type QuestionTabsProps struct {
 	Questions []api.Question
+	Answered  []bool
 	Step      int
+	Mode      icon.Mode
 }
 
 var QuestionTabs = kx.FC("QuestionTabs", func(props QuestionTabsProps) kx.Node {
@@ -430,42 +542,126 @@ var QuestionTabs = kx.FC("QuestionTabs", func(props QuestionTabsProps) kx.Node {
 	if len(props.Questions) < 2 {
 		return nil
 	}
+
 	tab := func(label string, index int) kx.Node {
-		if index == props.Step {
-			label = "[" + label + "]"
+		isActive := index == props.Step
+		isDone := !isActive && index < len(props.Answered) && props.Answered[index]
+
+		glyph := icon.CircleOutlineGlyph.For(props.Mode)
+		glyphStyle := sheet.InactiveTab
+		labelStyle := sheet.InactiveTab
+
+		switch {
+		case isActive:
+			glyph = icon.CircleFilledGlyph.For(props.Mode)
+			glyphStyle = sheet.ActiveTab
+			labelStyle = sheet.ActiveTab
+		case isDone:
+			glyph = icon.CheckGlyph.For(props.Mode)
+			glyphStyle = sheet.DoneTabIcon
 		}
 
 		return kx.Fragment(
-			kx.If(index > 0, func() kx.Node { return ui.Span.Style(sheet.InactiveTab, kx.Text("  ")) }),
-			ui.Span.Style(sheet.InactiveTab.When(index == props.Step, sheet.ActiveTab), kx.Text(label)),
+			kx.If(index > 0, func() kx.Node { return ui.Span.Style(sheet.TabSep, kx.Text(" · ")) }),
+			ui.Span.Style(glyphStyle, kx.Text(glyph+" ")),
+			ui.Span.Style(labelStyle, kx.Text(label)),
 		)
 	}
 
-	return ui.Box.Style(sheet.TabRow, kx.Map(props.Questions, func(q api.Question, i int) kx.Node {
-		return tab(fmt.Sprintf("%d %s", i+1, questionLabel(q)), i)
-	}), tab("Review", len(props.Questions)))
+	return ui.Box.Style(
+		sheet.TabRow,
+		kx.Map(props.Questions, func(q api.Question, i int) kx.Node {
+			return tab(questionLabel(q), i)
+		}),
+		tab("Review", len(props.Questions)),
+	)
 })
 
 type QuestionReviewProps struct {
-	Questions []api.Question
-	Answers   []api.QuestionAnswer
+	Questions  []api.Question
+	Answers    []api.QuestionAnswer
+	Cursor     int
+	Mode       icon.Mode
+	Submitting bool
 }
 
 var QuestionReview = kx.FC("QuestionReview", func(props QuestionReviewProps) kx.Node {
 	sheet := styles.Use(NewQuestionPromptStyles)
 
-	return kx.Fragment(questionLine(sheet.Width, sheet.Title, "Review your answers"), trail.Newline(1),
+	labels := make([]string, len(props.Questions))
+	maxLabel := 0
+
+	for i, q := range props.Questions {
+		label := questionLabel(q) + ":"
+		labels[i] = label
+
+		if n := len([]rune(label)); n > maxLabel {
+			maxLabel = n
+		}
+	}
+
+	submitFocused := props.Cursor == len(props.Questions)
+	submitMark := icon.CheckGlyph.For(props.Mode)
+
+	return kx.Fragment(
+		questionLine(sheet.Width, sheet.Question, "Review your answers"),
+		trail.Newline(1),
 		kx.Map(props.Questions, func(q api.Question, i int) kx.Node {
-			return ui.Box.Style(sheet.Row,
-				ui.Span.Style(sheet.Secondary, kx.Textf("%s: ", questionLabel(q))),
-				ui.Span.Style(sheet.Answer, kx.Text(questionAnswerText(q, props.Answers[i]))),
+			isFocused := !props.Submitting && i == props.Cursor
+			answerText := questionAnswerText(q, props.Answers[i])
+			paddedLabel := labels[i] + strings.Repeat(" ", max(1, maxLabel-len([]rune(labels[i]))+2))
+
+			rowStyle := sheet.ReviewRow
+			if len([]rune(answerText)) > 60 || strings.Contains(answerText, "\n") {
+				rowStyle = rowStyle.MarginBottom(1)
+			}
+
+			cursorNode := ui.Span.Style(sheet.MutedMark, kx.Text("  "))
+
+			valueStyle := sheet.ReviewValue
+			if isFocused {
+				cursorNode = ui.Span.Style(sheet.Cursor, kx.Text("❯ "))
+				valueStyle = sheet.ReviewFocused
+			}
+
+			return ui.Box.Style(
+				rowStyle,
+				cursorNode,
+				ui.Span.Style(sheet.ReviewLabel, kx.Text(paddedLabel)),
+				ui.Span.Style(valueStyle, kx.Text(answerText)),
 			)
-		}), trail.Newline(1), questionLine(sheet.Width, sheet.Answer, "❯ Submit answers"))
+		}),
+		kx.If(!props.Submitting, func() kx.Node {
+			cursorNode := ui.Span.Style(sheet.MutedMark, kx.Text("  "))
+			markStyle := sheet.MutedMark
+			labelStyle := sheet.Option
+
+			if submitFocused {
+				cursorNode = ui.Span.Style(sheet.Cursor, kx.Text("❯ "))
+				markStyle = sheet.SelectedMark
+				labelStyle = sheet.FocusedOption
+			}
+
+			return kx.Fragment(
+				trail.Newline(1),
+				ui.Box.Style(
+					sheet.Row,
+					cursorNode,
+					ui.Span.Style(markStyle, kx.Text(submitMark+" ")),
+					ui.Span.Style(labelStyle, kx.Text("Submit answers")),
+				),
+			)
+		}),
+	)
 })
 
 type QuestionOptionsProps struct {
-	Question api.Question
-	Form     questionForm
+	Question      api.Question
+	Form          questionForm
+	Mode          icon.Mode
+	InputRef      kx.Ref[dom.Element]
+	OnInputChange func(string)
+	OnInputKey    func(*event.KeyEvent)
 }
 
 var QuestionOptions = kx.FC("QuestionOptions", func(props QuestionOptionsProps) kx.Node {
@@ -478,39 +674,93 @@ var QuestionOptions = kx.FC("QuestionOptions", func(props QuestionOptionsProps) 
 	}
 
 	options := props.Question.Options
-	if props.Question.Type == string(api.QuestionTypeConfirm) {
+	hasOther := props.Question.Type != string(api.QuestionTypeConfirm)
+
+	if !hasOther {
 		options = []api.QuestionOption{{Label: "Yes"}, {Label: "No"}}
 	} else {
 		options = append(slices.Clone(options), api.QuestionOption{Label: "Other — type an answer"})
 	}
 
+	isMulti := props.Question.Type == string(api.QuestionTypeMulti)
+	ans := props.Form.answers[props.Form.step]
+
 	return kx.Map(options, func(opt api.QuestionOption, i int) kx.Node {
-		prefix := "  "
-		if i == props.Form.cursor {
-			prefix = "❯ "
+		isOther := hasOther && i == len(options)-1
+		isFocused := i == props.Form.cursor
+		isEditingOther := isOther && props.Form.editing && !props.Form.canceling
+
+		isSelected := false
+		if isOther {
+			isSelected = strings.TrimSpace(ans.Text) != "" || isEditingOther
+		} else if i < len(props.Question.Options) {
+			isSelected = slices.Contains(ans.Selected, opt.ID)
 		}
 
-		mark := "○ "
-		if props.Question.Type == string(api.QuestionTypeMulti) {
-			mark = "[ ] "
-			if i < len(props.Question.Options) &&
-				slices.Contains(props.Form.answers[props.Form.step].Selected, opt.ID) ||
-				i == len(props.Question.Options) && props.Form.answers[props.Form.step].Text != "" {
-				mark = "[x] "
+		mark := icon.CircleOutlineGlyph.For(props.Mode)
+		if isMulti {
+			mark = icon.TodoPendingGlyph.For(props.Mode)
+			if isSelected {
+				mark = icon.TodoDoneGlyph.For(props.Mode)
 			}
-		} else if i < len(props.Question.Options) &&
-			slices.Contains(props.Form.answers[props.Form.step].Selected, opt.ID) ||
-			i == len(props.Question.Options) &&
-				props.Question.Type == string(api.QuestionTypeSingle) &&
-				props.Form.answers[props.Form.step].Text != "" {
-			mark = "● "
+		} else if isSelected {
+			mark = icon.CircleFilledGlyph.For(props.Mode)
 		}
+
+		markStyle := sheet.MutedMark
+		if isSelected {
+			markStyle = sheet.SelectedMark
+		}
+
+		cursorNode := ui.Span.Style(sheet.MutedMark, kx.Text("  "))
+		if isFocused {
+			cursorNode = ui.Span.Style(sheet.Cursor, kx.Text("❯ "))
+		}
+
+		if isEditingOther {
+			return ui.Box.Style(
+				sheet.Row,
+				cursorNode,
+				ui.Span.Style(markStyle, kx.Text(mark+" ")),
+				ui.Span.Style(sheet.InputLabel, kx.Text("Other: ")),
+				ui.Input(ui.InputProps{
+					Ref:              props.InputRef,
+					Value:            props.Form.input,
+					Placeholder:      "Type your custom answer…",
+					PlaceholderStyle: sheet.Placeholder,
+					Disabled:         props.Form.submitting,
+					Style:            sheet.Input,
+					OnValueChange:    props.OnInputChange,
+					OnKeyDown:        props.OnInputKey,
+				}),
+			)
+		}
+
+		labelText := opt.Label
+		if isOther && strings.TrimSpace(ans.Text) != "" {
+			labelText = "Other: " + strings.TrimSpace(ans.Text)
+		}
+
+		labelStyle := sheet.Option
+		if isFocused {
+			labelStyle = sheet.FocusedOption
+		}
+
+		mainLabel, isRecommended := strings.CutSuffix(labelText, " (Recommended)")
 
 		return kx.Fragment(
-			questionLine(sheet.Width, sheet.Answer, prefix+mark+opt.Label),
+			ui.Box.Style(
+				sheet.Row,
+				cursorNode,
+				ui.Span.Style(markStyle, kx.Text(mark+" ")),
+				ui.Span.Style(labelStyle, kx.Text(mainLabel)),
+				kx.If(isRecommended, func() kx.Node {
+					return ui.Span.Style(sheet.Recommended, kx.Text(" (Recommended)"))
+				}),
+			),
 			kx.If(
 				opt.Description != "",
-				func() kx.Node { return questionLine(sheet.Width, sheet.Secondary, "    "+opt.Description) },
+				func() kx.Node { return questionLine(sheet.OptionDescRow, sheet.OptionDesc, opt.Description) },
 			),
 		)
 	})
@@ -571,7 +821,7 @@ func questionAnswerText(q api.Question, answer api.QuestionAnswer) string {
 		label := id
 		for _, opt := range q.Options {
 			if opt.ID == id {
-				label = opt.Label
+				label, _ = strings.CutSuffix(opt.Label, " (Recommended)")
 				break
 			}
 		}
@@ -586,26 +836,67 @@ func questionAnswerText(q api.Question, answer api.QuestionAnswer) string {
 }
 
 func questionBindings(req api.QuestionRequest, f questionForm) []components.KeyBinding {
+	if f.step == len(req.Questions) {
+		enterLabel := "Submit"
+		if f.cursor >= 0 && f.cursor < len(req.Questions) {
+			enterLabel = "Edit answer"
+		}
+
+		return []components.KeyBinding{
+			{Key: "↑/↓", Label: "Navigate"},
+			{Key: "enter", Label: enterLabel},
+			{Key: "←", Label: "Back"},
+			{Key: "esc", Label: "Cancel"},
+		}
+	}
+
+	q := req.Questions[f.step]
+
+	if f.editing && q.Type != string(api.QuestionTypeText) {
+		return []components.KeyBinding{
+			{Key: "enter", Label: "Confirm"},
+			{Key: "esc", Label: "Back to options"},
+		}
+	}
+
+	enterLabel := "Next"
+	if len(req.Questions) == 1 {
+		enterLabel = "Submit"
+	}
+
+	if f.editing && q.Type == string(api.QuestionTypeText) {
+		bindings := []components.KeyBinding{
+			{Key: "enter", Label: enterLabel},
+			{Key: "esc", Label: "Cancel"},
+		}
+		if len(req.Questions) > 1 {
+			bindings = append(bindings, components.KeyBinding{Key: "shift+tab/tab", Label: "Questions"})
+		}
+
+		return bindings
+	}
+
 	bindings := []components.KeyBinding{
 		{Key: "↑/↓", Label: "Navigate"},
-		{Key: "enter", Label: "Next"},
-		{Key: "esc", Label: "Cancel"},
 	}
-	if f.step < len(req.Questions) && req.Questions[f.step].Type == string(api.QuestionTypeMulti) {
+
+	if q.Type == string(api.QuestionTypeMulti) {
 		bindings = append(bindings, components.KeyBinding{Key: "space", Label: "Toggle"})
 	}
 
+	bindings = append(
+		bindings,
+		components.KeyBinding{Key: "enter", Label: enterLabel},
+		components.KeyBinding{Key: "esc", Label: "Cancel"},
+	)
+
 	if len(req.Questions) > 1 {
-		backKey := "←/→"
-		if f.editing && req.Questions[f.step].Type == string(api.QuestionTypeText) {
-			backKey = "shift+tab/tab"
-		}
-		bindings = append(bindings, components.KeyBinding{Key: backKey, Label: "Questions"})
+		bindings = append(bindings, components.KeyBinding{Key: "←/→", Label: "Questions"})
 	}
 
 	return bindings
 }
 
-func questionLine(width, face style.Style, text string) kx.Node {
-	return ui.Box.Style(width, ui.Span.Style(face, kx.Text(text)))
+func questionLine(width, s style.Style, text string) kx.Node {
+	return ui.Box.Style(width, ui.Span.Style(s, kx.Text(text)))
 }

@@ -96,6 +96,8 @@ var (
 	SyncGlyph = Glyph{Nerd: "⟳", Unicode: "⟳", ASCII: "~"}
 	// CircleOutlineGlyph is the mode-aware glyph used for idle or disconnected indicators.
 	CircleOutlineGlyph = Glyph{Nerd: "○", Unicode: "○", ASCII: "o"}
+	// CircleFilledGlyph is the mode-aware glyph used for active or selected radio indicators.
+	CircleFilledGlyph = Glyph{Nerd: "●", Unicode: "●", ASCII: "*"}
 	// TodoPendingGlyph is the mode-aware glyph used for pending checklist items.
 	TodoPendingGlyph = Glyph{Nerd: "󰄱", Unicode: "□", ASCII: "-"}
 	// TodoActiveGlyph is the mode-aware glyph used for in-progress checklist items.
@@ -117,6 +119,8 @@ var (
 	Sync = iconFC("IconSync", SyncGlyph)
 	// CircleOutline is an idle/disconnected circle icon.
 	CircleOutline = iconFC("IconCircleOutline", CircleOutlineGlyph)
+	// CircleFilled is an active/selected circle icon.
+	CircleFilled = iconFC("IconCircleFilled", CircleFilledGlyph)
 	// TodoPending is a pending checklist item icon.
 	TodoPending = iconFC("IconTodoPending", TodoPendingGlyph)
 	// TodoActive is an in-progress checklist item icon.

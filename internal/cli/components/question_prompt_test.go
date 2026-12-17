@@ -15,6 +15,7 @@ import (
 	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
+	"github.com/masterkeysrd/tasksmith/internal/ui/components/icon"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
@@ -71,15 +72,18 @@ func TestQuestionPresentation(t *testing.T) {
 			Label:       "Providers",
 			Question:    "Which providers?",
 			Description: "Select providers",
-			Options:     []api.QuestionOption{{ID: "github", Label: "GitHub"}, {ID: "google", Label: "Google"}},
+			Options: []api.QuestionOption{
+				{ID: "github", Label: "GitHub (Recommended)", Description: "Use GitHub OAuth"},
+				{ID: "google", Label: "Google"},
+			},
 		},
 		{Type: "confirm", Label: "Ready", Question: "Proceed?", Description: "Confirm"},
 	}}
 	inst, b := createQuestionInstance(t, st, QuestionPromptProps{Request: req})
 	scheme := theme.Get()
 	title, _ := questionCell(t, b, "Question")
-	active, tabY := questionCell(t, b, "[1 Providers]")
-	inactive, _ := questionCell(t, b, "2 Ready")
+	active, tabY := questionCell(t, b, "● Providers")
+	inactive, _ := questionCell(t, b, "○ Ready")
 
 	_, questionY := questionCell(t, b, "Which providers?")
 	if title.Style&backend.CellBold == 0 || active.Style&backend.CellBold == 0 ||
@@ -92,41 +96,76 @@ func TestQuestionPresentation(t *testing.T) {
 		t.Fatalf("question needs space below tabs: tab=%d question=%d", tabY, questionY)
 	}
 
-	if !strings.Contains(testutils.SurfaceText(b), "[ ] GitHub") {
-		t.Fatalf("missing unselected checkbox: %s", testutils.SurfaceText(b))
+	// Focused option is bold while unfocused option is regular weight.
+	focusedOpt, _ := questionCell(t, b, "GitHub")
+
+	unfocusedOpt, _ := questionCell(t, b, "Google")
+	if focusedOpt.Style&backend.CellBold == 0 || unfocusedOpt.Style&backend.CellBold != 0 {
+		t.Fatalf("expected focused bold and unfocused regular: focused=%+v unfocused=%+v", focusedOpt, unfocusedOpt)
+	}
+
+	if !strings.Contains(testutils.SurfaceText(b), "󰄱 GitHub") {
+		t.Fatalf("missing unselected checkbox icon: %s", testutils.SurfaceText(b))
+	}
+
+	if !strings.Contains(testutils.SurfaceText(b), "    Use GitHub OAuth") {
+		t.Fatalf("expected option description indented by 4 columns:\n%s", testutils.SurfaceText(b))
 	}
 	pressKey(inst, key.KeySpace, 0)
 
-	if !strings.Contains(testutils.SurfaceText(b), "[x] GitHub") {
-		t.Fatalf("missing selected checkbox: %s", testutils.SurfaceText(b))
+	if !strings.Contains(testutils.SurfaceText(b), "󰄲 GitHub") {
+		t.Fatalf("missing selected checkbox icon: %s", testutils.SurfaceText(b))
 	}
 	pressKey(inst, key.KeyEnter, 0)
-	activeNext, _ := questionCell(t, b, "[2 Ready]")
+	activeNext, _ := questionCell(t, b, "● Ready")
+	donePrev, _ := questionCell(t, b, "✔ Providers")
 
-	inactivePrevious, _ := questionCell(t, b, "1 Providers")
 	if activeNext.Fg != scheme.Color.Icon.Primary || activeNext.Style&backend.CellBold == 0 ||
-		inactivePrevious.Fg != scheme.Color.Text.Secondary {
-		t.Fatalf("tab highlighting did not move: active=%+v inactive=%+v", activeNext, inactivePrevious)
+		donePrev.Fg != scheme.Color.Text.Success {
+		t.Fatalf("tab highlighting did not advance: active=%+v done=%+v", activeNext, donePrev)
 	}
 	pressKey(inst, key.KeyEnter, 0)
 	review, reviewY := questionCell(t, b, "Review your answers")
 	label, answerY := questionCell(t, b, "Providers:")
 	answer, _ := questionCell(t, b, "GitHub")
-	_, submitY := questionCell(t, b, "Submit answers")
+	submit, submitY := questionCell(t, b, "Submit answers")
+	borderCell, _ := questionCell(t, b, "╭")
 
-	activeReview, _ := questionCell(t, b, "[Review]")
+	activeReview, _ := questionCell(t, b, "● Review")
 	if review.Style&backend.CellBold == 0 || activeReview.Style&backend.CellBold == 0 ||
 		activeReview.Fg != scheme.Color.Icon.Primary {
 		t.Fatalf("review styles missing: review=%+v tab=%+v", review, activeReview)
 	}
 
-	if answer.Style&backend.CellBold == 0 || answer.Fg != scheme.Color.Text.Primary ||
-		label.Fg != scheme.Color.Text.Secondary {
-		t.Fatalf("answer styles missing: label=%+v answer=%+v", label, answer)
+	if borderCell.Fg != scheme.Color.Border.Focus {
+		t.Fatalf("expected high-contrast focus border %v, got %v", scheme.Color.Border.Focus, borderCell.Fg)
+	}
+
+	if strings.Contains(testutils.SurfaceText(b), "(Recommended)") {
+		t.Fatalf("expected (Recommended) stripped from review summary:\n%s", testutils.SurfaceText(b))
+	}
+
+	if answer.Style&backend.CellBold != 0 || answer.Fg != scheme.Color.Text.Primary ||
+		label.Fg != scheme.Color.Text.Secondary || submit.Style&backend.CellBold == 0 {
+		t.Fatalf("answer/submit styles unexpected: label=%+v answer=%+v submit=%+v", label, answer, submit)
 	}
 
 	if answerY-reviewY < 2 || submitY-answerY < 3 {
 		t.Fatalf("review spacing missing: review=%d answer=%d submit=%d", reviewY, answerY, submitY)
+	}
+
+	// Navigating up on Review highlights a specific question and Enter jumps straight to it.
+	pressKey(inst, key.KeyUp, 0)
+	pressKey(inst, key.KeyUp, 0)
+
+	if out := testutils.SurfaceText(b); !strings.Contains(out, "Edit answer") {
+		t.Fatalf("expected Edit answer hint when a review row is focused:\n%s", out)
+	}
+
+	pressKey(inst, key.KeyEnter, 0)
+
+	if out := testutils.SurfaceText(b); !strings.Contains(out, "Which providers?") {
+		t.Fatalf("expected Enter on first review row to jump back to question 1:\n%s", out)
 	}
 }
 
@@ -363,8 +402,9 @@ func TestQuestionMultiOtherEnter(t *testing.T) {
 	pressKey(inst, key.KeyDown, 0)
 	pressKey(inst, key.KeyEnter, 0)
 
-	if !strings.Contains(testutils.SurfaceText(b), "Answer:") {
-		t.Fatalf("custom input not opened: %s", testutils.SurfaceText(b))
+	if out := testutils.SurfaceText(b); !strings.Contains(out, "Other:") ||
+		!strings.Contains(out, "Back to options") {
+		t.Fatalf("custom inline input not opened: %s", out)
 	}
 	typeText(inst, "Custom")
 	pressKey(inst, key.KeyEnter, 0)
@@ -393,5 +433,84 @@ func TestQuestionTextAnswer(t *testing.T) {
 
 	if len(got.Answers) != 1 || got.Answers[0].Text != "A reason" {
 		t.Fatalf("unexpected response: %+v", got)
+	}
+}
+
+func TestQuestionSubmittingShowsSpinnerAndInputUsesFullWidth(t *testing.T) {
+	st := testStore(t)
+
+	req := api.QuestionRequest{
+		Title: "Configure",
+		Questions: []api.Question{
+			{Type: "text", Label: "Details", Question: "Provide details", Description: "Long text test"},
+			{Type: "confirm", Label: "Confirm", Question: "Proceed?", Description: "Check"},
+		},
+	}
+
+	var doneFn func(error)
+
+	inst, b := createQuestionInstance(t, st, QuestionPromptProps{
+		Request: req,
+		OnSubmit: func(_ api.QuestionRequest, _ api.QuestionResponse, done func(error)) {
+			doneFn = done
+		},
+	})
+
+	longText := "This answer spans well past twenty characters to verify full row width"
+	typeText(inst, longText)
+
+	if out := testutils.SurfaceText(b); !strings.Contains(out, longText) {
+		t.Fatalf("expected input to display full width text %q, got:\n%s", longText, out)
+	}
+
+	// Advance to confirm, answer Yes, reach Review, and submit.
+	pressKey(inst, key.KeyEnter, 0)
+	pressKey(inst, key.KeyEnter, 0)
+	pressKey(inst, key.KeyEnter, 0)
+
+	out := testutils.SurfaceText(b)
+	if !strings.Contains(out, SpinnerFrames[0]+" Submitting...") {
+		t.Fatalf("expected animated submitting spinner, got:\n%s", out)
+	}
+
+	if strings.Contains(out, "Submit answers") {
+		t.Fatalf("expected submit prompt hidden while submitting, got:\n%s", out)
+	}
+
+	if doneFn == nil {
+		t.Fatal("expected OnSubmit callback to be invoked")
+	}
+}
+
+func TestQuestionPromptIconModes(t *testing.T) {
+	t.Cleanup(func() { icon.SetMode(icon.ModeNerd) })
+
+	st := testStore(t)
+	req := api.QuestionRequest{
+		Questions: []api.Question{
+			{
+				Type:        "multi",
+				Label:       "Checks",
+				Question:    "Pick checks",
+				Description: "ASCII fallback",
+				Options:     []api.QuestionOption{{ID: "vet", Label: "Vet"}},
+			},
+			{Type: "confirm", Label: "Run", Question: "Run now?", Description: "Confirm"},
+		},
+	}
+
+	icon.SetMode(icon.ModeASCII)
+
+	inst, b := createQuestionInstance(t, st, QuestionPromptProps{Request: req})
+
+	out := testutils.SurfaceText(b)
+	if !strings.Contains(out, "* Checks") || !strings.Contains(out, "o Run") || !strings.Contains(out, "- Vet") {
+		t.Fatalf("expected ASCII mode icons, got:\n%s", out)
+	}
+
+	pressKey(inst, key.KeySpace, 0)
+
+	if out = testutils.SurfaceText(b); !strings.Contains(out, "+ Vet") {
+		t.Fatalf("expected ASCII selected checkbox icon, got:\n%s", out)
 	}
 }

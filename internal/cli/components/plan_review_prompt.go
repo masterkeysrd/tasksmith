@@ -16,8 +16,8 @@ import (
 )
 
 type PlanReviewPromptStyles struct {
-	Title, Path, Muted, Option, Input, Error                        style.Style
-	Viewport, Row, PromptRow, FeedbackRow, Status, FullWidth, Panel style.Style
+	Title, Path, Muted, Option, FeedbackLabel, Error                                 style.Style
+	Viewport, Row, PromptRow, FeedbackRow, Status, FullWidth, Panel, PanelSubmitting style.Style
 }
 
 func NewPlanReviewPromptStyles(s *theme.Scheme) PlanReviewPromptStyles {
@@ -31,6 +31,10 @@ func NewPlanReviewPromptStyles(s *theme.Scheme) PlanReviewPromptStyles {
 		Left(false).
 		Right(false).
 		Color(s.Color.Border.Default)
+	panel := c.Column.
+		Display(style.DisplayFlex).
+		Padding(0, 1).
+		Width(style.Pct(100))
 
 	return PlanReviewPromptStyles{
 		Title: style.S().
@@ -42,20 +46,26 @@ func NewPlanReviewPromptStyles(s *theme.Scheme) PlanReviewPromptStyles {
 			OverflowWrap(style.OverflowWrapAnywhere),
 		Muted:  c.Muted.WhiteSpace(style.WhiteSpacePreWrap),
 		Option: option,
-		Input:  option.Flex(1),
+		FeedbackLabel: style.S().
+			Bold(true).
+			Foreground(s.Color.Icon.Primary).
+			Flex(0, 0).
+			WhiteSpace(style.WhiteSpacePre),
 		Viewport: style.S().
 			Border(border).
 			Margin(1, 0),
-		Row:         row,
-		PromptRow:   row.Margin(1, 0),
-		FeedbackRow: row.AlignItems(style.AlignStart).MarginTop(1),
-		Status:      width.MarginTop(1),
-		FullWidth:   width,
-		Error:       c.Error,
-		Panel: c.Column.
-			Border(style.RoundedBorder().Color(s.Color.Border.Default)).
-			Padding(0, 1).
-			Width(style.Pct(100)),
+		Row:       row,
+		PromptRow: row.Margin(1, 0),
+		FeedbackRow: row.
+			Display(style.DisplayFlex).
+			MinWidth(style.Cells(0)).
+			AlignItems(style.AlignStart).
+			MarginTop(1),
+		Status:          width.MarginTop(1),
+		FullWidth:       width,
+		Error:           c.Error,
+		Panel:           panel.Border(style.RoundedBorder().Color(s.Color.Border.Focus)),
+		PanelSubmitting: panel.Border(style.RoundedBorder().Color(s.Color.Border.Default)),
 	}
 }
 
@@ -145,6 +155,11 @@ var PlanReviewPrompt = kx.FC("PlanReviewPrompt", func(props PlanReviewPromptProp
 		}),
 	)
 
+	panelStyle := sheet.Panel
+	if s.submitting {
+		panelStyle = sheet.PanelSubmitting
+	}
+
 	if s.viewing {
 		closeViewer := func() {
 			cur := state()
@@ -152,7 +167,7 @@ var PlanReviewPrompt = kx.FC("PlanReviewPrompt", func(props PlanReviewPromptProp
 			setState(cur)
 		}
 
-		return ui.Box.Style(sheet.Panel, components.ScrollViewer.Props(components.ScrollViewerProps{
+		return ui.Box.Style(panelStyle, components.ScrollViewer.Props(components.ScrollViewerProps{
 			Header:        []kx.Node{header},
 			Markdown:      planContent,
 			EmptyText:     "(empty plan file)",
@@ -189,7 +204,7 @@ var PlanReviewPrompt = kx.FC("PlanReviewPrompt", func(props PlanReviewPromptProp
 		menuItems[i] = item
 	}
 
-	return ui.Box.Style(sheet.Panel,
+	return ui.Box.Style(panelStyle,
 		ui.Box.Style(sheet.Row, header),
 		ui.Box.Style(sheet.PromptRow,
 			ui.Span.Style(sheet.Option, kx.Text("Approve implementation plan?")),
@@ -219,7 +234,7 @@ var PlanReviewPrompt = kx.FC("PlanReviewPrompt", func(props PlanReviewPromptProp
 		}),
 		kx.If(s.editing, func() kx.Node {
 			return ui.Box.Style(sheet.FeedbackRow,
-				ui.Span.Style(sheet.Title, kx.Text("Feedback (optional): ")),
+				ui.Span.Style(sheet.FeedbackLabel, kx.Text("Feedback (optional): ")),
 				FeedbackInput.Props(FeedbackInputProps{
 					Ref:   feedbackRef,
 					Value: s.feedback,
@@ -240,7 +255,10 @@ var PlanReviewPrompt = kx.FC("PlanReviewPrompt", func(props PlanReviewPromptProp
 			)
 		}),
 		kx.If(s.submitting, func() kx.Node {
-			return ui.Box.Style(sheet.Status, ui.Span.Style(sheet.Muted, kx.Text("Submitting…")))
+			return ui.Box.Style(sheet.Status, Spinner.Props(SpinnerProps{
+				Text:   "Submitting...",
+				Status: api.StatusExecuting,
+			}))
 		}),
 		kx.If(s.err != "", func() kx.Node {
 			return ui.Box.Style(sheet.FullWidth, ui.Span.Style(sheet.Error, kx.Text(s.err)))

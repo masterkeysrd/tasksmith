@@ -21,7 +21,7 @@ import (
 
 type PermissionPromptStyles struct {
 	Row, Header, Panel, Title, Scope, Hint, Muted, Warning, Tool, Delimiter, Secondary, Shell, Inspection style.Style
-	Subtitle, Target, CommandViewer, FeedbackRow, FeedbackLabel, Input                                    style.Style
+	Subtitle, Target, CommandViewer, FeedbackRow, FeedbackLabel                                           style.Style
 }
 
 func NewPermissionPromptStyles(s *theme.Scheme) PermissionPromptStyles {
@@ -83,9 +83,12 @@ func NewPermissionPromptStyles(s *theme.Scheme) PermissionPromptStyles {
 			Display(style.DisplayFlex).
 			AlignItems(style.AlignStart).
 			MarginTop(1).
-			Width(style.Pct(100)),
-		FeedbackLabel: scope.Bold(true),
-		Input:         style.S().Flex(1),
+			Width(style.Pct(100)).
+			MinWidth(style.Cells(0)),
+		FeedbackLabel: scope.
+			Bold(true).
+			Flex(0, 0).
+			WhiteSpace(style.WhiteSpacePre),
 	}
 }
 

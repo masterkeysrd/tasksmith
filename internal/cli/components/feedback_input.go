@@ -15,10 +15,13 @@ type FeedbackInputStyles struct {
 	Input style.Style
 }
 
-func NewFeedbackInputStyles(_ *theme.Scheme) FeedbackInputStyles {
+func NewFeedbackInputStyles(s *theme.Scheme) FeedbackInputStyles {
+	c := styles.NewCommon(s)
+
 	return FeedbackInputStyles{
-		Input: style.S().
-			Flex(1).
+		Input: c.Primary.
+			Flex(1, 1).
+			MinWidth(style.Cells(0)).
 			Height(style.Content).
 			MinHeight(style.Cells(1)).
 			Scrollbar(style.Scrollbar{Y: style.Some(false)}),

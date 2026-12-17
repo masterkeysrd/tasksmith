@@ -193,8 +193,12 @@ func TestPlanReviewPromptFeedbackWrapsAndGrows(t *testing.T) {
 	app.Press(key.Key{Code: key.KeyEnter, Mod: key.ModShift})
 
 	out := app.Type("second")
-	if !strings.Contains(out, "first") || !strings.Contains(out, "second") {
-		t.Fatalf("expected both feedback lines visible, got:\n%s", out)
+	if !strings.Contains(out, "Feedback (optional): first") {
+		t.Fatalf("expected feedback label top-aligned with first line, got:\n%s", out)
+	}
+
+	if !strings.Contains(out, "second") {
+		t.Fatalf("expected second feedback line visible, got:\n%s", out)
 	}
 
 	long := strings.Repeat("word ", 30)
@@ -208,6 +212,38 @@ func TestPlanReviewPromptFeedbackWrapsAndGrows(t *testing.T) {
 
 	if !strings.HasPrefix(got.Feedback, "first\nsecond") {
 		t.Fatalf("unexpected feedback %q", got.Feedback)
+	}
+}
+
+func TestPlanReviewPromptFeedbackUsesAvailableWidthAndSpinnerOnSubmit(t *testing.T) {
+	st := testStore(t)
+
+	var got api.PlanReviewDecision
+	app := testutils.NewApp(t, controller.Provider(st, PlanReviewPrompt.Props(PlanReviewPromptProps{
+		Request: samplePlanReviewRequest(),
+		OnSubmit: func(_ api.PlanReviewRequest, dec api.PlanReviewDecision, _ func(error)) {
+			got = dec
+		},
+	})), 100, 35)
+
+	app.Type("r")
+
+	feedback := "Can we talk instead of changing the storage layer?"
+	out := app.Type(feedback)
+
+	wantLine := "Feedback (optional): " + feedback
+	if !strings.Contains(out, wantLine) {
+		t.Fatalf("expected feedback input to use available width on one line (%q), got:\n%s", wantLine, out)
+	}
+
+	out = app.Press(key.Key{Code: key.KeyEnter})
+
+	if got.Canceled || got.Approved || got.Feedback != feedback {
+		t.Fatalf("unexpected feedback decision: %+v", got)
+	}
+
+	if !strings.Contains(out, SpinnerFrames[0]+" Submitting...") {
+		t.Fatalf("expected submitting spinner, got:\n%s", out)
 	}
 }
 

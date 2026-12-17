@@ -26,6 +26,7 @@ func allIconComponents() []struct {
 		{"Error", icon.Error},
 		{"Sync", icon.Sync},
 		{"CircleOutline", icon.CircleOutline},
+		{"CircleFilled", icon.CircleFilled},
 		{"TodoPending", icon.TodoPending},
 		{"TodoActive", icon.TodoActive},
 		{"TodoDone", icon.TodoDone},
