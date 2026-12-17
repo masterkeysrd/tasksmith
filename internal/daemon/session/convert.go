@@ -647,6 +647,29 @@ func timelineEntryBytes(entry api.TimelineEntry) int {
 		n += len(entry.Compacted.Focus) + len(entry.Compacted.Summary)
 	}
 
+	if entry.SubagentCompleted != nil {
+		sub := entry.SubagentCompleted
+		n += len(sub.SessionID) +
+			len(sub.Agent) +
+			len(sub.Title) +
+			len(sub.Model) +
+			len(sub.ModelLabel) +
+			len(sub.Status) +
+			len(sub.Error) +
+			64
+	}
+
+	if entry.TaskCompleted != nil {
+		task := entry.TaskCompleted
+		n += len(task.TaskID) +
+			len(task.Kind) +
+			len(task.Title) +
+			len(task.Command) +
+			len(task.Status) +
+			len(task.Error) +
+			64
+	}
+
 	return n
 }
 

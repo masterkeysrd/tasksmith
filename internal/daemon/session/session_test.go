@@ -1793,3 +1793,318 @@ func TestSessionRegistersBrokerEventSizers(t *testing.T) {
 		t.Fatalf("SubscribeSince(idSession) err = %v, want nil", err)
 	}
 }
+
+func TestSubagentCompletedTimelineEntries(t *testing.T) {
+	ctx := context.Background()
+	mgr := stateCoordinator(t)
+	pub := &testPublisher{}
+	mgr.cfg.Publisher = pub
+	mgr.cfg.Root = t.TempDir()
+
+	parentH := &conversationHarness{reply: "Ack."}
+	mgr.cfg.Harness = parentH
+
+	parentMeta, _, err := mgr.Create(ctx, api.CreateSessionRequest{Title: "Parent"})
+	if err != nil {
+		t.Fatalf("Create parent: %v", err)
+	}
+
+	parent, _ := mgr.Get(ctx, parentMeta.ID)
+	parentH.queue = parent
+
+	// 1. Completed subagent
+	mgr.cfg.Harness = &conversationHarness{reply: "Done inspecting."}
+	mgr.cfg.Tasks = nil
+	mgr.cfg.Root = t.TempDir()
+
+	okMeta, _, err := mgr.Create(ctx, api.CreateSessionRequest{
+		Title:  "Inspect auth flow",
+		Config: api.SessionConfig{Agent: "explore"},
+	})
+	if err != nil {
+		t.Fatalf("Create completed child: %v", err)
+	}
+
+	okChild, _ := mgr.Get(ctx, okMeta.ID)
+	okChild.Harness.(*conversationHarness).queue = okChild
+	okChild.SetParent(parent)
+	parent.AddChild(okChild)
+
+	if err := okChild.Send(ctx, api.SendRequest{Content: "inspect"}); err != nil {
+		t.Fatalf("okChild.Send: %v", err)
+	}
+
+	if err := okChild.Wait(ctx); err != nil {
+		t.Fatalf("okChild.Wait: %v", err)
+	}
+
+	if err := parent.Wait(ctx); err != nil {
+		t.Fatalf("parent.Wait after okChild: %v", err)
+	}
+
+	// 2. Failed subagent
+	mgr.cfg.Harness = &failingStreamHarness{err: errors.New("provider returned 429")}
+	mgr.cfg.Tasks = nil
+	mgr.cfg.Root = t.TempDir()
+
+	failMeta, _, err := mgr.Create(ctx, api.CreateSessionRequest{
+		Title:  "Review diff",
+		Config: api.SessionConfig{Agent: "code-reviewer"},
+	})
+	if err != nil {
+		t.Fatalf("Create failed child: %v", err)
+	}
+
+	failChild, _ := mgr.Get(ctx, failMeta.ID)
+	failChild.SetParent(parent)
+	parent.AddChild(failChild)
+
+	if err := failChild.Send(ctx, api.SendRequest{Content: "review"}); err != nil {
+		t.Fatalf("failChild.Send: %v", err)
+	}
+
+	if err := failChild.Wait(ctx); err == nil {
+		t.Fatal("failChild.Wait = nil, want provider error")
+	}
+
+	if err := parent.Wait(ctx); err != nil {
+		t.Fatalf("parent.Wait after failChild: %v", err)
+	}
+
+	// 3. Canceled subagent
+	started := make(chan struct{})
+	mgr.cfg.Harness = &blockingStreamHarness{started: started}
+	mgr.cfg.Tasks = nil
+	mgr.cfg.Root = t.TempDir()
+
+	cancelMeta, _, err := mgr.Create(ctx, api.CreateSessionRequest{
+		Title:  "Refactor tests",
+		Config: api.SessionConfig{Agent: "general"},
+	})
+	if err != nil {
+		t.Fatalf("Create canceled child: %v", err)
+	}
+
+	cancelChild, _ := mgr.Get(ctx, cancelMeta.ID)
+	cancelChild.SetParent(parent)
+	parent.AddChild(cancelChild)
+
+	if err := cancelChild.Send(ctx, api.SendRequest{Content: "refactor"}); err != nil {
+		t.Fatalf("cancelChild.Send: %v", err)
+	}
+
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for canceled child to start")
+	}
+
+	if err := cancelChild.Cancel(ctx); err != nil {
+		t.Fatalf("cancelChild.Cancel: %v", err)
+	}
+
+	entries, err := parent.Timeline.List(ctx)
+	if err != nil {
+		t.Fatalf("parent.Timeline.List: %v", err)
+	}
+
+	got := make(map[string]api.SubagentCompletedRecord)
+
+	for _, e := range entries {
+		if e.Kind == api.TimelineKindSubagentCompleted && e.SubagentCompleted != nil {
+			got[e.SubagentCompleted.SessionID] = *e.SubagentCompleted
+		}
+	}
+
+	if len(got) != 3 {
+		t.Fatalf("subagent_completed entries = %d, want 3 (%+v)", len(got), got)
+	}
+
+	if rec := got[okChild.ID]; rec.Status != api.SubagentStatusCompleted ||
+		rec.Agent != "explore" ||
+		rec.Title != "Inspect auth flow" ||
+		rec.Error != "" {
+		t.Errorf("completed subagent record = %+v", rec)
+	}
+
+	if rec := got[failChild.ID]; rec.Status != api.SubagentStatusFailed ||
+		rec.Agent != "code-reviewer" ||
+		rec.Title != "Review diff" ||
+		!strings.Contains(rec.Error, "provider returned 429") {
+		t.Errorf("failed subagent record = %+v", rec)
+	}
+
+	if rec := got[cancelChild.ID]; rec.Status != api.SubagentStatusCanceled ||
+		rec.Agent != "general" ||
+		rec.Title != "Refactor tests" ||
+		rec.Error != "" {
+		t.Errorf("canceled subagent record = %+v", rec)
+	}
+}
+
+func TestBackgroundTaskCompletedTimelineEntries(t *testing.T) {
+	ctx := context.Background()
+	mgr := stateCoordinator(t)
+	pub := &testPublisher{}
+	mgr.cfg.Publisher = pub
+	mgr.cfg.Root = t.TempDir()
+
+	parentH := &conversationHarness{reply: "Ack."}
+	mgr.cfg.Harness = parentH
+	mgr.cfg.Tasks = nil
+
+	meta, _, err := mgr.Create(ctx, api.CreateSessionRequest{Title: "Main"})
+	if err != nil {
+		t.Fatalf("Create session: %v", err)
+	}
+
+	sess, _ := mgr.Get(ctx, meta.ID)
+	parentH.queue = sess
+
+	// 1. Completed background task
+	okDone := make(chan struct{})
+	okTask := &tasks.Task{
+		ID:      "task-ok",
+		Kind:    "bash",
+		Title:   "Run unit tests",
+		Command: "go test ./...",
+		Fn: func(_ context.Context, out io.Writer, _ io.Reader) (int, error) {
+			<-okDone
+			_, _ = io.WriteString(out, "ok")
+
+			return 0, nil
+		},
+	}
+
+	if err := sess.Tasks.Add(okTask); err != nil {
+		t.Fatalf("Add okTask: %v", err)
+	}
+
+	if err := okTask.Run(ctx); err != nil {
+		t.Fatalf("Run okTask: %v", err)
+	}
+
+	close(okDone)
+	<-okTask.Done()
+
+	// 2. Failed background task
+	failDone := make(chan struct{})
+	failTask := &tasks.Task{
+		ID:      "task-fail",
+		Kind:    "bash",
+		Title:   "Build binary",
+		Command: "go build ./cmd/tasksmith",
+		Fn: func(_ context.Context, _ io.Writer, _ io.Reader) (int, error) {
+			<-failDone
+
+			return 2, errors.New("exit status 2")
+		},
+	}
+
+	if err := sess.Tasks.Add(failTask); err != nil {
+		t.Fatalf("Add failTask: %v", err)
+	}
+
+	if err := failTask.Run(ctx); err != nil {
+		t.Fatalf("Run failTask: %v", err)
+	}
+
+	close(failDone)
+	<-failTask.Done()
+
+	// 3. Canceled background task
+	cancelTask := &tasks.Task{
+		ID:      "task-cancel",
+		Kind:    "bash",
+		Title:   "Dev server",
+		Command: "npm run dev",
+		Fn: func(tctx context.Context, _ io.Writer, _ io.Reader) (int, error) {
+			<-tctx.Done()
+
+			return 0, tctx.Err()
+		},
+	}
+
+	if err := sess.Tasks.Add(cancelTask); err != nil {
+		t.Fatalf("Add cancelTask: %v", err)
+	}
+
+	if err := cancelTask.Run(ctx); err != nil {
+		t.Fatalf("Run cancelTask: %v", err)
+	}
+
+	cancelTask.Cancel()
+	<-cancelTask.Done()
+
+	if err := sess.Wait(ctx); err != nil {
+		t.Fatalf("sess.Wait: %v", err)
+	}
+
+	entries, err := sess.Timeline.List(ctx)
+	if err != nil {
+		t.Fatalf("sess.Timeline.List: %v", err)
+	}
+
+	got := make(map[string]api.TaskCompletedRecord)
+
+	for _, e := range entries {
+		if e.Kind == api.TimelineKindTaskCompleted && e.TaskCompleted != nil {
+			got[e.TaskCompleted.TaskID] = *e.TaskCompleted
+		}
+	}
+
+	if len(got) != 3 {
+		t.Fatalf("task_completed entries = %d, want 3 (%+v)", len(got), got)
+	}
+
+	if rec := got["task-ok"]; rec.Status != api.TaskStatusCompleted ||
+		rec.Title != "Run unit tests" ||
+		rec.Command != "go test ./..." ||
+		rec.ExitCode != 0 ||
+		rec.Error != "" {
+		t.Errorf("completed task record = %+v", rec)
+	}
+
+	if rec := got["task-fail"]; rec.Status != api.TaskStatusFailed ||
+		rec.Title != "Build binary" ||
+		rec.Command != "go build ./cmd/tasksmith" ||
+		rec.ExitCode != 2 ||
+		rec.Error != "exit status 2" {
+		t.Errorf("failed task record = %+v", rec)
+	}
+
+	if rec := got["task-cancel"]; rec.Status != api.TaskStatusCanceled ||
+		rec.Title != "Dev server" ||
+		rec.Command != "npm run dev" ||
+		rec.Error != "" {
+		t.Errorf("canceled task record = %+v", rec)
+	}
+}
+
+type failingStreamHarness struct {
+	stateHarness
+	err error
+}
+
+func (h *failingStreamHarness) Stream(_ context.Context, _ harness.Input) iter.Seq2[any, error] {
+	return func(yield func(any, error) bool) {
+		yield(nil, h.err)
+	}
+}
+
+type blockingStreamHarness struct {
+	stateHarness
+	started chan struct{}
+}
+
+func (h *blockingStreamHarness) Stream(ctx context.Context, _ harness.Input) iter.Seq2[any, error] {
+	return func(yield func(any, error) bool) {
+		select {
+		case <-h.started:
+		default:
+			close(h.started)
+		}
+		<-ctx.Done()
+		yield(nil, ctx.Err())
+	}
+}

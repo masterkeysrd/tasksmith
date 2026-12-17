@@ -371,6 +371,70 @@ func TestAppendAndGet_AllKinds(t *testing.T) {
 				}
 			},
 		},
+		{
+			name: "subagent completed record",
+			makeEntry: func() *Entry {
+				return NewSubagentCompletedEntry(api.SubagentCompletedRecord{
+					SessionID:  "sub-1",
+					Agent:      "explore",
+					Title:      "Inspect auth flow",
+					Model:      "anthropic/claude-sonnet-4",
+					ModelLabel: "Sonnet 4",
+					Status:     api.SubagentStatusFailed,
+					DurationMs: 8400,
+					Error:      "rate limit exceeded",
+				})
+			},
+			verify: func(t *testing.T, original, loaded *Entry) {
+				if loaded.Kind != api.TimelineKindSubagentCompleted {
+					t.Fatalf("loaded.Kind = %q, want %q", loaded.Kind, api.TimelineKindSubagentCompleted)
+				}
+
+				if loaded.SubagentCompleted == nil {
+					t.Fatal("loaded.SubagentCompleted is nil")
+				}
+
+				if *loaded.SubagentCompleted != *original.SubagentCompleted {
+					t.Errorf(
+						"loaded.SubagentCompleted = %+v, want %+v",
+						*loaded.SubagentCompleted,
+						*original.SubagentCompleted,
+					)
+				}
+			},
+		},
+		{
+			name: "task completed record",
+			makeEntry: func() *Entry {
+				return NewTaskCompletedEntry(api.TaskCompletedRecord{
+					TaskID:     "task-42",
+					Kind:       "bash",
+					Title:      "Run unit tests",
+					Command:    "go test ./...",
+					Status:     api.TaskStatusFailed,
+					ExitCode:   2,
+					DurationMs: 4200,
+					Error:      "exit status 2",
+				})
+			},
+			verify: func(t *testing.T, original, loaded *Entry) {
+				if loaded.Kind != api.TimelineKindTaskCompleted {
+					t.Fatalf("loaded.Kind = %q, want %q", loaded.Kind, api.TimelineKindTaskCompleted)
+				}
+
+				if loaded.TaskCompleted == nil {
+					t.Fatal("loaded.TaskCompleted is nil")
+				}
+
+				if *loaded.TaskCompleted != *original.TaskCompleted {
+					t.Errorf(
+						"loaded.TaskCompleted = %+v, want %+v",
+						*loaded.TaskCompleted,
+						*original.TaskCompleted,
+					)
+				}
+			},
+		},
 	}
 
 	for _, tt := range tests {

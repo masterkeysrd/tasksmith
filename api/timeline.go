@@ -6,22 +6,24 @@ import "time"
 type TimelineKind string
 
 const (
-	TimelineKindMessage       TimelineKind = "message"
-	TimelineKindCommand       TimelineKind = "command"
-	TimelineKindModel         TimelineKind = "model"
-	TimelineKindEffort        TimelineKind = "effort"
-	TimelineKindThinking      TimelineKind = "thinking"
-	TimelineKindAgent         TimelineKind = "agent"
-	TimelineKindMode          TimelineKind = "mode"
-	TimelineKindPermission    TimelineKind = "permission"
-	TimelineKindQuestion      TimelineKind = "question"
-	TimelineKindPlanReview    TimelineKind = "plan_review"
-	TimelineKindInterrupted   TimelineKind = "interrupted"
-	TimelineKindCompacted     TimelineKind = "compacted"
-	TimelineKindCacheBroken   TimelineKind = "cache_broken"
-	TimelineKindTurnCompleted TimelineKind = "turn_completed"
-	TimelineKindRule          TimelineKind = "rule"
-	TimelineKindForked        TimelineKind = "forked"
+	TimelineKindMessage           TimelineKind = "message"
+	TimelineKindCommand           TimelineKind = "command"
+	TimelineKindModel             TimelineKind = "model"
+	TimelineKindEffort            TimelineKind = "effort"
+	TimelineKindThinking          TimelineKind = "thinking"
+	TimelineKindAgent             TimelineKind = "agent"
+	TimelineKindMode              TimelineKind = "mode"
+	TimelineKindPermission        TimelineKind = "permission"
+	TimelineKindQuestion          TimelineKind = "question"
+	TimelineKindPlanReview        TimelineKind = "plan_review"
+	TimelineKindInterrupted       TimelineKind = "interrupted"
+	TimelineKindCompacted         TimelineKind = "compacted"
+	TimelineKindCacheBroken       TimelineKind = "cache_broken"
+	TimelineKindTurnCompleted     TimelineKind = "turn_completed"
+	TimelineKindRule              TimelineKind = "rule"
+	TimelineKindForked            TimelineKind = "forked"
+	TimelineKindSubagentCompleted TimelineKind = "subagent_completed"
+	TimelineKindTaskCompleted     TimelineKind = "task_completed"
 )
 
 // CommandRecord captures a direct user shell command (!) and its output.
@@ -150,25 +152,60 @@ type TurnCompletedRecord struct {
 	QuotaBilled bool `json:"quota_billed,omitempty"`
 }
 
+// Subagent completion statuses of a [SubagentCompletedRecord].
+const (
+	SubagentStatusCompleted = "completed"
+	SubagentStatusFailed    = "failed"
+	SubagentStatusCanceled  = "canceled"
+)
+
+// SubagentCompletedRecord captures a child subagent reaching a terminal state
+// (completed, failed, or canceled) in the parent session's timeline.
+type SubagentCompletedRecord struct {
+	SessionID  string `json:"session_id"`
+	Agent      string `json:"agent"`
+	Title      string `json:"title,omitempty"`
+	Model      string `json:"model,omitempty"`
+	ModelLabel string `json:"model_label,omitempty"`
+	Status     string `json:"status"`
+	DurationMs int64  `json:"duration_ms,omitempty"`
+	Error      string `json:"error,omitempty"`
+}
+
+// TaskCompletedRecord captures a background task reaching a terminal state
+// (completed, failed, or canceled) in the session's timeline.
+type TaskCompletedRecord struct {
+	TaskID     string     `json:"task_id"`
+	Kind       string     `json:"kind,omitempty"`
+	Title      string     `json:"title,omitempty"`
+	Command    string     `json:"command,omitempty"`
+	Status     TaskStatus `json:"status"`
+	ExitCode   int        `json:"exit_code,omitempty"`
+	DurationMs int64      `json:"duration_ms,omitempty"`
+	Error      string     `json:"error,omitempty"`
+}
+
 // TimelineEntry represents an append-only entry in a session's chronological timeline.
 type TimelineEntry struct {
-	ID            string               `json:"id"`
-	SessionID     string               `json:"session_id"`
-	Kind          TimelineKind         `json:"kind"`
-	CreatedAt     time.Time            `json:"created_at"`
-	Message       *Message             `json:"message,omitempty"`
-	Command       *CommandRecord       `json:"command,omitempty"`
-	Model         *ModelChange         `json:"model,omitempty"`
-	Effort        *EffortChange        `json:"effort,omitempty"`
-	Thinking      *ThinkingChange      `json:"thinking,omitempty"`
-	Agent         *AgentChange         `json:"agent,omitempty"`
-	Mode          *ModeChange          `json:"mode,omitempty"`
-	Permission    *PermissionRecord    `json:"permission,omitempty"`
-	Question      *QuestionRecord      `json:"question,omitempty"`
-	PlanReview    *PlanReviewRecord    `json:"plan_review,omitempty"`
-	Compacted     *CompactedRecord     `json:"compacted,omitempty"`
-	CacheBroken   *CacheBrokenRecord   `json:"cache_broken,omitempty"`
-	TurnCompleted *TurnCompletedRecord `json:"turn_completed,omitempty"`
-	Rule          *RuleRecord          `json:"rule,omitempty"`
-	Forked        *ForkRecord          `json:"forked,omitempty"`
+	ID                string                   `json:"id"`
+	SessionID         string                   `json:"session_id"`
+	Kind              TimelineKind             `json:"kind"`
+	CreatedAt         time.Time                `json:"created_at"`
+	Message           *Message                 `json:"message,omitempty"`
+	Command           *CommandRecord           `json:"command,omitempty"`
+	Model             *ModelChange             `json:"model,omitempty"`
+	Effort            *EffortChange            `json:"effort,omitempty"`
+	Thinking          *ThinkingChange          `json:"thinking,omitempty"`
+	Agent             *AgentChange             `json:"agent,omitempty"`
+	Mode              *ModeChange              `json:"mode,omitempty"`
+	Permission        *PermissionRecord        `json:"permission,omitempty"`
+	Question          *QuestionRecord          `json:"question,omitempty"`
+	PlanReview        *PlanReviewRecord        `json:"plan_review,omitempty"`
+	Compacted         *CompactedRecord         `json:"compacted,omitempty"`
+	CacheBroken       *CacheBrokenRecord       `json:"cache_broken,omitempty"`
+	TurnCompleted     *TurnCompletedRecord     `json:"turn_completed,omitempty"`
+	Rule              *RuleRecord              `json:"rule,omitempty"`
+	Forked            *ForkRecord              `json:"forked,omitempty"`
+	SubagentCompleted *SubagentCompletedRecord `json:"subagent_completed,omitempty"`
+	TaskCompleted     *TaskCompletedRecord     `json:"task_completed,omitempty"`
 }

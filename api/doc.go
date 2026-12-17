@@ -38,6 +38,8 @@
 //   - [TimelineKindPermission]: tool permission resolutions ([PermissionRecord]).
 //   - [TimelineKindPlanReview]: exit_plan_mode review resolutions ([PlanReviewRecord]).
 //   - [TimelineKindForked]: session fork markers ([ForkRecord]).
+//   - [TimelineKindSubagentCompleted]: child subagent terminal state markers ([SubagentCompletedRecord]).
+//   - [TimelineKindTaskCompleted]: background task terminal state markers ([TaskCompletedRecord]).
 //
 // This package is a pure protocol contract and depends exclusively on the Go
 // standard library with zero internal or third-party dependencies.

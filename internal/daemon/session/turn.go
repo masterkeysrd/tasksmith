@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -374,6 +375,7 @@ func (s *Session) Cancel(ctx context.Context) error {
 
 	if settledIdle {
 		s.notifyParentUpdate()
+		s.appendParentSubagentCompleted(api.SubagentStatusCanceled, "")
 	}
 
 	if isSubagent {
@@ -694,7 +696,11 @@ func (s *Session) startTurnLocked(hInput harness.Input) error {
 	}
 	s.Error = ""
 	s.err = nil
+
 	s.StartedAt = time.Now().UTC()
+	if s.parent != nil && s.subagentRunStart.IsZero() {
+		s.subagentRunStart = s.StartedAt
+	}
 	s.cancel = cancel
 	s.done = done
 
@@ -994,10 +1000,66 @@ func (s *Session) killActiveTasks(ctx context.Context) {
 	}
 }
 
+func (s *Session) appendParentSubagentCompleted(status, errMsg string) {
+	if s.parent == nil || s.IsClosing() || s.parent.IsClosing() {
+		return
+	}
+
+	s.Lock()
+	runStart := s.subagentRunStart
+	s.subagentRunStart = time.Time{}
+
+	if runStart.IsZero() {
+		runStart = s.StartedAt
+	}
+
+	if runStart.IsZero() {
+		runStart = s.CreatedAt
+	}
+	s.Unlock()
+
+	var durationMs int64
+	if !runStart.IsZero() {
+		durationMs = max(0, time.Since(runStart).Milliseconds())
+	}
+
+	cfg := s.configSnapshot()
+	modelID := cfg.Model
+
+	var modelLabel string
+
+	if m, _, ok := s.ResolvedModel(); ok {
+		converted := m.ToAPI()
+		modelLabel = converted.Label
+		modelID = cmp.Or(converted.ID, modelID, converted.Name)
+	}
+
+	rec := api.SubagentCompletedRecord{
+		SessionID:  s.ID,
+		Agent:      cfg.Agent,
+		Title:      s.GetTitle(),
+		Model:      modelID,
+		ModelLabel: modelLabel,
+		Status:     status,
+		DurationMs: durationMs,
+		Error:      strings.TrimSpace(errMsg),
+	}
+
+	if err := s.parent.appendTimeline(s.parent.bgCtx, timeline.NewSubagentCompletedEntry(rec)); err != nil {
+		s.logger.Warn(
+			"failed to append subagent completion entry",
+			log.String("session_id", s.ID),
+			log.String("parent_id", s.parent.ID),
+			log.String("error", err.Error()),
+		)
+	}
+}
+
 func (s *Session) notifyParentCompleted(outText string, releasePending bool) {
 	if s.parent == nil {
 		return
 	}
+	s.appendParentSubagentCompleted(api.SubagentStatusCompleted, "")
 	text := fmt.Sprintf(
 		"<subagent_completed session_id=%q agent=%q title=%q status=\"completed\" work_dir=%q>\n"+
 			"%s\n</subagent_completed>",
@@ -1158,6 +1220,46 @@ func (s *Session) onTaskUpdate(snap api.Task) {
 		SessionID: s.ID,
 		Task:      snap,
 	})
+
+	isTerminal := snap.Status == api.TaskStatusCompleted ||
+		snap.Status == api.TaskStatusFailed ||
+		snap.Status == api.TaskStatusCanceled
+
+	if isTerminal && !s.IsClosing() {
+		durationMs := snap.DurationMs
+		if durationMs <= 0 && !snap.StartedAt.IsZero() {
+			end := snap.FinishedAt
+			if end.IsZero() {
+				end = time.Now().UTC()
+			}
+			durationMs = max(0, end.Sub(snap.StartedAt).Milliseconds())
+		}
+
+		var errMsg string
+		if snap.Status == api.TaskStatusFailed {
+			errMsg = strings.TrimSpace(snap.Error)
+		}
+
+		rec := api.TaskCompletedRecord{
+			TaskID:     snap.ID,
+			Kind:       snap.Kind,
+			Title:      snap.Title,
+			Command:    snap.Command,
+			Status:     snap.Status,
+			ExitCode:   snap.ExitCode,
+			DurationMs: durationMs,
+			Error:      errMsg,
+		}
+
+		if err := s.appendTimeline(s.bgCtx, timeline.NewTaskCompletedEntry(rec)); err != nil {
+			s.logger.Warn(
+				"failed to append task completion entry",
+				log.String("session_id", s.ID),
+				log.String("task_id", snap.ID),
+				log.String("error", err.Error()),
+			)
+		}
+	}
 
 	if willNotify {
 		var tail string
@@ -1669,6 +1771,7 @@ func (s *Session) handleAsyncError(runCtx context.Context, err error) {
 	s.notifyParentUpdate()
 
 	if s.parent != nil && !canceled {
+		s.appendParentSubagentCompleted(api.SubagentStatusFailed, errMsg)
 		text := fmt.Sprintf(
 			"<subagent_completed session_id=%q agent=%q title=%q status=\"failed\" error=%q "+
 				"work_dir=%q>\n</subagent_completed>",
@@ -1683,6 +1786,7 @@ func (s *Session) handleAsyncError(runCtx context.Context, err error) {
 			parentPending,
 		)
 	} else if s.parent != nil && canceled {
+		s.appendParentSubagentCompleted(api.SubagentStatusCanceled, "")
 		s.parent.checkBackgroundSettlement()
 	}
 }

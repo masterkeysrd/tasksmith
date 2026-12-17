@@ -474,6 +474,11 @@ type Session struct {
 	turnIDs   []string
 	turnStart time.Time
 
+	// subagentRunStart tracks when a child subagent's current turn cycle began
+	// (surviving permission pauses and background waits) so parent completion
+	// timeline entries report the full elapsed duration. Guarded by the session lock.
+	subagentRunStart time.Time
+
 	// quotaInFlight keeps at most one quota read running so the post-turn
 	// refresh and the rate-limit refresh cannot publish duplicate events.
 	quotaInFlight atomic.Bool

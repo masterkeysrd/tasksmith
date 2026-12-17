@@ -65,6 +65,8 @@ func (e Entry) Clone() Entry {
 	cp.TurnCompleted = ptr.Clone(e.TurnCompleted)
 	cp.Rule = ptr.Clone(e.Rule)
 	cp.Forked = ptr.Clone(e.Forked)
+	cp.SubagentCompleted = ptr.Clone(e.SubagentCompleted)
+	cp.TaskCompleted = ptr.Clone(e.TaskCompleted)
 
 	return cp
 }
@@ -202,5 +204,21 @@ func NewForkedEntry(rec api.ForkRecord) *Entry {
 	return &Entry{
 		Kind:   api.TimelineKindForked,
 		Forked: &rec,
+	}
+}
+
+// NewSubagentCompletedEntry creates an Entry initialized with a SubagentCompletedRecord payload.
+func NewSubagentCompletedEntry(rec api.SubagentCompletedRecord) *Entry {
+	return &Entry{
+		Kind:              api.TimelineKindSubagentCompleted,
+		SubagentCompleted: &rec,
+	}
+}
+
+// NewTaskCompletedEntry creates an Entry initialized with a TaskCompletedRecord payload.
+func NewTaskCompletedEntry(rec api.TaskCompletedRecord) *Entry {
+	return &Entry{
+		Kind:          api.TimelineKindTaskCompleted,
+		TaskCompleted: &rec,
 	}
 }

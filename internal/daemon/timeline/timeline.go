@@ -196,6 +196,16 @@ func marshalPayload(entry *Entry) ([]byte, error) {
 			return nil, ErrInvalidEntry
 		}
 		src = entry.Forked
+	case api.TimelineKindSubagentCompleted:
+		if entry.SubagentCompleted == nil || strings.TrimSpace(entry.SubagentCompleted.SessionID) == "" {
+			return nil, ErrInvalidEntry
+		}
+		src = entry.SubagentCompleted
+	case api.TimelineKindTaskCompleted:
+		if entry.TaskCompleted == nil || strings.TrimSpace(entry.TaskCompleted.TaskID) == "" {
+			return nil, ErrInvalidEntry
+		}
+		src = entry.TaskCompleted
 	case api.TimelineKindInterrupted:
 		return []byte("{}"), nil
 	default:
@@ -435,6 +445,12 @@ func scanEntry(r rowScanner) (*Entry, error) {
 	case api.TimelineKindForked:
 		entry.Forked = new(api.ForkRecord)
 		dst = entry.Forked
+	case api.TimelineKindSubagentCompleted:
+		entry.SubagentCompleted = new(api.SubagentCompletedRecord)
+		dst = entry.SubagentCompleted
+	case api.TimelineKindTaskCompleted:
+		entry.TaskCompleted = new(api.TaskCompletedRecord)
+		dst = entry.TaskCompleted
 	case api.TimelineKindInterrupted:
 		return entry, nil
 	default:
