@@ -38,6 +38,7 @@ Adapt TaskSmith to your team’s models, instructions, tools, and terminal.
 - [Skills & Rules](./guides/skills-and-rules.md)
 - [Slash Commands & Workflows](./guides/commands.md)
 - [Tools & MCP Servers](./guides/tools-and-mcp.md)
+- [Browser Automation (MCP)](./guides/browser-automation.md)
 - [Appearance & Status Line](./guides/appearance.md)
 
 ## Reference Specifications
@@ -62,6 +63,10 @@ Look up exact flags, shortcuts, tool parameters, and configuration fields.
 - [Web & Network](./reference/tools/web.md)
 - [Agents, Planning & Input](./reference/tools/agents-and-planning.md)
 - [Workspace Resources](./reference/tools/workspace-resources.md)
+
+### Built-in MCP Servers
+
+- [Browser MCP Server](./reference/mcp/browser.md)
 
 ### Resource Manifests (WARP)
 

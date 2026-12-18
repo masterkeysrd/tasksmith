@@ -100,6 +100,46 @@ unannotated tool is not automatically safe. Project tool definitions are
 trust-fingerprinted: after a change, inspect the diff before accepting a
 new trust prompt. User tools belong under `~/.config/tasksmith/agents/tools/`.
 
+## Opt in to the built-in browser MCP server
+
+Run `tasksmith mcp list` to see what ships in the binary. The `browser` server
+is **off by default**. It controls local Chrome, Chromium or Edge directly via
+Chrome DevTools Protocol (CDP), without Node.js or Playwright.
+
+Open `/mcp`, select `browser` under **Built-in (opt-in)**, choose a scope,
+and select any optional flags you need. **Workspace** requires you to review
+and approve the new manifest with `/trust` before the server connects.
+**Global** connects immediately and applies to all your workspaces.
+
+Alternatively, create the manifest yourself. Save this as
+`.agents/mcps/browser.mcp.md` for this workspace or
+`~/.config/tasksmith/agents/mcps/browser.mcp.md` for all workspaces:
+
+```yaml
+---
+apiVersion: warp/v1alpha1
+kind: MCP
+metadata:
+  name: browser
+  description: Control a local browser over CDP.
+spec:
+  type: stdio
+  command: [tasksmith, mcp, serve, browser]
+---
+```
+
+Check `/mcp` for `connected`, then ask the agent to test your app. Append
+`--headless` to the command array to hide the window, or `--cdp-url` and a
+trusted endpoint to attach to an existing browser instead.
+
+**Safety:** The server runs outside the `bash` sandbox. Console and network
+access (`--enable-diagnostics`), page JavaScript (`--enable-eval`) and local
+file uploads (`--enable-uploads`) stay disabled unless you explicitly add
+those [flags](../reference/mcp/browser.md#server-flags). See the
+[browser automation guide](./browser-automation.md) and
+[browser MCP reference](../reference/mcp/browser.md) for attaching to existing
+browsers, workflows, and the full tool catalog.
+
 ## Connect an MCP server (`*.mcp.yaml`)
 
 Place project or workspace definitions in `.agents/mcps/`, or personal

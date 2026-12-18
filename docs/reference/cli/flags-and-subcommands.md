@@ -24,6 +24,8 @@ git diff | tasksmith -p "review this diff"
 | **`repl`** | `tasksmith repl [flags]` | Starts the [interactive terminal REPL](../../guides/cli.md) (identical to invoking `tasksmith` directly). |
 | **`acp`** | `tasksmith acp [--socket <path>] [-w <workspace>]` | Serves [editor sessions](../../guides/acp.md) over JSON-RPC stdio. Each new, loaded, or resumed session uses the editor’s `cwd`; `-w` supplies the fallback workspace for listing and deleting unknown sessions. Deleting a previously closed session uses its original workspace. Load replays history; resume does not. Close detaches without deleting history. |
 | **`exec`** | `tasksmith exec [flags] [prompt...]` | Runs a single headless task against the Brain daemon and exits. Prompt text comes from arguments and/or piped stdin; `--input-format jsonl` drives a bidirectional NDJSON session. See the [Headless Execution Reference](../exec.md). |
+| **`mcp list`** | `tasksmith mcp list` | Lists built-in server names and descriptions, not workspace connections. |
+| **`mcp serve`** | `tasksmith mcp serve <name> [flags]` | Runs a built-in MCP server over stdio. Pass server flags after the name. |
 | **`daemon serve`** | `tasksmith daemon serve [flags]` | Runs the Brain daemon in the foreground. If lock-holding shutdown teardown takes longer than 8 seconds before releasing `brain.lock`, logs `daemon: shutdown timed out; forcing exit` and exits with status `1`. |
 | **`daemon start`** | `tasksmith daemon start` | Spawns and detaches the Brain daemon process in the background. |
 | **`daemon stop`** | `tasksmith daemon stop` | Requests graceful shutdown and waits up to 10 seconds for `brain.lock` to be released. On lock timeout, exits with an error instead of printing `Daemon stopped.` The error gives the recorded PID and liveness when available, advises using `lsof` to verify the holder is the intended daemon before terminating it, and warns not to delete the lockfile. |
@@ -37,6 +39,22 @@ git diff | tasksmith -p "review this diff"
 | **`auth logout`** | `tasksmith auth logout [provider]` | Removes the daemon-stored OAuth credentials for one provider and reports `Signed out of <provider>` or `<provider> was not signed in`. |
 
 All `auth` subcommands require a running daemon (`tasksmith daemon start`) and never spawn one.
+
+## Browser server flags
+
+`tasksmith mcp serve browser [flags]` runs over stdio. To enable it for an agent, use `/mcp` or an [MCP manifest](../manifests/mcp.md#built-in-browser-server). See the [Browser MCP Server Reference](../mcp/browser.md) for the complete tool catalog and runtime limits.
+
+| Flag | Default | Effect |
+| --- | --- | --- |
+| `--headless` | `false` | Launch without a visible window. |
+| `--cdp-url <url>` | Unset | Attach to a CDP HTTP or WebSocket endpoint instead of launching a browser. |
+| `--user-data-dir <dir>` | Temporary profile | Use a specific browser profile directory. |
+| `--viewport <WxH>` | `1280x800` | Set the initial viewport in CSS pixels. |
+| `--chrome-path <path>` | Auto-detect | Select a Chrome, Chromium or Edge executable. |
+| `--max-image-width <pixels>` | `1280` | Downscale wider screenshots. |
+| `--enable-diagnostics` | `false` | Expose `read_diagnostics` for console and network logs. |
+| `--enable-eval` | `false` | Expose `eval` to execute JavaScript in the page. |
+| `--enable-uploads` | `false` | Expose `upload_file` to attach local files to file inputs. |
 
 ## Global Flags
 

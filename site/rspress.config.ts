@@ -49,6 +49,7 @@ const GUIDES_SIDEBAR = [
       { text: 'Skills & Rules', link: '/guides/skills-and-rules' },
       { text: 'Slash Commands & Workflows', link: '/guides/commands' },
       { text: 'Tools & MCP Servers', link: '/guides/tools-and-mcp' },
+      { text: 'Browser Automation (MCP)', link: '/guides/browser-automation' },
       { text: 'Appearance & Status Line', link: '/guides/appearance' },
     ],
   },
@@ -173,6 +174,12 @@ export default defineConfig({
             { text: 'Web & Network', link: '/reference/tools/web' },
             { text: 'Agents, Planning & Input', link: '/reference/tools/agents-and-planning' },
             { text: 'Workspace Resources', link: '/reference/tools/workspace-resources' },
+          ],
+        },
+        {
+          text: 'Built-in MCP Servers',
+          items: [
+            { text: 'Browser MCP Server', link: '/reference/mcp/browser' },
           ],
         },
         {

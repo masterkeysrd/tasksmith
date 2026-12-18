@@ -1,6 +1,25 @@
-# MCP Server Manifest (`*.mcp.yaml`)
+# MCP Server Manifest (`*.mcp.yaml` or `*.mcp.md`)
 
-Configures an external Model Context Protocol (MCP) server integration. Placed under `.agents/mcps/<name>.mcp.yaml`.
+Declare a Model Context Protocol (MCP) server in `.agents/mcps/` using YAML or Markdown with YAML frontmatter.
+
+## Built-in browser server
+
+Opt in with `.agents/mcps/browser.mcp.md`. If your MCP client uses `command: tasksmith` and `args: ["mcp", "serve", "browser"]`, combine them into **one** `spec.command` array in WARP:
+
+```yaml
+---
+apiVersion: warp/v1alpha1
+kind: MCP
+metadata:
+  name: browser
+  description: Control a local browser over CDP.
+spec:
+  type: stdio
+  command: [tasksmith, mcp, serve, browser]
+---
+```
+
+Append [browser flags](../mcp/browser.md#server-flags) after `browser`. No manifest is installed by default. See the [browser automation guide](../../guides/browser-automation.md) and [Browser MCP Server Reference](../mcp/browser.md) for all tools and options.
 
 ## Example
 
