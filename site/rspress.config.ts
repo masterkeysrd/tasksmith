@@ -50,6 +50,7 @@ const GUIDES_SIDEBAR = [
       { text: 'Slash Commands & Workflows', link: '/guides/commands' },
       { text: 'Tools & MCP Servers', link: '/guides/tools-and-mcp' },
       { text: 'Browser Automation (MCP)', link: '/guides/browser-automation' },
+      { text: 'Mobile Simulators (MCP)', link: '/guides/mobile-automation' },
       { text: 'Appearance & Status Line', link: '/guides/appearance' },
     ],
   },
@@ -180,6 +181,7 @@ export default defineConfig({
           text: 'Built-in MCP Servers',
           items: [
             { text: 'Browser MCP Server', link: '/reference/mcp/browser' },
+            { text: 'Mobile MCP Server', link: '/reference/mcp/mobile' },
           ],
         },
         {

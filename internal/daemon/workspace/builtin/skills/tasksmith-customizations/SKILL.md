@@ -4,9 +4,9 @@ kind: Skill
 metadata:
   name: tasksmith-customizations
   displayName: TaskSmith Customizations
-  description: Author and configure TaskSmith WARP workspace resources (WORKSPACE.md, AGENTS.md, Rule, Skill, Agent, Command, Decision, Tool, MCP, ModelProvider, Plugin) and daemon configuration files (sandbox.json, permissions.json, and settings.json). Also covers opting into built-in MCP servers (tasksmith mcp serve browser).
+  description: Author and configure TaskSmith WARP workspace resources (WORKSPACE.md, AGENTS.md, Rule, Skill, Agent, Command, Decision, Tool, MCP, ModelProvider, Plugin) and daemon configuration files (sandbox.json, permissions.json, and settings.json).
 spec:
-  useWhen: "Creating, editing, or troubleshooting *.rule.md, SKILL.md, *.agent.md, *.command.md, *.decision.md, *.tool.md, MCP servers (including built-in browser), *.provider.yaml, plugins, WORKSPACE.md, AGENTS.md, model tiers (@fast/@balanced/@smart/@flagship), sandbox path/network/excludedCommands rules, permission allow/deny policies, or settings.json preferences (attribution, prompts.features, prompts.append)."
+  useWhen: "Creating, editing, or troubleshooting *.rule.md, SKILL.md, *.agent.md, *.command.md, *.decision.md, *.tool.md, *.mcp.yaml, *.provider.yaml, plugins, WORKSPACE.md, AGENTS.md, model tiers (@fast/@balanced/@smart/@flagship), sandbox path/network/excludedCommands rules, permission allow/deny policies, or settings.json preferences (attribution, prompts.features, prompts.append)."
   keywords: [rule, skill, agent, subagent, command, decision, tool, mcp, provider, plugin, workspace.md, agents.md, sandbox.json, permissions.json, settings.json, attribution, prompts, mermaid, math, allowwrite, denywrite, denyread, allowread, excludedcommands, "@fast", "@balanced", "@smart", "@flagship", "@inherit", modelaliases, spec.enabled, provider-aliases]
 ---
 
@@ -52,10 +52,7 @@ When authoring or refactoring instructions, link to existing repository docs wit
 
 ## Built-in opt-in MCP servers
 
-TaskSmith bundles opt-in stdio MCP servers (currently `browser` via `tasksmith mcp serve browser`; run `tasksmith mcp list` to check). They are off by default. Whenever the user asks to test a web app, inspect UI/console/network traffic, or automate Chrome and no `browser__*` tools are active, proactively offer to enable `browser`:
-
-- **Fastest (interactive TUI)**: tell the user to run `/mcp` and enable `browser` under **Built-in (opt-in)** (Global connects immediately; Workspace requires `/trust` approval).
-- **Declarative manifest**: offer to scaffold `.agents/mcps/browser.mcp.md` (workspace) or `~/.config/tasksmith/agents/mcps/browser.mcp.md` (user) after confirming scope. Read `references/tools-and-mcp.md` for the exact manifest schema and opt-in flags (`--headless`, `--enable-diagnostics`, `--enable-eval`, `--enable-uploads`).
+For TaskSmith's bundled zero-dependency `browser` (Chrome CDP) and `mobile` (iOS Simulator & Android Emulator) MCP servers—capabilities, flags, and opt-in setup—load the dedicated `builtin-mcps` skill.
 
 ## Resource references
 
@@ -69,7 +66,7 @@ TaskSmith bundles opt-in stdio MCP servers (currently `browser` via `tasksmith m
 | Commands | `references/commands.md` | `commands/<name>.command.md` |
 | Decisions | `references/decisions.md` | `decisions/<name>.decision.md` |
 | Custom tools | `references/tools.md` | `tools/<name>.tool.md` |
-| Tools, MCP, & built-in MCPs (`browser`) | `references/tools-and-mcp.md` | `tools/`, `mcps/` |
+| Custom tools & external MCP manifests | `references/tools-and-mcp.md` | `tools/`, `mcps/` |
 | Model providers | `references/providers.md` | `providers/<name>.provider.yaml` |
 | Plugins | `references/workspace-and-context.md` | Repository root `PLUGIN.md` or `PLUGIN.yaml` |
 | Workspace and project context | `references/workspace-and-context.md` | `WORKSPACE.md`, `AGENTS.md` |

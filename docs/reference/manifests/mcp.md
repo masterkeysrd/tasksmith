@@ -21,6 +21,10 @@ spec:
 
 Append [browser flags](../mcp/browser.md#server-flags) after `browser`. No manifest is installed by default. See the [browser automation guide](../../guides/browser-automation.md) and [Browser MCP Server Reference](../mcp/browser.md) for all tools and options.
 
+## Built-in mobile server
+
+For local iOS Simulators and Android Emulators, save the same manifest as `.agents/mcps/mobile.mcp.md` with `metadata.name: mobile`, a mobile description, and `spec.command: [tasksmith, mcp, serve, mobile]`. Append flags after `mobile`. See the [Mobile MCP Server Reference](../mcp/mobile.md) for the complete manifest, flags, and tools.
+
 ## Example
 
 This stdio server exposes selected read queries and schema resources. Marking `write_query` as dangerous in `overrides` does not undo its exclusion from `policies.tools`.

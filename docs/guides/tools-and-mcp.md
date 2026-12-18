@@ -100,18 +100,19 @@ unannotated tool is not automatically safe. Project tool definitions are
 trust-fingerprinted: after a change, inspect the diff before accepting a
 new trust prompt. User tools belong under `~/.config/tasksmith/agents/tools/`.
 
-## Opt in to the built-in browser MCP server
+## Opt in to built-in MCP servers
 
-Run `tasksmith mcp list` to see what ships in the binary. The `browser` server
-is **off by default**. It controls local Chrome, Chromium or Edge directly via
-Chrome DevTools Protocol (CDP), without Node.js or Playwright.
+Run `tasksmith mcp list` to check your binary. Both servers are **off by default** and run outside the `bash` sandbox.
 
-Open `/mcp`, select `browser` under **Built-in (opt-in)**, choose a scope,
+- `browser` controls local Chromium-family browsers over CDP without Node.js or Playwright.
+- `mobile` controls local iOS Simulators and Android Emulators, never physical devices. See the [mobile automation guide](./mobile-automation.md) and [mobile MCP reference](../reference/mcp/mobile.md) for platform requirements, flags, and tools.
+
+Open `/mcp`, select `browser` or `mobile` under **Built-in (opt-in)**, choose a scope,
 and select any optional flags you need. **Workspace** requires you to review
 and approve the new manifest with `/trust` before the server connects.
 **Global** connects immediately and applies to all your workspaces.
 
-Alternatively, create the manifest yourself. Save this as
+Alternatively, create the manifest yourself. For `browser`, save this as
 `.agents/mcps/browser.mcp.md` for this workspace or
 `~/.config/tasksmith/agents/mcps/browser.mcp.md` for all workspaces:
 

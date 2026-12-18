@@ -67,33 +67,9 @@ A tool or MCP server is unavailable only through manifests, never a hidden runti
 
 Three built-ins are exceptions to "eager only if listed": `tool_search`, `load_rule`, and `read_mcp_resource` activate themselves when the workspace gives them something to do (a deferred tool, a conditional rule, a connected server with a permitted resource). `policies.tools` still governs them. Disabling `tool_search` also removes deferred tools from the agent’s context.
 
-## Opt-in built-in MCP servers: browser
+## Built-in opt-in MCP servers (`browser` and `mobile`)
 
-Offer `browser` when the user wants to test a web app, inspect its UI, console or network traffic, or automate Chrome. Check `tasksmith mcp list` for bundled servers; listing them does not enable them. `tasksmith mcp serve browser` speaks stdio and controls installed Chrome, Chromium or Edge directly over CDP without Node.js or Playwright.
-
-For interactive setup, see the `cli-customizations` skill’s `/mcp` workflow. It creates the manifest with the selected optional flags. Workspace scope requires approval via `/trust` before connecting; Global connects immediately across workspaces.
-
-Confirm scope before scaffolding `.agents/mcps/browser.mcp.md` (workspace) or `~/.config/tasksmith/agents/mcps/browser.mcp.md` (user). The server is off by default and runs outside the `bash` sandbox.
-
-```yaml
----
-apiVersion: warp/v1alpha1
-kind: MCP
-metadata:
-  name: browser
-  description: Control a local browser over CDP.
-spec:
-  type: stdio
-  command: [tasksmith, mcp, serve, browser]
----
-```
-
-Append flags and values as separate `spec.command` elements after `browser`:
-
-- `--headless` hides the window. `--chrome-path <path>` overrides browser discovery. `--user-data-dir <dir>` replaces the temporary profile. Prefer a fresh profile over a signed-in one.
-- `--cdp-url <url>` attaches to an existing HTTP or WebSocket CDP endpoint instead of launching a browser. Use only a trusted endpoint the user specifies.
-- `--viewport <WxH>` sets the viewport (default `1280x800`); `--max-image-width <pixels>` caps screenshot width (default `1280`).
-- **Leave these off unless explicitly requested:** `--enable-diagnostics` exposes `read_diagnostics` for console and network data, `--enable-eval` exposes `eval` for page JavaScript, and `--enable-uploads` exposes `upload_file` for local files. Enable only the requested capability.
+TaskSmith ships zero-dependency `browser` (Chrome/Chromium/Edge over CDP) and `mobile` (iOS Simulator & Android Emulator, no `idb`/Appium/Maestro required) stdio MCP servers inside the `tasksmith` binary. Load the dedicated `builtin-mcps` skill for their capabilities, opt-in setup, manifests, flags, and post-write reload steps.
 
 ## MCP definitions
 
@@ -186,4 +162,4 @@ Interactive tokens are persisted by the daemon under `$XDG_DATA_HOME/tasksmith/m
 
 ### Verifying a server
 
-Workspace loading does not validate manifests, so an unrecognized transport or a missing endpoint produces a loader warning rather than an error, and a server that needs credentials connects only once one resolves. Connection status is user-facing: the user browses servers and their status, authorizes an interactive server, and restarts one after a manifest edit from the CLI. None of that is available to an agent, so after writing or editing a manifest, report the path and the credential source you referenced and ask the user to confirm the server's status rather than claiming it connected.
+Workspace loading does not validate manifests, so an unrecognized transport or a missing endpoint produces a loader warning rather than an error, and a server that needs credentials connects only once one resolves. Writing or editing a manifest on disk does not hot-load it automatically: after writing a manifest, report the path and any credential source you referenced, tell the user to **reload the workspace** (and approve workspace trust if you added or changed a workspace-scoped executable manifest), and ask them to confirm the server connected in their client rather than claiming it connected. Once connected, its tools become available to open sessions on the next turn.

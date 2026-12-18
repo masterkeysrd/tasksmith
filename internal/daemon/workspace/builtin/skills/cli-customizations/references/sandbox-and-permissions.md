@@ -119,7 +119,10 @@ manifests, and the two browsers are where users toggle it:
 - `/tools` lists every tool with its agent status; a `[Disabled]` tool (its manifest's
   `spec.enabled: false` or a `WORKSPACE.md` `spec.policies.tools.exclude` entry) stays listed and
   `Space` toggles it.
-- To enable a bundled server, open `/mcp`, select `browser` under **Built-in (opt-in)**,
+- In `/mcp` → **Built-in (opt-in)**, select `browser` for web tests or `mobile` for
+  iOS Simulator or Android Emulator tests (never physical devices). Both run outside the
+  `bash` sandbox. Mobile offers `--headless` and `--enable-diagnostics` (sanitized logs
+  and crashes; leave off unless requested). For either server,
   choose **Workspace** or **Global**, and select only the flags you need. Workspace requires
   review and approval in `/trust` before connecting. Global connects immediately for the user.
 - `/mcp` marks disabled servers `disabled (spec.enabled)` or `disabled (WORKSPACE.md policy)`;

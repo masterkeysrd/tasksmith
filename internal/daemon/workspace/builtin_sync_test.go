@@ -471,7 +471,7 @@ func TestBuiltinSandboxPermissionReferences(t *testing.T) {
 		carrying[sk.Metadata.Name] = true
 	}
 
-	for _, name := range []string{"tasksmith-customizations", "cli-customizations"} {
+	for _, name := range []string{"tasksmith-customizations", "cli-customizations", "builtin-mcps"} {
 		if !carrying[name] {
 			t.Fatalf("main agent does not carry skill %q", name)
 		}
@@ -604,6 +604,30 @@ func TestBuiltinSandboxPermissionReferences(t *testing.T) {
 		}
 	}
 
+	builtinMCPsSkill, err := os.ReadFile(
+		filepath.Join(builtinDir, "skills", "builtin-mcps", "SKILL.md"),
+	)
+	if err != nil {
+		t.Fatalf("synced builtin-mcps skill missing: %v", err)
+	}
+
+	for _, want := range []string{
+		"tasksmith mcp serve browser",
+		"tasksmith mcp serve mobile",
+		"read_screen",
+		"read_page",
+		"idb",
+		"/workspace reload",
+		"/trust",
+		"next turn",
+		"success condition",
+		"write-protected",
+	} {
+		if !strings.Contains(string(builtinMCPsSkill), want) {
+			t.Fatalf("builtin-mcps skill lacks %q guidance", want)
+		}
+	}
+
 	mainPrompt, err := resolved.Agent.Render(&warp.AgentRenderOptions{
 		Workspace: cat.WorkspaceSpec(),
 		Project:   cat.Project(),
@@ -653,7 +677,7 @@ func TestBuiltinSandboxPermissionReferences(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, name := range []string{"tasksmith-customizations", "cli-customizations"} {
+	for _, name := range []string{"tasksmith-customizations", "cli-customizations", "builtin-mcps"} {
 		fbSk, ok := fallback.Catalog().GetSkill(name)
 		if !ok {
 			t.Fatalf("embedded fallback missing skill %q", name)
@@ -663,8 +687,20 @@ func TestBuiltinSandboxPermissionReferences(t *testing.T) {
 			Workspace: fallback.Catalog().WorkspaceSpec(),
 			Project:   fallback.Catalog().Project(),
 		})
-		if err != nil || !strings.Contains(fbText, "references/sandbox-and-permissions.md") {
+		if err != nil {
 			t.Fatalf("fallback render for %s: %v", name, err)
+		}
+
+		if name == "builtin-mcps" {
+			if !strings.Contains(fbText, "tasksmith mcp serve mobile") {
+				t.Fatalf("fallback render for %s lacks mobile server guidance", name)
+			}
+
+			continue
+		}
+
+		if !strings.Contains(fbText, "references/sandbox-and-permissions.md") {
+			t.Fatalf("fallback render for %s: missing sandbox-and-permissions reference", name)
 		}
 
 		if name == "tasksmith-customizations" && !strings.Contains(fbText, "references/providers.md") {
