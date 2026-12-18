@@ -243,12 +243,6 @@ func (t *mcpTool) Execute(ctx context.Context, call *message.ToolCall) (*message
 }
 
 // aggregateMCPStream folds a server's streamed result into one tool message.
-//
-// Text is written through a [SpillWriter] so a large payload becomes a truncated
-// preview pointing at the full file instead of flooding the context, while media
-// blocks are passed through untouched — spilling them would discard the only thing
-// the payload carries. A structured-only result is serialized as JSON so it still
-// reaches the model.
 func aggregateMCPStream(ctx context.Context, stream tool.ToolStream) (message.Content, any, bool) {
 	w := NewSpillWriter(ctx)
 	defer func() { _ = w.Close() }()

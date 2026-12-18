@@ -59,6 +59,8 @@
 //     defaults, and portable paths.
 //   - `PATCH /v1/settings`                   – Validate and atomically patch one settings.json scope.
 //   - `GET  /v1/workspace/mcps`              – List configured MCP servers with status and discoveries.
+//   - `GET  /v1/workspace/mcps/builtins`     – List built-in servers, opt-in flags, and installation status.
+//   - `POST /v1/workspace/mcps/builtins`     – Create a workspace or global manifest and reload MCP servers.
 //   - `POST /v1/workspace/mcps/{name}/restart` – Reconnect an MCP server and re-discover its items.
 //   - `POST /v1/workspace/mcps/{name}/auth`  – Start or resume an MCP server's authorization flow.
 //   - `POST /v1/workspace/mcps/{name}/prompts/{prompt}` – Render an MCP prompt.

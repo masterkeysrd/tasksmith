@@ -2,6 +2,7 @@ package harness
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"strings"
 
@@ -13,6 +14,86 @@ import (
 
 type MediaReader interface {
 	Read(string) ([]byte, error)
+}
+
+type mediaWriter interface {
+	Put(context.Context, []byte) (string, int64, error)
+}
+
+func dehydrateMessageMedia(ctx context.Context, store MediaReader, msg message.Message) {
+	writer, ok := store.(mediaWriter)
+	if !ok {
+		return
+	}
+
+	content := msg.GetContent()
+	for i, block := range content {
+		light, err := persistMediaBlock(ctx, writer, block)
+		if err != nil {
+			light = &message.TextBlock{Text: fmt.Sprintf("[Media omitted: %v]", err)}
+
+			if tool, ok := msg.(*message.Tool); ok {
+				tool.IsError = true
+			}
+		}
+
+		content[i] = light
+	}
+}
+
+func mediaParts(block message.Block) ([]byte, map[string]any) {
+	switch b := block.(type) {
+	case *message.ImageBlock:
+		return b.Data, b.Extras
+	case *message.AudioBlock:
+		return b.Data, b.Extras
+	case *message.DocumentBlock:
+		return b.Data, b.Extras
+	default:
+		return nil, nil
+	}
+}
+
+func persistMediaBlock(ctx context.Context, store mediaWriter, block message.Block) (message.Block, error) {
+	desc, mod, ok := media.DescriptorFromBlock(block)
+	if !ok {
+		return block, nil
+	}
+
+	data, extras := mediaParts(block)
+	if len(data) == 0 {
+		return block, nil
+	}
+
+	if kind, supported := media.ModalityForMIME(desc.MIMEType); !supported || kind != mod {
+		return nil, fmt.Errorf("%w: %q for %s", media.ErrUnsupportedType, desc.MIMEType, block.Kind())
+	}
+
+	if err := media.CheckSize(mod, int64(len(data))); err != nil {
+		return nil, err
+	}
+
+	sha, size, err := store.Put(ctx, data)
+	if err != nil {
+		return nil, fmt.Errorf("store media: %w", err)
+	}
+
+	desc.SHA256 = sha
+	desc.ByteSize = size
+
+	light, err := media.BlockFromDescriptor(desc)
+	if err != nil {
+		return nil, err
+	}
+
+	_, metadata := mediaParts(light)
+	for key, value := range extras {
+		if _, reserved := metadata[key]; !reserved {
+			metadata[key] = value
+		}
+	}
+
+	return light, nil
 }
 
 // hydrateMessagesForLLM builds a transient copy of msgs for an LLM invocation,

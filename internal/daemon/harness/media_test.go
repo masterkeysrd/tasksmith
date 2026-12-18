@@ -1,7 +1,10 @@
 package harness_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +17,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/daemon/harness"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/media"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/tools"
 )
 
 func TestAttachmentResolverMediaAndUnsupportedOmission(t *testing.T) {
@@ -118,6 +122,238 @@ func modelMessages(
 	}
 
 	return got
+}
+
+type mediaTools struct {
+	tools.Container
+	content message.Content
+}
+
+func (m mediaTools) Execute(_ context.Context, call *message.ToolCall) (*message.Tool, error) {
+	return &message.Tool{
+		ID:         "tool-result",
+		Name:       call.Name,
+		ToolCallID: call.ID,
+		Content:    message.CloneContent(m.content),
+	}, nil
+}
+
+func TestMediaIngressRoundTrip(t *testing.T) {
+	store, err := media.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	png := []byte("\x89PNG\r\n\x1a\n")
+	wav := []byte("RIFF\x00\x00\x00\x00WAVE")
+	pdf := []byte("%PDF-1.7\n%%EOF")
+	image := &message.ImageBlock{
+		MIMEType: "image/png",
+		Data:     png,
+		Extras: map[string]any{
+			media.ExtraSHA256:   strings.Repeat("a", 64),
+			media.ExtraByteSize: 1,
+			"filename":          "capture.png",
+		},
+	}
+	audio := &message.AudioBlock{MIMEType: "audio/wave", Data: wav}
+	document := &message.DocumentBlock{
+		MIMEType: "application/pdf",
+		Data:     pdf,
+		Extras: map[string]any{
+			media.ExtraDisplayName: "notes.pdf",
+			media.ExtraPages:       "1-2",
+		},
+	}
+	provider := &fakeProvider{
+		stepHandler: func(_ context.Context, _ *llm.Request, turn int) ([]message.AssistantChunk, error) {
+			content := message.Content{image, audio}
+			if turn == 1 {
+				content = message.Content{
+					&message.ToolCall{
+						ID:   "capture",
+						Name: "view",
+						Args: map[string]any{"path": "capture.png"},
+					},
+				}
+			}
+
+			return []message.AssistantChunk{{Content: content, Done: true}}, nil
+		},
+	}
+	_, reg, perms := newTestToolsRegistry(t)
+	queue := &fakeQueue{}
+	queue.items = append(queue.items, fakeQueueItem{msg: message.NewUser(audio)})
+
+	h, err := harness.New(harness.Config{
+		ID:          t.Name(),
+		DB:          openTestSQLite(t),
+		Permissions: perms,
+		Queue:       queue,
+		Bash:        &fakeBashRunner{},
+		Spiller:     newTestSpiller(t),
+		Logger:      log.Default(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	model := models.Model{
+		ProviderType: "genai",
+		Modalities:   models.Modalities{Input: []string{"text", "image", "audio", "pdf"}},
+	}
+	if err := h.Configure(harness.NodeOptions{
+		Model:     newTestModel(t, provider),
+		Tools:     mediaTools{Container: reg, content: message.Content{image, audio, document}},
+		Media:     store,
+		ModelInfo: model,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	var emitted message.MessageList
+
+	for event, err := range h.Stream(t.Context(), harness.Input{Message: message.NewUser(image)}) {
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		switch ev := event.(type) {
+		case message.Message:
+			emitted = append(emitted, ev)
+		case *message.AssistantChunk:
+			assertNoInlineData(t, ev.Content)
+		}
+	}
+
+	state, err := h.LoadState(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, msgs := range []message.MessageList{emitted, state.Messages} {
+		if len(msgs) != 5 {
+			t.Fatalf("expected five messages, got %d: %+v", len(msgs), msgs)
+		}
+
+		for _, msg := range msgs {
+			assertNoInlineData(t, msg.GetContent())
+		}
+
+		tool := msgs[3].(*message.Tool)
+		if tool.IsError || len(tool.Content) != 3 {
+			t.Fatalf("unexpected media result: %+v", tool)
+		}
+
+		for i, data := range [][]byte{png, wav, pdf} {
+			desc, _, ok := media.DescriptorFromBlock(tool.Content[i])
+
+			stored, err := store.Read(desc.SHA256)
+			if !ok ||
+				err != nil ||
+				desc.ByteSize != int64(len(data)) ||
+				!bytes.Equal(stored, data) {
+				t.Fatalf("invalid descriptor %d: %+v, read: %v", i, desc, err)
+			}
+		}
+
+		if tool.Content[0].(*message.ImageBlock).Extras["filename"] != "capture.png" {
+			t.Error("image filename not preserved")
+		}
+
+		doc, _, _ := media.DescriptorFromBlock(tool.Content[2])
+		if doc.DisplayName != "notes.pdf" || doc.Pages != "1-2" {
+			t.Errorf("document metadata lost: %+v", doc)
+		}
+	}
+
+	got := modelMessages(t, store, model, state.Messages)
+	for _, index := range []int{3, 4} {
+		content := got[index].GetContent()
+		if !bytes.Equal(content[0].(*message.ImageBlock).Data, png) ||
+			!bytes.Equal(content[1].(*message.AudioBlock).Data, wav) {
+			t.Fatalf("missing hydrated media in %s", got[index].Role())
+		}
+	}
+
+	if !bytes.Equal(got[3].GetContent()[3].(*message.DocumentBlock).Data, pdf) ||
+		!bytes.Equal(got[0].GetContent()[0].(*message.ImageBlock).Data, png) ||
+		!bytes.Equal(got[1].GetContent()[0].(*message.AudioBlock).Data, wav) {
+		t.Fatal("document or user media did not round trip")
+	}
+}
+
+func assertNoInlineData(t *testing.T, content message.Content) {
+	t.Helper()
+
+	encoded, err := json.Marshal(content)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if bytes.Contains(encoded, []byte(`"data":`)) {
+		t.Fatal("serialized message contains inline media")
+	}
+}
+
+type failingMediaStore struct{ harness.MediaReader }
+
+func (failingMediaStore) Put(context.Context, []byte) (string, int64, error) {
+	return "", 0, errors.New("disk full")
+}
+
+func TestMediaIngressPassThroughAndErrors(t *testing.T) {
+	descriptor, err := media.BlockFromDescriptor(api.Media{
+		MIMEType: "image/png",
+		SHA256:   strings.Repeat("b", 64),
+		ByteSize: 3,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	inline := &message.ImageBlock{MIMEType: "image/png", Data: []byte("png")}
+	process := func(store harness.MediaReader, blocks ...message.Block) *message.Tool {
+		q := &fakeQueue{}
+		q.items = append(q.items, fakeQueueItem{msg: &message.Tool{Content: blocks}})
+		node := harness.NewInboxNode(harness.InboxNodeConfig{Queue: q, Logger: log.Default()})
+		node.Configure(harness.NodeOptions{Media: store})
+
+		cmd, err := node.Execute(t.Context(), harness.State{})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return cmd.Apply(harness.State{}).Messages[0].(*message.Tool)
+	}
+
+	if got := process(nil, inline); string(got.Content[0].(*message.ImageBlock).Data) != "png" {
+		t.Fatal("nil store changed inline image")
+	}
+
+	got := process(failingMediaStore{}, descriptor,
+		&message.AudioBlock{URL: "clip.wav"},
+		&message.VideoBlock{Data: []byte("video")},
+		inline,
+		&message.ImageBlock{MIMEType: "image/png", Data: make([]byte, media.MaxImageBytes+1)},
+		&message.DocumentBlock{MIMEType: "text/plain", Data: []byte("notes")},
+		&message.ImageBlock{MIMEType: "audio/wav", Data: []byte("wav")},
+	)
+
+	desc, _, ok := media.DescriptorFromBlock(got.Content[0])
+	if !ok ||
+		desc.SHA256 != strings.Repeat("b", 64) ||
+		got.Content[1].(*message.AudioBlock).URL != "clip.wav" ||
+		string(got.Content[2].(*message.VideoBlock).Data) != "video" {
+		t.Fatal("descriptor, URL or video unexpectedly changed")
+	}
+
+	unsupported := media.ErrUnsupportedType.Error()
+	for i, want := range []string{"disk full", media.ErrTooLarge.Error(), unsupported, unsupported} {
+		if !got.IsError || !strings.Contains(got.Content[i+3].(*message.TextBlock).Text, want) {
+			t.Fatalf("expected error %q, got %q", want, got.Content.Text())
+		}
+	}
 }
 
 func TestHydrateMessagesForLLM(t *testing.T) {

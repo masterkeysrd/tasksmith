@@ -290,7 +290,7 @@ func (h *harness) Stream(ctx context.Context, input Input) iter.Seq2[any, error]
 			return
 		}
 
-		h.consumeGraphStream(stream, yield)
+		h.consumeGraphStream(ctx, stream, yield)
 	}
 }
 
@@ -481,6 +481,8 @@ func (h *harness) prepareMessage(
 		nextState, reminder, loadedRules = opts.Attachments.ResolveUserMessage(ctx, in, nextState)
 	}
 
+	dehydrateMessageMedia(ctx, opts.Media, in)
+
 	var inputMsg message.Message
 
 	if len(unfulfilled) == 0 {
@@ -522,7 +524,11 @@ func (h *harness) prepareMessage(
 	}), inputMsg, loadedRules
 }
 
-func (h *harness) consumeGraphStream(stream iter.Seq2[graph.StreamEvent, error], yield func(any, error) bool) {
+func (h *harness) consumeGraphStream(
+	ctx context.Context,
+	stream iter.Seq2[graph.StreamEvent, error],
+	yield func(any, error) bool,
+) {
 	var stopped bool
 	stream(func(ev graph.StreamEvent, err error) bool {
 		if stopped {
@@ -547,6 +553,8 @@ func (h *harness) consumeGraphStream(stream iter.Seq2[graph.StreamEvent, error],
 			}
 
 			chunkCopy := message.CloneAssistantChunk(chunk)
+			dehydrateMessageMedia(ctx, h.options.Load().Media, &message.Assistant{Content: chunkCopy.Content})
+
 			if !yield(&chunkCopy, nil) {
 				stopped = true
 				return false

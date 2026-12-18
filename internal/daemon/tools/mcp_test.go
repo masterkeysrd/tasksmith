@@ -417,6 +417,43 @@ func TestMCPToolSendsRawToolName(t *testing.T) {
 	}
 }
 
+func TestMCPToolMediaPassThrough(t *testing.T) {
+	f := newMCPFixture(t, "")
+	f.publish(t, discovered("notes__echo", "Echo media", nil))
+
+	blocks := message.Content{
+		&message.ImageBlock{MIMEType: "image/png", Data: []byte("png")},
+		&message.AudioBlock{MIMEType: "audio/wav", Data: []byte("wav")},
+		&message.DocumentBlock{MIMEType: "application/pdf", Data: []byte("pdf")},
+		&message.AudioBlock{URL: "clip.wav"},
+		&message.VideoBlock{Data: []byte("video")},
+	}
+	for _, block := range blocks {
+		f.caller.chunks = append(f.caller.chunks, message.ToolChunk{Content: message.Content{block}})
+	}
+
+	c := f.container(t, "notes__echo")
+
+	res, err := c.Execute(t.Context(), &message.ToolCall{
+		ID:   "media",
+		Name: "notes__echo",
+		Args: map[string]any{"message": "hi"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if res.IsError || len(res.Content) != len(blocks) {
+		t.Fatalf("unexpected pass-through result: %+v", res)
+	}
+
+	for i, block := range blocks {
+		if res.Content[i] != block {
+			t.Errorf("block %d changed", i)
+		}
+	}
+}
+
 // TestMCPToolAggregatesContentAndErrors verifies text and media blocks both survive,
 // a structured-only result is still surfaced to the model, and a server-reported tool
 // error marks the result as an error instead of reading as success.

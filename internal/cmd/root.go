@@ -52,8 +52,7 @@ func (o *rootOptions) socketExplicit() bool {
 	return strings.TrimSpace(o.socket) != ""
 }
 
-// NewRootCmd constructs the root `tasksmith` Cobra command and attaches all
-// subcommands (`repl`, `exec`, `daemon`).
+// NewRootCmd constructs the root `tasksmith` Cobra command with all subcommands.
 func NewRootCmd() *cobra.Command {
 	return NewRootCmdWithBackend(nil)
 }
@@ -100,6 +99,7 @@ func NewRootCmdWithBackend(b backend.Backend) *cobra.Command {
 		newREPLCmd(rootOpts, b),
 		newExecCmd(rootOpts),
 		newACPCmd(rootOpts),
+		newMCPCmd(),
 		newDaemonCmd(rootOpts),
 		newSandboxCmd(),
 		newVersionCmd(rootOpts),

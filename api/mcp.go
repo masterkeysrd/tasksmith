@@ -125,6 +125,25 @@ func cutQuotedSuffix(text string) (string, bool) {
 	return strings.TrimSpace(strings.TrimPrefix(remainder, ":")), true
 }
 
+type BuiltinMCPFlag struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Destructive bool   `json:"destructive"`
+}
+
+type BuiltinMCP struct {
+	Name        string           `json:"name"`
+	Description string           `json:"description"`
+	Flags       []BuiltinMCPFlag `json:"flags"`
+	Installed   bool             `json:"installed"`
+}
+
+type EnableBuiltinMCPRequest struct {
+	Name  string   `json:"name"`
+	Scope string   `json:"scope,omitempty"`
+	Flags []string `json:"flags,omitempty"`
+}
+
 // SetMCPEnabledRequest patches availability for one MCP server, following the
 // same placement rules as SetToolEnabledRequest.
 type SetMCPEnabledRequest struct {

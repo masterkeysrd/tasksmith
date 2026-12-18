@@ -860,6 +860,8 @@ func (m *mcpRouter) Routes() []Route {
 func (m *mcpRouter) initRoutes() {
 	m.routes = []Route{
 		GetRoute("/v1/workspace/mcps", m.listMCPs),
+		GetRoute("/v1/workspace/mcps/builtins", m.listBuiltinMCPs),
+		PostRoute("/v1/workspace/mcps/builtins", m.enableBuiltinMCP),
 		PatchRoute("/v1/workspace/mcps/{name}/enabled", m.patchMCPEnabled),
 		PostRoute("/v1/workspace/mcps/{name}/restart", m.postRestart),
 		PostRoute("/v1/workspace/mcps/{name}/auth", m.postAuth),
@@ -876,6 +878,32 @@ func (m *mcpRouter) listMCPs(rw http.ResponseWriter, r *http.Request) {
 		WriteError(rw, err)
 		return
 	}
+	WriteListJSON(rw, http.StatusOK, mcps)
+}
+
+func (m *mcpRouter) listBuiltinMCPs(rw http.ResponseWriter, r *http.Request) {
+	builtins, err := m.b.ListBuiltinMCPs(r.Context(), RequestWorkspace(r))
+	if err != nil {
+		WriteError(rw, err)
+		return
+	}
+
+	WriteListJSON(rw, http.StatusOK, builtins)
+}
+
+func (m *mcpRouter) enableBuiltinMCP(rw http.ResponseWriter, r *http.Request) {
+	req, err := DecodeJSON[api.EnableBuiltinMCPRequest](r)
+	if err != nil {
+		WriteError(rw, err)
+		return
+	}
+
+	mcps, err := m.b.EnableBuiltinMCP(r.Context(), RequestWorkspace(r), req)
+	if err != nil {
+		WriteError(rw, err)
+		return
+	}
+
 	WriteListJSON(rw, http.StatusOK, mcps)
 }
 

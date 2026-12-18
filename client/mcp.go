@@ -10,6 +10,34 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 )
 
+const builtinMCPPath = "/v1/workspace/mcps/builtins"
+
+func (c *Client) ListBuiltinMCPs(ctx context.Context) ([]api.BuiltinMCP, error) {
+	if err := c.requireCWD(); err != nil {
+		return nil, err
+	}
+
+	var out []api.BuiltinMCP
+	if err := c.doJSON(ctx, http.MethodGet, builtinMCPPath, nil, nil, &out); err != nil {
+		return nil, err
+	}
+
+	return out, nil
+}
+
+func (c *Client) EnableBuiltinMCP(ctx context.Context, req api.EnableBuiltinMCPRequest) ([]api.MCPServer, error) {
+	if err := c.requireCWD(); err != nil {
+		return nil, err
+	}
+
+	var out []api.MCPServer
+	if err := c.doJSON(ctx, http.MethodPost, builtinMCPPath, nil, req, &out); err != nil {
+		return nil, err
+	}
+
+	return out, nil
+}
+
 // SetMCPEnabled patches availability for the named MCP server (its manifest's
 // spec.enabled or a WORKSPACE.md MCPs policy exclusion), reloads the
 // workspace, and returns the updated MCP listing.

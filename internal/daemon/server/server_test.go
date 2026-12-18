@@ -253,6 +253,8 @@ type mockBackend struct {
 	toolsResp          []api.Tool
 	toolsErr           error
 	toolsAgent         string
+	builtinsResp       []api.BuiltinMCP
+	builtinReq         api.EnableBuiltinMCPRequest
 	mcpsResp           []api.MCPServer
 	mcpsErr            error
 	restartMCPServer   api.MCPServer
@@ -435,6 +437,19 @@ func (m *mockBackend) ListRules(ctx context.Context, workspace string) ([]api.Ru
 func (m *mockBackend) ListTools(ctx context.Context, workspace, agent string) ([]api.Tool, error) {
 	m.toolsAgent = agent
 	return m.toolsResp, m.toolsErr
+}
+
+func (m *mockBackend) ListBuiltinMCPs(context.Context, string) ([]api.BuiltinMCP, error) {
+	return m.builtinsResp, m.mcpsErr
+}
+
+func (m *mockBackend) EnableBuiltinMCP(
+	_ context.Context,
+	_ string,
+	req api.EnableBuiltinMCPRequest,
+) ([]api.MCPServer, error) {
+	m.builtinReq = req
+	return m.mcpsResp, m.mcpsErr
 }
 
 func (m *mockBackend) ListMCPs(ctx context.Context, workspace string) ([]api.MCPServer, error) {
@@ -1493,6 +1508,57 @@ func TestWriteErrorFormatting(t *testing.T) {
 
 	if errResp.Code != "session_not_found" || errResp.Message != "Session was not found" {
 		t.Errorf("errResp = %+v", errResp)
+	}
+}
+
+func TestMCPRouterBuiltins(t *testing.T) {
+	const path = "/v1/workspace/mcps/builtins"
+
+	mock := &mockBackend{
+		builtinsResp: []api.BuiltinMCP{
+			{Name: "browser"},
+		},
+		mcpsResp: []api.MCPServer{
+			{Name: "browser", Enabled: true},
+		},
+	}
+	handler := setupTestServer(mock)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+
+	var list []api.BuiltinMCP
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+
+	if rec.Code != http.StatusOK ||
+		len(list) != 1 ||
+		list[0].Name != "browser" {
+		t.Fatalf("GET: %d %s", rec.Code, rec.Body)
+	}
+
+	body := strings.NewReader(`{"name":"browser","scope":"global","flags":["headless"]}`)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, path, body))
+
+	req := mock.builtinReq
+	if req.Name != "browser" ||
+		req.Scope != "global" ||
+		len(req.Flags) != 1 ||
+		req.Flags[0] != "headless" {
+		t.Fatalf("unexpected request: %+v", req)
+	}
+
+	var servers []api.MCPServer
+	if err := json.Unmarshal(rec.Body.Bytes(), &servers); err != nil {
+		t.Fatal(err)
+	}
+
+	if rec.Code != http.StatusOK ||
+		len(servers) != 1 ||
+		servers[0].Name != "browser" ||
+		!servers[0].Enabled {
+		t.Fatalf("POST: %d %s", rec.Code, rec.Body)
 	}
 }
 

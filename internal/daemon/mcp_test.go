@@ -124,6 +124,106 @@ func TestMCPUnknownServerAndInvalidRequests(t *testing.T) {
 	assertAPIError(t, "empty policy value", err, errs.Invalid, "bad_request")
 }
 
+func TestBuiltinMCPInstallation(t *testing.T) {
+	d, dir := setupPolicyWorkspace(t)
+	t.Setenv("PATH", t.TempDir())
+	ctx := t.Context()
+
+	browser := func() api.BuiltinMCP {
+		t.Helper()
+
+		servers, err := d.ListBuiltinMCPs(ctx, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, server := range servers {
+			if server.Name == "browser" {
+				return server
+			}
+		}
+
+		t.Fatal("browser missing from built-ins")
+
+		return api.BuiltinMCP{}
+	}
+
+	before := browser()
+	if before.Installed || len(before.Flags) != 4 {
+		t.Fatalf("unexpected built-in: %+v", before)
+	}
+
+	for i, name := range []string{"headless", "enable-diagnostics", "enable-eval", "enable-uploads"} {
+		flag := before.Flags[i]
+		if flag.Name != name ||
+			flag.Description == "" ||
+			flag.Destructive != (i >= 2) {
+			t.Fatalf("unexpected flag: %+v", flag)
+		}
+	}
+
+	req := api.EnableBuiltinMCPRequest{
+		Name:  "browser",
+		Scope: "global",
+		Flags: []string{"headless"},
+	}
+
+	servers, err := d.EnableBuiltinMCP(ctx, dir, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !slices.ContainsFunc(servers, func(server api.MCPServer) bool {
+		return server.Name == "browser" && server.Enabled && slices.Contains(server.Command, "--headless")
+	}) || !browser().Installed {
+		t.Fatalf("browser not installed: %+v", servers)
+	}
+
+	_, err = d.EnableBuiltinMCP(ctx, dir, req)
+	assertAPIError(t, "duplicate", err, errs.Conflict, api.ErrCodeConflict)
+}
+
+func TestBuiltinMCPWorkspaceInstallationRequiresRenewedTrust(t *testing.T) {
+	d, dir := setupPolicyWorkspace(t)
+	t.Setenv("PATH", t.TempDir())
+	ctx := t.Context()
+
+	servers, err := d.EnableBuiltinMCP(ctx, dir, api.EnableBuiltinMCPRequest{Name: "browser"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if slices.ContainsFunc(servers, func(s api.MCPServer) bool { return s.Name == "browser" && s.Enabled }) {
+		t.Fatal("workspace MCP enabled before renewed trust")
+	}
+
+	if err := d.TrustWorkspace(ctx, api.TrustFolderRequest{Path: dir}); err != nil {
+		t.Fatal(err)
+	}
+
+	builtins, err := d.ListBuiltinMCPs(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !slices.ContainsFunc(builtins, func(b api.BuiltinMCP) bool { return b.Name == "browser" && b.Installed }) {
+		t.Fatalf("browser missing after trust approval: %+v", builtins)
+	}
+}
+
+func TestEnableBuiltinMCPRejectsUnknownInputs(t *testing.T) {
+	d, dir := setupPolicyWorkspace(t)
+
+	_, err := d.EnableBuiltinMCP(t.Context(), dir, api.EnableBuiltinMCPRequest{Name: "unknown"})
+	assertAPIError(t, "unknown built-in", err, errs.NotFound, api.ErrCodeNotFound)
+
+	_, err = d.EnableBuiltinMCP(t.Context(), dir, api.EnableBuiltinMCPRequest{
+		Name:  "browser",
+		Flags: []string{"headless", "chrome-path=other"},
+	})
+	assertAPIError(t, "unknown flag", err, errs.Invalid, api.ErrCodeBadRequest)
+}
+
 func TestListMCPsFromManifests(t *testing.T) {
 	d, dir := setupPolicyWorkspace(t)
 	path := filepath.Join(dir, ".agents", "archive.mcp.yaml")

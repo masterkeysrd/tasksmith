@@ -11,6 +11,8 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/daemon/mcp"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/runtime"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
+	"github.com/masterkeysrd/tasksmith/internal/mcpserver"
+	_ "github.com/masterkeysrd/tasksmith/internal/mcpserver/builtins"
 	"github.com/masterkeysrd/warp"
 )
 
@@ -265,15 +267,87 @@ func (d *Daemon) SetMCPEnabled(ctx context.Context, rawWS, name string, enabled 
 	if strings.TrimSpace(name) == "" {
 		return nil, errs.E(errs.Invalid, api.ErrCodeBadRequest, "MCP server name is required")
 	}
+
+	return d.updateMCPs(ctx, rawWS, rt, func(ws *workspace.Workspace) error {
+		return resourceAPIError(ws.SetMCPEnabled(name, enabled))
+	})
+}
+
+func (d *Daemon) ListBuiltinMCPs(ctx context.Context, rawWS string) ([]api.BuiltinMCP, error) {
+	rt, err := d.workspace(ctx, rawWS)
+	if err != nil {
+		return nil, err
+	}
+
+	cat := rt.RootWorkspace().Catalog()
+	specs := mcpserver.List()
+	out := make([]api.BuiltinMCP, 0, len(specs))
+
+	for _, spec := range specs {
+		flags := make([]api.BuiltinMCPFlag, len(spec.Flags))
+		for i, flag := range spec.Flags {
+			flags[i] = api.BuiltinMCPFlag(flag)
+		}
+
+		_, installed := cat.GetMCPSnapshot(spec.Name)
+		out = append(out, api.BuiltinMCP{
+			Name:        spec.Name,
+			Description: spec.Description,
+			Flags:       flags,
+			Installed:   installed,
+		})
+	}
+
+	return out, nil
+}
+
+func (d *Daemon) EnableBuiltinMCP(
+	ctx context.Context,
+	rawWS string,
+	req api.EnableBuiltinMCPRequest,
+) ([]api.MCPServer, error) {
+	spec, ok := mcpserver.Lookup(req.Name)
+	if !ok {
+		msg := fmt.Sprintf("unknown built-in MCP server %q", req.Name)
+		return nil, errs.E(errs.NotFound, api.ErrCodeNotFound, msg)
+	}
+
+	for _, name := range req.Flags {
+		if !slices.ContainsFunc(spec.Flags, func(flag mcpserver.FlagSpec) bool { return flag.Name == name }) {
+			msg := fmt.Sprintf("unknown flag %q for built-in MCP server %q", name, spec.Name)
+			return nil, errs.E(errs.Invalid, api.ErrCodeBadRequest, msg)
+		}
+	}
+
+	rt, err := d.workspace(ctx, rawWS)
+	if err != nil {
+		return nil, err
+	}
+
+	return d.updateMCPs(ctx, rawWS, rt, func(ws *workspace.Workspace) error {
+		_, err := ws.CreateBuiltinMCPManifest(req.Scope, spec.Name, spec.Description, req.Flags)
+		return err
+	})
+}
+
+func (d *Daemon) updateMCPs(
+	ctx context.Context,
+	rawWS string,
+	rt *runtime.Workspace,
+	update func(*workspace.Workspace) error,
+) ([]api.MCPServer, error) {
 	var result []api.MCPServer
-	err = rt.ApplyReload(ctx, func(reload func() error) error {
-		if err := resourceAPIError(rt.RootWorkspace().SetMCPEnabled(name, enabled)); err != nil {
+
+	err := rt.ApplyReload(ctx, func(reload func() error) error {
+		if err := update(rt.RootWorkspace()); err != nil {
 			return err
 		}
 
 		if err := reload(); err != nil {
 			return fmt.Errorf("daemon: reload workspace after MCP update: %w", err)
 		}
+
+		var err error
 		result, err = d.ListMCPs(ctx, rawWS)
 
 		return err

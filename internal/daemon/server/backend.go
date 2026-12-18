@@ -107,6 +107,8 @@ type WorkspaceBackend interface {
 // tools, prompts, and resources, plus restart, interactive authorization,
 // prompt rendering, resource reads, and manifest policy updates.
 type MCPBackend interface {
+	ListBuiltinMCPs(ctx context.Context, workspace string) ([]api.BuiltinMCP, error)
+	EnableBuiltinMCP(ctx context.Context, workspace string, req api.EnableBuiltinMCPRequest) ([]api.MCPServer, error)
 	ListMCPs(ctx context.Context, workspace string) ([]api.MCPServer, error)
 	// SetMCPEnabled patches MCP server availability (manifest spec.enabled or
 	// a WORKSPACE.md MCPs policy exclusion) and reloads the workspace.

@@ -576,6 +576,7 @@ func (n *AgentNode) Execute(ctx context.Context, state State) (graph.Command[Sta
 	}
 
 	resp.ID = msgID
+	dehydrateMessageMedia(ctx, n.media, resp)
 
 	if abnormal, isAbnormal := classifyAbnormalDoneReason(resp.DoneReason); isAbnormal {
 		n.logger.Warn(
@@ -702,6 +703,7 @@ type InboxNode struct {
 	queue       Queue
 	limits      models.Limits
 	static      StaticContext
+	media       MediaReader
 	attachments *AttachmentResolver
 	logger      log.Interface
 }
@@ -713,6 +715,7 @@ func (n *InboxNode) Configure(opts NodeOptions) {
 	n.limits = opts.Limits
 	n.static = opts.Static
 	n.attachments = opts.Attachments
+	n.media = opts.Media
 }
 
 // NewInboxNode constructs a new [InboxNode] bound to the queue and logger.
@@ -746,23 +749,23 @@ func (n *InboxNode) Execute(ctx context.Context, state State) (graph.Command[Sta
 		}
 		tempState = tempState.RecordLoadedTools(msgNewTools...)
 
+		var reminder *message.User
+		var loaded []RuleLoaded
+
 		if n.attachments != nil {
-			var reminder *message.User
-			var loaded []RuleLoaded
 			tempState, reminder, loaded = n.attachments.ResolveUserMessage(ctx, cloned, tempState)
-			emit(ctx, cloned)
+		}
 
-			drained = append(drained, cloned)
-			if reminder != nil {
-				drained = append(drained, reminder)
-			}
+		dehydrateMessageMedia(ctx, n.media, cloned)
+		emit(ctx, cloned)
 
-			for _, ev := range loaded {
-				emit(ctx, ev)
-			}
-		} else {
-			emit(ctx, cloned)
-			drained = append(drained, cloned)
+		drained = append(drained, cloned)
+		if reminder != nil {
+			drained = append(drained, reminder)
+		}
+
+		for _, ev := range loaded {
+			emit(ctx, ev)
 		}
 	}
 
@@ -785,6 +788,7 @@ func (n *InboxNode) Execute(ctx context.Context, state State) (graph.Command[Sta
 // interrupt/resume lifecycles, and tool execution.
 // It implements [github.com/masterkeysrd/loom/graph.Node].
 type ToolsNode struct {
+	media       MediaReader
 	tools       tools.Container
 	permissions permissions.SessionManager
 	limits      models.Limits
@@ -798,6 +802,7 @@ type ToolsNode struct {
 var _ Node = (*ToolsNode)(nil)
 
 func (n *ToolsNode) Configure(opts NodeOptions) {
+	n.media = opts.Media
 	n.tools = opts.Tools
 	n.limits = opts.Limits
 	n.static = opts.Static
@@ -928,6 +933,11 @@ func (n *ToolsNode) executeTool(
 	// Strip any tool-supplied receipt key across every execution path
 	// (evaluate and resume) so custom or MCP tools cannot spoof an approval.
 	SetPermissionReview(msg, nil)
+
+	if msg != nil {
+		dehydrateMessageMedia(ctx, n.media, msg)
+	}
+
 	dur := time.Since(start)
 
 	switch {
