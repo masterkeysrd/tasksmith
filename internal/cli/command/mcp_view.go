@@ -66,13 +66,31 @@ func enqueueMCPBrowserWithStore(st *controller.Controller, notice string, notice
 }
 
 type MCPViewStyles struct {
-	Success, Warning, Failure, Info, Muted, Cell, Clipped, Icon style.Style
-	Viewport, Heading, Title, Secondary, Scope, Disabled        style.Style
+	Success, Warning, Failure, Info, Muted, Cell, Clipped, Icon      style.Style
+	Viewport, Heading, Title, Secondary, Scope, Disabled             style.Style
+	SetupPanel, SetupPanelBusy, SetupSection, SetupRow, SetupDescRow style.Style
+	SetupDesc, SetupCursor, SetupSelectedMark, SetupMutedMark        style.Style
+	SetupLabel, SetupLabelFocused, SetupDestructive, SetupActionRow  style.Style
+	SetupSpinnerRow                                                  style.Style
 }
 
 func NewMCPViewStyles(s *theme.Scheme) MCPViewStyles {
 	common := styles.NewCommon(s)
-	icon := style.S().WhiteSpace(style.WhiteSpacePre)
+	iconStyle := style.S().WhiteSpace(style.WhiteSpacePre)
+	fixed := style.S().
+		Flex(0, 0).
+		WhiteSpace(style.WhiteSpacePre)
+	wrappedPrimary := common.Primary.
+		WhiteSpace(style.WhiteSpacePreWrap).
+		OverflowWrap(style.OverflowWrapAnywhere)
+	setupPanel := common.Column.
+		Display(style.DisplayFlex).
+		Padding(1, 2).
+		Width(style.Pct(100))
+	setupRow := common.Row.
+		Display(style.DisplayFlex).
+		Width(style.Pct(100)).
+		MinWidth(style.Cells(0))
 
 	return MCPViewStyles{
 		Success: common.Success,
@@ -84,10 +102,10 @@ func NewMCPViewStyles(s *theme.Scheme) MCPViewStyles {
 			Width(style.Pct(100)).
 			MinWidth(style.Cells(0)).
 			Overflow(style.OverflowHidden),
-		Clipped: icon.
+		Clipped: iconStyle.
 			MinWidth(style.Cells(0)).
 			Overflow(style.OverflowHidden),
-		Icon: icon,
+		Icon: iconStyle,
 		Viewport: common.Column.
 			Width(style.Pct(100)).
 			OverflowY(style.OverflowAuto).
@@ -98,7 +116,21 @@ func NewMCPViewStyles(s *theme.Scheme) MCPViewStyles {
 		Scope: style.S().
 			Bold(true).
 			Foreground(s.Color.Icon.Primary),
-		Disabled: common.Muted.Bold(true),
+		Disabled:          common.Muted.Bold(true),
+		SetupPanel:        setupPanel.Border(style.RoundedBorder().Color(s.Color.Border.Focus)),
+		SetupPanelBusy:    setupPanel.Border(style.RoundedBorder().Color(s.Color.Border.Default)),
+		SetupSection:      common.Title.MarginTop(1),
+		SetupRow:          setupRow,
+		SetupDescRow:      style.S().Width(style.Pct(100)).Padding(0, 0, 0, 4),
+		SetupDesc:         common.Muted.WhiteSpace(style.WhiteSpacePreWrap).OverflowWrap(style.OverflowWrapAnywhere),
+		SetupCursor:       fixed.Bold(true).Foreground(s.Color.Icon.Primary),
+		SetupSelectedMark: fixed.Foreground(s.Color.Text.Success),
+		SetupMutedMark:    fixed.Foreground(s.Color.Text.Muted),
+		SetupLabel:        wrappedPrimary,
+		SetupLabelFocused: wrappedPrimary.Bold(true),
+		SetupDestructive:  fixed.Foreground(s.Color.Text.Warning),
+		SetupActionRow:    setupRow.MarginTop(1),
+		SetupSpinnerRow:   style.S().Width(style.Pct(100)).MarginTop(1),
 	}
 }
 
@@ -237,6 +269,22 @@ var MCPRouteView = kx.FC("MCPRouteView", func(props MCPRouteViewProps) kx.Node {
 	servers := props.Servers
 	ui := props.UI
 	current := props.Route
+	catalog := queries.UseBuiltinMCPs()
+
+	if current.pane == mcpPaneEnableBuiltin {
+		for _, builtin := range catalog.Data {
+			if builtin.Name == current.server {
+				return MCPBuiltinSetup.Props(MCPBuiltinSetupProps{Builtin: builtin, SetNotice: ui.setNotice})
+			}
+		}
+
+		return MCPEmptyNotice.Props(MCPEmptyNoticeProps{
+			Title:   current.server,
+			Message: "This built-in is no longer available.",
+			Action:  nav.Pop,
+		})
+	}
+
 	// useTarget runs a chosen prompt or resource, collecting arguments first when
 	// the prompt declares any. The browser hides the composer while open, so it
 	// closes before the turn is submitted.
@@ -367,10 +415,16 @@ var MCPRouteView = kx.FC("MCPRouteView", func(props MCPRouteViewProps) kx.Node {
 		})
 	}
 
+	notice := props.Notice
+	if notice == "" && catalog.IsError && !errors.Is(catalog.Error, queries.ErrClientUnavailable) {
+		notice = "Failed to load built-ins: " + catalog.Error.Error()
+	}
+
 	return MCPServerList.Props(MCPServerListProps{
 		SlotID:    props.SlotID,
 		Servers:   servers,
-		Notice:    props.Notice,
+		Builtins:  catalog.Data,
+		Notice:    notice,
 		Actions:   actions,
 		OpenAuth:  auth.open,
 		SetNotice: ui.setNotice,
@@ -381,6 +435,7 @@ type MCPServerListProps struct {
 	LivePaneProps
 	SlotID    string
 	Servers   []api.MCPServer
+	Builtins  []api.BuiltinMCP
 	Notice    string
 	Actions   mcpActions
 	OpenAuth  func(string)
@@ -389,12 +444,20 @@ type MCPServerListProps struct {
 
 var MCPServerList = kx.FC("MCPServerList", func(props MCPServerListProps) kx.Node {
 	sheet := styles.Use(NewMCPViewStyles)
-	_ = icon.UseMode()
+	mode := icon.UseMode()
 	size := ui.UseViewportSize()
 	st := controller.Use()
 	nav := flight.UseNavigation()
 
-	if len(props.Servers) == 0 {
+	var availableBuiltins []api.BuiltinMCP
+
+	for _, builtin := range props.Builtins {
+		if _, configured := findMCPServer(props.Servers, builtin.Name); !configured && !builtin.Installed {
+			availableBuiltins = append(availableBuiltins, builtin)
+		}
+	}
+
+	if len(props.Servers) == 0 && len(availableBuiltins) == 0 {
 		message := "No MCP servers configured. Add one at .agents/mcps/<name>.mcp.yaml."
 		if note := props.Notice; note != "" {
 			message = note
@@ -411,37 +474,31 @@ var MCPServerList = kx.FC("MCPServerList", func(props MCPServerListProps) kx.Nod
 	listed := mcpGroupServers(props.Servers)
 	nameCol, statusCol := mcpListColumns(listed, int(size.Width))
 
-	// Each scope group is named once, from the first server listed in it, because
-	// the manifest path that reveals where the group lives is per-server.
-	headings := make(map[string]string, len(mcpScopeOrder))
-
-	options := make([]uicomponents.Option, len(listed))
-	for i, server := range listed {
-		scope := mcpScopeName(server)
-		if _, seen := headings[scope]; !seen {
-			headings[scope] = mcpScopeHeading(server)
-		}
-		status := mcpRowStatus(server, statusCol)
-		options[i] = uicomponents.Option{
-			Value:       server.Name,
-			Label:       mcpServerName(server),
-			Description: status,
-			Cells:       []string{mcpServerName(server), status},
-			Icon: ui.Span.Style(sheet.iconColor(server.Status).Merge(sheet.Icon),
-				kx.Text(mcpStatusIcon(server.Status)),
-			),
-			CellNodes: []kx.Node{
-				nil,
-				ui.Box.Style(sheet.Cell,
-					ui.Span.Style(sheet.rowColor(server.Status).Merge(sheet.Clipped), kx.Text(status)),
-				),
-			},
-		}
-	}
+	options, groups := mcpListOptions(sheet, mode, listed, availableBuiltins, statusCol)
 
 	inspect := func(opt uicomponents.Option) {
+		pane := mcpPaneInspector
+		if groups[opt.Value] == mcpBuiltinGroup {
+			pane = mcpPaneEnableBuiltin
+		}
+
 		props.SetNotice("")
-		nav.Push(mcpRoute{pane: mcpPaneInspector, server: opt.Value})
+		nav.Push(mcpRoute{pane: pane, server: opt.Value})
+	}
+	toggle := func(opt uicomponents.Option) {
+		if groups[opt.Value] == mcpBuiltinGroup {
+			inspect(opt)
+			return
+		}
+
+		props.Actions.toggle(opt.Value)
+	}
+	configuredOnly := func(action func(string)) func(uicomponents.Option) {
+		return func(opt uicomponents.Option) {
+			if groups[opt.Value] != mcpBuiltinGroup {
+				action(opt.Value)
+			}
+		}
 	}
 
 	title := "Manage MCP servers"
@@ -461,15 +518,7 @@ var MCPServerList = kx.FC("MCPServerList", func(props MCPServerListProps) kx.Nod
 		{Width: nameCol, Align: style.TextAlignLeft},
 		{Width: statusCol, Align: style.TextAlignLeft},
 	}
-	pickerProps.GroupLabel = func(opt uicomponents.Option) string {
-		for _, server := range listed {
-			if server.Name == opt.Value {
-				return headings[mcpScopeName(server)]
-			}
-		}
-
-		return ""
-	}
+	pickerProps.GroupLabel = func(opt uicomponents.Option) string { return groups[opt.Value] }
 	// Screen 1 stays unfiltered on purpose: a filter input would swallow the
 	// printable keys this screen advertises, and every action is reachable from
 	// the server card that Enter opens.
@@ -481,12 +530,20 @@ var MCPServerList = kx.FC("MCPServerList", func(props MCPServerListProps) kx.Nod
 		{Key: "r", Label: "Restart"},
 		{Key: "esc", Label: "Close"},
 	}
+	if len(listed) == 0 {
+		pickerProps.Bindings = []uicomponents.KeyBinding{
+			{Key: "↑/↓", Label: "Select"},
+			{Key: "enter/space", Label: "Set up"},
+			{Key: "esc", Label: "Close"},
+		}
+	}
+
 	pickerProps.Keys = map[string]func(uicomponents.Option){
 		"i":     inspect,
-		"space": func(opt uicomponents.Option) { props.Actions.toggle(opt.Value) },
-		"e":     func(opt uicomponents.Option) { props.Actions.toggle(opt.Value) },
-		"a":     func(opt uicomponents.Option) { props.OpenAuth(opt.Value) },
-		"r":     func(opt uicomponents.Option) { props.Actions.restart(opt.Value) },
+		"space": toggle,
+		"e":     toggle,
+		"a":     configuredOnly(props.OpenAuth),
+		"r":     configuredOnly(props.Actions.restart),
 		// Reload keeps R and its chord: the hint row is exactly full at the
 		// narrowest supported width, so the toggle takes the advertised slot.
 		"R":      func(_ uicomponents.Option) { props.Actions.reload() },
@@ -498,6 +555,220 @@ var MCPServerList = kx.FC("MCPServerList", func(props MCPServerListProps) kx.Nod
 	}
 
 	return components.Picker.Props(pickerProps)
+})
+
+type MCPBuiltinSetupProps struct {
+	Builtin   api.BuiltinMCP
+	SetNotice func(string)
+}
+
+var MCPBuiltinSetup = kx.FC("MCPBuiltinSetup", func(props MCPBuiltinSetupProps) kx.Node {
+	sheet := styles.Use(NewMCPViewStyles)
+	mode := icon.UseMode()
+	nav := flight.UseNavigation()
+	enable := queries.UseEnableBuiltinMCP()
+	read, set := kx.UseState(mcpSetupState{scope: "workspace"})
+	draft := read()
+	builtin := props.Builtin
+	confirm := 2 + len(builtin.Flags)
+
+	move := func(delta int) func() {
+		return func() {
+			set.Update(func(s mcpSetupState) mcpSetupState {
+				s.cursor = (s.cursor + delta + confirm + 1) % (confirm + 1)
+
+				return s
+			})
+		}
+	}
+	submit := func() {
+		if read().busy {
+			return
+		}
+
+		draft.busy = true
+		draft.failure = ""
+		set(draft)
+		enable(draft.request(builtin), func(text string, err error) {
+			if err != nil {
+				draft.busy = false
+				draft.failure = api.CleanMCPError(err.Error())
+				set(draft)
+
+				return
+			}
+
+			props.SetNotice(text)
+			nav.Pop()
+		})
+	}
+	activate := func() {
+		if draft.cursor == confirm {
+			submit()
+
+			return
+		}
+		set(draft.toggle(builtin))
+	}
+
+	var actions []uicomponents.KeyAction
+	actions = append(actions,
+		uicomponents.KeyAction{
+			Keys:    []string{"up", "k", "ctrl+p"},
+			Hint:    "↑/↓",
+			Label:   "Navigate",
+			OnPress: move(-1),
+		},
+		uicomponents.KeyAction{
+			Keys:    []string{"down", "j", "ctrl+n"},
+			OnPress: move(1),
+		},
+	)
+
+	switch {
+	case draft.cursor < 2:
+		actions = append(actions, uicomponents.KeyAction{
+			Keys:    []string{"space", "enter"},
+			Hint:    "space/enter",
+			Label:   "Select",
+			OnPress: activate,
+		})
+	case draft.cursor < confirm:
+		actions = append(actions, uicomponents.KeyAction{
+			Keys:    []string{"space", "enter"},
+			Hint:    "space/enter",
+			Label:   "Toggle",
+			OnPress: activate,
+		})
+	default:
+		actions = append(actions, uicomponents.KeyAction{
+			Keys:    []string{"enter"},
+			Hint:    "enter",
+			Label:   "Enable",
+			OnPress: submit,
+		})
+	}
+
+	actions = append(actions, uicomponents.KeyAction{
+		Keys:    []string{"esc", "escape"},
+		Label:   "Back",
+		OnPress: nav.Pop,
+	})
+
+	bindings := uicomponents.UseKeyMap(actions, !draft.busy)
+
+	panelStyle := sheet.SetupPanel
+	if draft.busy {
+		panelStyle = sheet.SetupPanelBusy
+	}
+
+	confirmFocused := !draft.busy && draft.cursor == confirm
+
+	confirmCursor := "  "
+	if confirmFocused {
+		confirmCursor = "❯ "
+	}
+
+	confirmLabelStyle := sheet.SetupLabel
+	if confirmFocused {
+		confirmLabelStyle = sheet.SetupLabelFocused
+	}
+
+	return uicomponents.Panel.Props(uicomponents.PanelProps{
+		Title:      "Enable built-in MCP: " + builtin.Name,
+		Subtitle:   builtin.Description,
+		OuterStyle: &panelStyle,
+		Bindings:   bindings,
+		Error:      draft.failure,
+	},
+		ui.Box.Style(sheet.SetupSection, ui.Span.Style(sheet.Title, kx.Text("Scope"))),
+		MCPSetupRow.Props(MCPSetupRowProps{
+			Label:       "Workspace",
+			Description: ".agents/mcps/" + builtin.Name + ".mcp.md · project-scoped, requires /trust",
+			Focused:     !draft.busy && draft.cursor == 0,
+			Selected:    draft.scope == "workspace",
+		}),
+		MCPSetupRow.Props(MCPSetupRowProps{
+			Label:       "Global",
+			Description: "~/.config/tasksmith/agents/mcps/" + builtin.Name + ".mcp.md · connects immediately",
+			Focused:     !draft.busy && draft.cursor == 1,
+			Selected:    draft.scope == "global",
+		}),
+		kx.If(len(builtin.Flags) > 0, func() kx.Node {
+			return ui.Box.Style(sheet.SetupSection, ui.Span.Style(sheet.Title, kx.Text("Optional flags")))
+		}),
+		kx.Map(builtin.Flags, func(flag api.BuiltinMCPFlag, i int) kx.Node {
+			return MCPSetupRow.Props(MCPSetupRowProps{
+				Label:       "--" + flag.Name,
+				Description: flag.Description,
+				Focused:     !draft.busy && draft.cursor == i+2,
+				Selected:    slices.Contains(draft.flags, flag.Name),
+				Checkbox:    true,
+				Destructive: flag.Destructive,
+			})
+		}),
+		kx.IfElseFn(draft.busy, func() kx.Node {
+			return ui.Box.Style(sheet.SetupSpinnerRow, components.Spinner.Props(components.SpinnerProps{
+				Text:   "Enabling...",
+				Status: api.StatusExecuting,
+			}))
+		}, func() kx.Node {
+			return ui.Box.Style(sheet.SetupActionRow,
+				ui.Span.Style(sheet.SetupCursor, kx.Text(confirmCursor)),
+				ui.Span.Style(sheet.SetupSelectedMark, kx.Text(icon.CheckGlyph.For(mode)+" ")),
+				ui.Span.Style(confirmLabelStyle, kx.Text("Enable "+builtin.Name)),
+			)
+		}),
+	)
+})
+
+type MCPSetupRowProps struct {
+	Label, Description                       string
+	Focused, Selected, Checkbox, Destructive bool
+}
+
+var MCPSetupRow = kx.FC("MCPSetupRow", func(props MCPSetupRowProps) kx.Node {
+	sheet := styles.Use(NewMCPViewStyles)
+	mode := icon.UseMode()
+	glyph := icon.CircleOutlineGlyph
+
+	switch {
+	case props.Checkbox && props.Selected:
+		glyph = icon.TodoDoneGlyph
+	case props.Checkbox:
+		glyph = icon.TodoPendingGlyph
+	case props.Selected:
+		glyph = icon.CircleFilledGlyph
+	}
+
+	cursor := "  "
+	if props.Focused {
+		cursor = "❯ "
+	}
+
+	markStyle := sheet.SetupMutedMark
+	if props.Selected {
+		markStyle = sheet.SetupSelectedMark
+	}
+
+	labelStyle := sheet.SetupLabel
+	if props.Focused {
+		labelStyle = sheet.SetupLabelFocused
+	}
+
+	return kx.Fragment(
+		ui.Box.Style(sheet.SetupRow,
+			ui.Span.Style(sheet.SetupCursor, kx.Text(cursor)),
+			ui.Span.Style(markStyle, kx.Text(glyph.For(mode)+" ")),
+			ui.Span.Style(labelStyle, kx.Text(props.Label)),
+			kx.If(props.Destructive, func() kx.Node {
+				return ui.Span.Style(sheet.SetupDestructive, kx.Text("  (destructive)"))
+			}),
+		),
+		kx.If(props.Description != "", func() kx.Node {
+			return ui.Box.Style(sheet.SetupDescRow, ui.Span.Style(sheet.SetupDesc, kx.Text(props.Description)))
+		}),
+	)
 })
 
 type MCPServerInspectorProps struct {
@@ -1174,6 +1445,66 @@ func mcpItemCell(target mcpTarget) string {
 	return target.label()
 }
 
+const mcpBuiltinGroup = "Built-in (opt-in)"
+
+func mcpListOptions(
+	sheet MCPViewStyles,
+	mode icon.Mode,
+	listed []api.MCPServer,
+	available []api.BuiltinMCP,
+	statusCol int,
+) ([]uicomponents.Option, map[string]string) {
+	// Each scope group is named once, from the first server listed in it, because
+	// the manifest path that reveals where the group lives is per-server.
+	headings := make(map[string]string, len(mcpScopeOrder))
+
+	groups := make(map[string]string, len(listed))
+	options := make([]uicomponents.Option, len(listed), len(listed)+len(available))
+
+	for i, server := range listed {
+		scope := mcpScopeName(server)
+		if _, seen := headings[scope]; !seen {
+			headings[scope] = mcpScopeHeading(server)
+		}
+
+		groups[server.Name] = headings[scope]
+		status := mcpRowStatus(server, statusCol)
+		options[i] = uicomponents.Option{
+			Value:       server.Name,
+			Label:       mcpServerName(server),
+			Description: status,
+			Cells:       []string{mcpServerName(server), status},
+			Icon: ui.Span.Style(sheet.iconColor(server.Status).Merge(sheet.Icon),
+				kx.Text(mcpStatusIcon(server.Status)),
+			),
+			CellNodes: []kx.Node{
+				nil,
+				ui.Box.Style(sheet.Cell,
+					ui.Span.Style(sheet.rowColor(server.Status).Merge(sheet.Clipped), kx.Text(status)),
+				),
+			},
+		}
+	}
+
+	for _, builtin := range available {
+		groups[builtin.Name] = mcpBuiltinGroup
+		status := "not enabled · " + builtin.Description
+		options = append(options, uicomponents.Option{
+			Value:       builtin.Name,
+			Label:       builtin.Name,
+			Description: status,
+			Cells:       []string{builtin.Name, status},
+			Icon:        ui.Span.Style(sheet.Muted.Merge(sheet.Icon), kx.Text(icon.CircleOutlineGlyph.For(mode))),
+			CellNodes: []kx.Node{
+				nil,
+				ui.Box.Style(sheet.Cell, ui.Span.Style(sheet.Muted.Merge(sheet.Clipped), kx.Text(status))),
+			},
+		})
+	}
+
+	return options, groups
+}
+
 // mcpListColumns sizes the browser's two list columns from the servers actually
 // listed. OptionList renders a fixed-width column as width minus its two-cell
 // right padding, and the name column also carries the two-cell cursor gutter plus
@@ -1759,6 +2090,7 @@ type mcpPane int
 
 const (
 	mcpPaneServers mcpPane = iota
+	mcpPaneEnableBuiltin
 	mcpPaneInspector
 	mcpPaneTools
 	mcpPaneToolDetail
@@ -1767,6 +2099,46 @@ const (
 	mcpPaneArgs
 	mcpPaneAuth
 )
+
+type mcpSetupState struct {
+	cursor  int
+	scope   string
+	flags   []string
+	busy    bool
+	failure string
+}
+
+func (s mcpSetupState) toggle(builtin api.BuiltinMCP) mcpSetupState {
+	switch s.cursor {
+	case 0:
+		s.scope = "workspace"
+	case 1:
+		s.scope = "global"
+	default:
+		name := builtin.Flags[s.cursor-2].Name
+		s.flags = slices.Clone(s.flags)
+
+		if i := slices.Index(s.flags, name); i >= 0 {
+			s.flags = slices.Delete(s.flags, i, i+1)
+		} else {
+			s.flags = append(s.flags, name)
+		}
+	}
+
+	return s
+}
+
+func (s mcpSetupState) request(builtin api.BuiltinMCP) api.EnableBuiltinMCPRequest {
+	req := api.EnableBuiltinMCPRequest{Name: builtin.Name, Scope: s.scope}
+
+	for _, flag := range builtin.Flags {
+		if slices.Contains(s.flags, flag.Name) {
+			req.Flags = append(req.Flags, flag.Name)
+		}
+	}
+
+	return req
+}
 
 type mcpRoute struct {
 	pane   mcpPane

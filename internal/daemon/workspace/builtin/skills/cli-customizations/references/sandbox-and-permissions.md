@@ -119,6 +119,9 @@ manifests, and the two browsers are where users toggle it:
 - `/tools` lists every tool with its agent status; a `[Disabled]` tool (its manifest's
   `spec.enabled: false` or a `WORKSPACE.md` `spec.policies.tools.exclude` entry) stays listed and
   `Space` toggles it.
+- To enable a bundled server, open `/mcp`, select `browser` under **Built-in (opt-in)**,
+  choose **Workspace** or **Global**, and select only the flags you need. Workspace requires
+  review and approval in `/trust` before connecting. Global connects immediately for the user.
 - `/mcp` marks disabled servers `disabled (spec.enabled)` or `disabled (WORKSPACE.md policy)`;
   `e` (or `Space`) toggles, and restart/auth on a disabled server are refused until enabled.
 - Background MCP health changes update [`/warnings` and the status-line count](./appearance.md#inspecting-active-warnings-warnings)

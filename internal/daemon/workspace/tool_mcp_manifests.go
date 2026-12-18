@@ -1,6 +1,8 @@
 package workspace
 
 import (
+	"bytes"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
@@ -11,7 +13,9 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 	"github.com/masterkeysrd/tasksmith/internal/core/fsutils"
+	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 	"github.com/masterkeysrd/warp"
+	"gopkg.in/yaml.v3"
 )
 
 // ErrToolNotFound marks operations naming a tool the workspace does not declare.
@@ -179,6 +183,138 @@ func (w *Workspace) MCPRecord(name string) (ResourceRecord, bool) {
 	}
 
 	return ResourceRecord{}, false
+}
+
+func (w *Workspace) CreateBuiltinMCPManifest(scope, name, description string, flags []string) (string, error) {
+	if !validManifestName(name) {
+		return "", errs.E(errs.Invalid, api.ErrCodeBadRequest, "invalid MCP manifest name")
+	}
+
+	base := w.RootDir()
+	dir := filepath.Join(warp.DefaultAgentsDir, "mcps")
+
+	switch scope {
+	case "", "workspace":
+	case "global":
+		config, err := xdg.SubConfigDir()
+		if err != nil {
+			return "", fmt.Errorf("workspace: resolve config directory: %w", err)
+		}
+
+		if err := os.MkdirAll(config, 0o700); err != nil {
+			return "", fmt.Errorf("workspace: create config directory: %w", err)
+		}
+
+		base = config
+		dir = filepath.Join("agents", "mcps")
+	default:
+		return "", errs.E(errs.Invalid, api.ErrCodeBadRequest, "MCP scope must be workspace or global")
+	}
+
+	root, err := os.OpenRoot(base)
+	if err != nil {
+		return "", fmt.Errorf("workspace: open MCP scope: %w", err)
+	}
+	defer func() { _ = root.Close() }()
+
+	if err := root.MkdirAll(dir, 0o755); err != nil {
+		return "", fmt.Errorf("workspace: create MCP directory: %w", err)
+	}
+
+	mcps, err := root.OpenRoot(dir)
+	if err != nil {
+		return "", fmt.Errorf("workspace: open MCP directory: %w", err)
+	}
+	defer func() { _ = mcps.Close() }()
+
+	data, err := builtinMCPMarkdown(name, description, flags)
+	if err != nil {
+		return "", fmt.Errorf("workspace: encode MCP manifest: %w", err)
+	}
+
+	if err := publishBuiltinMCP(mcps, name, data); err != nil {
+		return "", err
+	}
+
+	return filepath.Join(base, dir, name+".mcp.md"), nil
+}
+
+func publishBuiltinMCP(dir *os.Root, name string, data []byte) error {
+	conflict := errs.E(errs.Conflict, api.ErrCodeConflict, fmt.Sprintf("MCP manifest for %q already exists", name))
+
+	for _, suffix := range []string{".mcp.md", ".mcp.yaml", ".mcp.yml"} {
+		_, err := dir.Lstat(name + suffix)
+		if err == nil {
+			return conflict
+		}
+
+		if !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("workspace: check MCP manifest: %w", err)
+		}
+	}
+
+	tmp := ".mcp-" + rand.Text()
+	if err := fsutils.WriteFileAtomicInRoot(dir, tmp, data, 0o644); err != nil {
+		return fmt.Errorf("workspace: stage MCP manifest: %w", err)
+	}
+	defer func() { _ = dir.Remove(tmp) }()
+
+	if err := dir.Link(tmp, name+".mcp.md"); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return conflict
+		}
+
+		return fmt.Errorf("workspace: publish MCP manifest: %w", err)
+	}
+
+	return nil
+}
+
+func builtinMCPMarkdown(name, description string, flags []string) ([]byte, error) {
+	command := []string{"tasksmith", "mcp", "serve", name}
+
+	for _, flag := range flags {
+		arg := "--" + flag
+		if !slices.Contains(command, arg) {
+			command = append(command, arg)
+		}
+	}
+
+	type stdioSpec struct {
+		Type    string   `yaml:"type"`
+		Command []string `yaml:"command,flow"`
+	}
+
+	manifest := struct {
+		APIVersion string        `yaml:"apiVersion"`
+		Kind       warp.Kind     `yaml:"kind"`
+		Metadata   warp.Metadata `yaml:"metadata"`
+		Spec       stdioSpec     `yaml:"spec"`
+	}{
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindMCP,
+		Metadata: warp.Metadata{
+			Name:        name,
+			Description: description,
+		},
+		Spec: stdioSpec{
+			Type:    "stdio",
+			Command: command,
+		},
+	}
+
+	var buf bytes.Buffer
+	buf.WriteString("---\n")
+	enc := yaml.NewEncoder(&buf)
+	enc.SetIndent(2)
+
+	if err := enc.Encode(manifest); err != nil {
+		return nil, err
+	}
+
+	buf.WriteString("---\n")
+
+	return buf.Bytes(), nil
 }
 
 // SetToolEnabled makes a tool available or unavailable for this workspace.

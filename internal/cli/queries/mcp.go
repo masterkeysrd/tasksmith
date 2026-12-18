@@ -10,6 +10,7 @@ import (
 	"github.com/masterkeysrd/kite/kites"
 	"github.com/masterkeysrd/kite/wind"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/client"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
 )
@@ -63,6 +64,51 @@ func UseReloadMCPWorkspace() func(struct{}, func(int, error)) {
 		}
 
 		return len(list), nil
+	})
+}
+
+type builtinMCPsKey struct{ client *client.Client }
+
+func UseBuiltinMCPs() wind.Result[[]api.BuiltinMCP] {
+	c := controller.Use().Client()
+
+	return useTimedClientQuery(c, builtinMCPsKey{c}, true, 15*time.Second, c.ListBuiltinMCPs)
+}
+
+func UseEnableBuiltinMCP() func(api.EnableBuiltinMCPRequest, func(string, error)) {
+	st := controller.Use()
+	cache := UseCache()
+
+	return useAction(2*time.Minute, func(ctx context.Context, req api.EnableBuiltinMCPRequest) (string, error) {
+		c := st.Client()
+		if c == nil {
+			return "", ErrClientUnavailable
+		}
+
+		servers, err := c.EnableBuiltinMCP(ctx, req)
+		if err != nil {
+			return "", err
+		}
+
+		if err := PublishMCPServers(st, ctx, servers); err != nil {
+			return "", err
+		}
+
+		key := builtinMCPsKey{c}
+		cache.CancelQueries(key)
+		cache.InvalidateQueries(key)
+
+		for _, server := range servers {
+			if server.Name == req.Name {
+				return "Enabled " + req.Name + " (" + req.Scope + ").", nil
+			}
+		}
+
+		if req.Scope == "workspace" {
+			return "Created .agents/mcps/" + req.Name + ".mcp.md — run /trust to approve and connect.", nil
+		}
+
+		return "Created " + req.Name + " (" + req.Scope + "), but it is not listed yet.", nil
 	})
 }
 

@@ -67,6 +67,34 @@ A tool or MCP server is unavailable only through manifests, never a hidden runti
 
 Three built-ins are exceptions to "eager only if listed": `tool_search`, `load_rule`, and `read_mcp_resource` activate themselves when the workspace gives them something to do (a deferred tool, a conditional rule, a connected server with a permitted resource). `policies.tools` still governs them. Disabling `tool_search` also removes deferred tools from the agent’s context.
 
+## Opt-in built-in MCP servers: browser
+
+Offer `browser` when the user wants to test a web app, inspect its UI, console or network traffic, or automate Chrome. Check `tasksmith mcp list` for bundled servers; listing them does not enable them. `tasksmith mcp serve browser` speaks stdio and controls installed Chrome, Chromium or Edge directly over CDP without Node.js or Playwright.
+
+For interactive setup, see the `cli-customizations` skill’s `/mcp` workflow. It creates the manifest with the selected optional flags. Workspace scope requires approval via `/trust` before connecting; Global connects immediately across workspaces.
+
+Confirm scope before scaffolding `.agents/mcps/browser.mcp.md` (workspace) or `~/.config/tasksmith/agents/mcps/browser.mcp.md` (user). The server is off by default and runs outside the `bash` sandbox.
+
+```yaml
+---
+apiVersion: warp/v1alpha1
+kind: MCP
+metadata:
+  name: browser
+  description: Control a local browser over CDP.
+spec:
+  type: stdio
+  command: [tasksmith, mcp, serve, browser]
+---
+```
+
+Append flags and values as separate `spec.command` elements after `browser`:
+
+- `--headless` hides the window. `--chrome-path <path>` overrides browser discovery. `--user-data-dir <dir>` replaces the temporary profile. Prefer a fresh profile over a signed-in one.
+- `--cdp-url <url>` attaches to an existing HTTP or WebSocket CDP endpoint instead of launching a browser. Use only a trusted endpoint the user specifies.
+- `--viewport <WxH>` sets the viewport (default `1280x800`); `--max-image-width <pixels>` caps screenshot width (default `1280`).
+- **Leave these off unless explicitly requested:** `--enable-diagnostics` exposes `read_diagnostics` for console and network data, `--enable-eval` exposes `eval` for page JavaScript, and `--enable-uploads` exposes `upload_file` for local files. Enable only the requested capability.
+
 ## MCP definitions
 
 An `MCP` resource describes a Model Context Protocol server. The daemon connects each declared server in the background when its workspace opens, so a slow server never delays session start, and open sessions pick up a server's tools automatically once its connection completes.

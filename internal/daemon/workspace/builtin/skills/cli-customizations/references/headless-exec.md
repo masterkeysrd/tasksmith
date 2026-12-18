@@ -11,6 +11,10 @@ those files before quoting any flag, frame field, or exit code.
 - Scripted bidirectional sessions: `tasksmith exec --input-format jsonl`.
 - Programmatic embedding: the public `client` package (Go SDK), which speaks the same
   daemon HTTP + SSE API.
+- Built-in MCP servers: `tasksmith mcp list` lists bundled servers, not active connections.
+  `tasksmith mcp serve <name> [flags]` runs one over stdio, for example
+  `tasksmith mcp serve browser --headless`. To opt in, use the `tasksmith-customizations`
+  skill's `references/tools-and-mcp.md` manifest, not `exec`.
 - Daemon profiling: `tasksmith daemon serve --pprof` exposes Go profiles, including
   `/debug/pprof/goroutineleak`, only on the daemon Unix socket. Profiling is off by default.
   The interactive terminal UI has its own `tasksmith --pprof` (see `sessions-and-media.md`).

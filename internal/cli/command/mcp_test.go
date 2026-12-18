@@ -39,8 +39,9 @@ import (
 // mcpFixture serves the daemon's MCP endpoints from memory so the CLI layer can
 // be exercised without a running daemon.
 type mcpFixture struct {
-	t       *testing.T
-	servers []api.MCPServer
+	t        *testing.T
+	servers  []api.MCPServer
+	builtins []api.BuiltinMCP
 
 	// authorizeThenConnect makes a listing report a server as connected after
 	// authorization started, mirroring the OAuth callback landing.
@@ -129,6 +130,31 @@ func (f *mcpFixture) RoundTrip(req *http.Request) (*http.Response, error) {
 	switch {
 	case req.Method == http.MethodGet && req.URL.Path == "/v1/workspace":
 		return mcpJSONResponse(http.StatusOK, api.Workspace{})
+
+	case req.URL.Path == "/v1/workspace/mcps/builtins":
+		f.mu.Lock()
+		defer f.mu.Unlock()
+
+		if req.Method == http.MethodGet {
+			return mcpJSONResponse(http.StatusOK, f.builtins)
+		}
+
+		for i, builtin := range f.builtins {
+			if builtin.Name == body["name"] {
+				f.builtins[i].Installed = true
+
+				if body["scope"] == "global" {
+					f.servers = append(f.servers, api.MCPServer{
+						Name:    builtin.Name,
+						Scope:   "User",
+						Enabled: true,
+						Status:  api.MCPStatusConnected,
+					})
+				}
+			}
+		}
+
+		return mcpJSONResponse(http.StatusOK, f.servers)
 
 	case req.Method == http.MethodGet && req.URL.Path == "/v1/workspace/mcps":
 		if authorized {
@@ -1032,18 +1058,10 @@ func TestMCPOverviewTracksLiveListing(t *testing.T) {
 
 	fixture := newMCPFixture(t, st, []api.MCPServer{mcpToolDetailServer()})
 
-	env := termtest.New(t, termtest.Config{Width: 100, Height: 40})
-
-	defer func() {
-		mcpBackground.Wait()
-		env.Close()
-	}()
-	container := element.NewBox(env.Document())
-	env.Mount(container)
-
-	root := ui.CreateRoot(container)
-	t.Cleanup(root.Unmount)
-	root.Render(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-live-overview"})))
+	mount := testutils.NewEnv(t, 100, 40)
+	env := mount.Environment
+	t.Cleanup(mcpBackground.Wait)
+	mount.Rerender(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-live-overview"})))
 	env.Flush()
 
 	env.SendKey(key.Key{Code: key.KeyEnter})
@@ -1728,6 +1746,175 @@ func TestMCPBrowserEmptyWorkspace(t *testing.T) {
 	}
 }
 
+func mountBuiltinMCP(t *testing.T) (*termtest.Environment, *mcpFixture) {
+	t.Helper()
+
+	st := testStore(t)
+	fixture := newMCPFixture(t, st, nil)
+	fixture.builtins = []api.BuiltinMCP{
+		{
+			Name:        "browser",
+			Description: "Browser automation",
+			Flags: []api.BuiltinMCPFlag{
+				{Name: "headless", Description: "Hide the window"},
+				{
+					Name:        "enable-eval",
+					Description: "Allow evaluation",
+					Destructive: true,
+				},
+			},
+		},
+	}
+	env := mcpMountBrowser(t, st, MCPBrowserProps{SlotID: "builtin"})
+
+	if out, ok := waitForRender(t, env, "Manage MCP servers", "Built-in (opt-in)", "browser"); !ok {
+		t.Fatalf("missing opt-in picker:\n%s", out)
+	}
+
+	return env, fixture
+}
+
+func TestMCPBuiltinEmptyRoster(t *testing.T) {
+	env, _ := mountBuiltinMCP(t)
+	out := env.DumpText()
+
+	if strings.Contains(out, "No MCP servers configured") ||
+		!strings.Contains(out, "not enabled · Browser automation") {
+		t.Fatalf("expected the browser option instead of an empty notice:\n%s", out)
+	}
+}
+
+func TestMCPBuiltinSkipsConfiguredAndInstalled(t *testing.T) {
+	st := testStore(t)
+	fixture := newMCPFixture(t, st, []api.MCPServer{
+		{Name: "browser", Enabled: true},
+	})
+	fixture.builtins = []api.BuiltinMCP{
+		{Name: "browser"},
+		{Name: "pending", Installed: true},
+		{Name: "another"},
+	}
+	env := mcpMountBrowser(t, st, MCPBrowserProps{SlotID: "configured"})
+
+	out, ok := waitForRender(t, env, "1 server", "another", "browser")
+	if !ok ||
+		strings.Count(out, "browser") != 1 ||
+		strings.Contains(out, "pending") ||
+		strings.Count(out, "not enabled") != 1 {
+		t.Fatalf("expected only another to be offered:\n%s", out)
+	}
+}
+
+func TestMCPBuiltinEnableGlobal(t *testing.T) {
+	env, fixture := mountBuiltinMCP(t)
+	env.SendKey(key.Key{Code: key.KeyEnter})
+
+	want := []string{
+		"Enable built-in MCP: browser",
+		"Workspace",
+		".agents/mcps/browser.mcp.md",
+		"Global",
+		"~/.config/tasksmith/agents/mcps/browser.mcp.md",
+		"--headless",
+		"Hide the window",
+		"--enable-eval",
+		"(destructive)",
+		"Enable browser",
+	}
+	if out, ok := waitForRender(t, env, want...); !ok {
+		t.Fatalf("missing setup details:\n%s", out)
+	}
+
+	// j navigates down to Global; Enter on Global selects it without submitting.
+	env.SendKey(key.Key{Code: 'j', Text: "j"})
+	env.Flush()
+	env.SendKey(key.Key{Code: key.KeyEnter})
+	env.Flush()
+
+	if len(fixture.pathCalls("/v1/workspace/mcps/builtins")) != 1 {
+		t.Fatalf("expected Enter on Scope row to select without submitting")
+	}
+
+	// ctrl+n navigates down to --headless; Space toggles it.
+	env.SendKey(key.Key{Code: 'n', Mod: key.ModCtrl})
+	env.Flush()
+	env.SendKey(key.Key{Code: key.KeySpace, Text: " "})
+	env.Flush()
+
+	// Down to --enable-eval, k back up, ctrl+p up, then down twice to verify k/ctrl+p work too.
+	env.SendKey(key.Key{Code: key.KeyDown})
+	env.Flush()
+	env.SendKey(key.Key{Code: 'k', Text: "k"})
+	env.Flush()
+	env.SendKey(key.Key{Code: 'p', Mod: key.ModCtrl})
+	env.Flush()
+	env.SendKey(key.Key{Code: 'j', Text: "j"})
+	env.Flush()
+	env.SendKey(key.Key{Code: 'j', Text: "j"})
+	env.Flush()
+	env.SendKey(key.Key{Code: key.KeyEnter})
+	env.Flush()
+
+	// Move to "Enable browser" and press Enter to submit.
+	env.SendKey(key.Key{Code: key.KeyDown})
+	env.Flush()
+	env.SendKey(key.Key{Code: key.KeyEnter})
+
+	out, ok := waitForRender(t, env, "Manage MCP servers", "1 server", "Enabled browser (global).")
+	if !ok || strings.Contains(out, "Built-in (opt-in)") || strings.Count(out, "browser") != 2 {
+		t.Fatalf("expected updated roster and notice:\n%s", out)
+	}
+
+	fixture.assertBuiltinPost(t, map[string]any{
+		"name":  "browser",
+		"scope": "global",
+		"flags": []any{"headless", "enable-eval"},
+	})
+}
+
+func TestMCPBuiltinDefaultsToWorkspaceWithoutFlags(t *testing.T) {
+	env, fixture := mountBuiltinMCP(t)
+	env.SendKey(key.Key{Code: key.KeySpace, Text: " "})
+
+	if out, ok := waitForRender(t, env, "Enable built-in MCP: browser", "requires /trust"); !ok {
+		t.Fatalf("Space did not open setup:\n%s", out)
+	}
+
+	// Up from row 0 wraps directly to the "Enable browser" action row.
+	env.SendKey(key.Key{Code: key.KeyUp})
+	env.Flush()
+	env.SendKey(key.Key{Code: key.KeyEnter})
+
+	notice := "Created .agents/mcps/browser.mcp.md — run /trust to approve and connect."
+
+	out, ok := waitForRender(t, env, "Manage MCP servers (0 configured)", notice)
+	if !ok || strings.Contains(out, "Built-in (opt-in)") {
+		t.Fatalf("expected pending trust notice without a duplicate option:\n%s", out)
+	}
+
+	fixture.assertBuiltinPost(t, map[string]any{"name": "browser", "scope": "workspace"})
+}
+
+func (f *mcpFixture) assertBuiltinPost(t *testing.T, want map[string]any) {
+	t.Helper()
+
+	const endpoint = "/v1/workspace/mcps/builtins"
+
+	var posts []mcpRequest
+
+	for _, req := range f.pathCalls(endpoint) {
+		if req.method == http.MethodPost {
+			posts = append(posts, req)
+		}
+	}
+
+	if len(posts) != 1 ||
+		posts[0].path != endpoint ||
+		!reflect.DeepEqual(posts[0].body, want) {
+		t.Fatalf("got %#v, want one POST with %#v", posts, want)
+	}
+}
+
 func TestMCPInspectorShowsProhibitedItems(t *testing.T) {
 	st := testStore(t)
 
@@ -2142,18 +2329,10 @@ func TestMCPToolDetailEnablesProhibitedTool(t *testing.T) {
 
 	fixture := newMCPFixture(t, st, []api.MCPServer{mcpToolDetailServer()})
 
-	env := termtest.New(t, termtest.Config{Width: 100, Height: 40})
-
-	defer func() {
-		mcpBackground.Wait()
-		env.Close()
-	}()
-	container := element.NewBox(env.Document())
-	env.Mount(container)
-
-	root := ui.CreateRoot(container)
-	t.Cleanup(root.Unmount)
-	root.Render(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-enable-tool"})))
+	mount := testutils.NewEnv(t, 100, 40)
+	env := mount.Environment
+	t.Cleanup(mcpBackground.Wait)
+	mount.Rerender(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-enable-tool"})))
 	env.Flush()
 
 	// Screen 1 -> 2 -> 3, then open the second tool, the prohibited one.
@@ -2249,18 +2428,10 @@ func TestMCPToolDetailReportsEnableFailureInPlace(t *testing.T) {
 	fixture := newMCPFixture(t, st, []api.MCPServer{mcpToolDetailServer()})
 	fixture.failPolicyAllow = "read-only manifest"
 
-	env := termtest.New(t, termtest.Config{Width: 100, Height: 40})
-
-	defer func() {
-		mcpBackground.Wait()
-		env.Close()
-	}()
-	container := element.NewBox(env.Document())
-	env.Mount(container)
-
-	root := ui.CreateRoot(container)
-	t.Cleanup(root.Unmount)
-	root.Render(
+	mount := testutils.NewEnv(t, 100, 40)
+	env := mount.Environment
+	t.Cleanup(mcpBackground.Wait)
+	mount.Rerender(
 		controller.Provider(st,
 			MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-enable-fails"}),
 		),
@@ -2341,18 +2512,10 @@ func TestMCPBrowserOpensToolDetailView(t *testing.T) {
 
 	newMCPFixture(t, st, mcpTestServers())
 
-	env := termtest.New(t, termtest.Config{Width: 100, Height: 40})
-
-	defer func() {
-		mcpBackground.Wait()
-		env.Close()
-	}()
-	container := element.NewBox(env.Document())
-	env.Mount(container)
-
-	root := ui.CreateRoot(container)
-	t.Cleanup(root.Unmount)
-	root.Render(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-tools-drill"})))
+	mount := testutils.NewEnv(t, 100, 40)
+	env := mount.Environment
+	t.Cleanup(mcpBackground.Wait)
+	mount.Rerender(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-tools-drill"})))
 
 	if _, ok := waitForRender(t, env, "notes", "sentry"); !ok {
 		t.Fatal(env.DumpText())
@@ -3430,19 +3593,10 @@ func TestMCPBrowserSurvivesPaneSwitches(t *testing.T) {
 
 	fixture := newMCPFixture(t, st, nil)
 
-	env := termtest.New(t, termtest.Config{Width: 100, Height: 40})
-	// Close only after background actions finish, so an action cannot report
-	// progress into an environment that is already gone.
-	defer func() {
-		mcpBackground.Wait()
-		env.Close()
-	}()
-	container := element.NewBox(env.Document())
-	env.Mount(container)
-
-	root := ui.CreateRoot(container)
-	t.Cleanup(root.Unmount)
-	root.Render(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-switch"})))
+	mount := testutils.NewEnv(t, 100, 40)
+	env := mount.Environment
+	t.Cleanup(mcpBackground.Wait)
+	mount.Rerender(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-switch"})))
 	env.Flush()
 
 	if out := strings.TrimSpace(env.DumpText()); !strings.Contains(out, "No MCP servers configured") {
@@ -3496,18 +3650,10 @@ func TestMCPReloadWorkspaceKey(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			st := testStore(t)
 			fixture := newMCPFixture(t, st, mcpTestServers())
-			env := termtest.New(t, termtest.Config{Width: 100, Height: 40})
-
-			defer func() {
-				mcpBackground.Wait()
-				env.Close()
-			}()
-			container := element.NewBox(env.Document())
-			env.Mount(container)
-
-			root := ui.CreateRoot(container)
-			t.Cleanup(root.Unmount)
-			root.Render(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-reload"})))
+			mount := testutils.NewEnv(t, 100, 40)
+			env := mount.Environment
+			t.Cleanup(mcpBackground.Wait)
+			mount.Rerender(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-reload"})))
 			env.Flush()
 
 			if got := len(fixture.pathCalls("/workspace/reload")); got != 0 {
@@ -3537,18 +3683,10 @@ func TestMCPReloadFromEmptyNotice(t *testing.T) {
 
 	fixture := newMCPFixture(t, st, nil)
 
-	env := termtest.New(t, termtest.Config{Width: 100, Height: 30})
-
-	defer func() {
-		mcpBackground.Wait()
-		env.Close()
-	}()
-	container := element.NewBox(env.Document())
-	env.Mount(container)
-
-	root := ui.CreateRoot(container)
-	t.Cleanup(root.Unmount)
-	root.Render(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-empty-reload"})))
+	mount := testutils.NewEnv(t, 100, 30)
+	env := mount.Environment
+	t.Cleanup(mcpBackground.Wait)
+	mount.Rerender(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-empty-reload"})))
 	env.Flush()
 
 	if out := strings.TrimSpace(env.DumpText()); !strings.Contains(out, "No MCP servers configured") {
@@ -3588,18 +3726,10 @@ func TestMCPBrowserActionKeys(t *testing.T) {
 			fixture.authorizeThenConnect = true
 			mcpStubAuthFlow(t)
 
-			env := termtest.New(t, termtest.Config{Width: 100, Height: 40})
-
-			defer func() {
-				mcpBackground.Wait()
-				env.Close()
-			}()
-			container := element.NewBox(env.Document())
-			env.Mount(container)
-
-			root := ui.CreateRoot(container)
-			t.Cleanup(root.Unmount)
-			root.Render(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-actions"})))
+			mount := testutils.NewEnv(t, 100, 40)
+			env := mount.Environment
+			t.Cleanup(mcpBackground.Wait)
+			mount.Rerender(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-actions"})))
 			env.Flush()
 
 			env.SendKey(key.Key{Code: tc.key, Text: tc.char})

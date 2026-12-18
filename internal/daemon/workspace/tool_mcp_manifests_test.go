@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
@@ -99,6 +100,82 @@ func workspaceManifestWithToolExcludes(names ...string) string {
 	b.WriteString("---\n")
 
 	return b.String()
+}
+
+func TestCreateBuiltinMCPManifest(t *testing.T) {
+	for _, scope := range []string{"", "workspace", "global"} {
+		t.Run(scope, func(t *testing.T) {
+			config := testutils.IsolateUserConfig(t)
+			root := t.TempDir()
+			ws := openToggleTestWorkspace(t, root)
+
+			dir := filepath.Join(ws.RootDir(), ".agents", "mcps")
+			if scope == "global" {
+				dir = filepath.Join(config, "agents", "mcps")
+			}
+
+			flags := []string{"headless", "enable-diagnostics", "headless"}
+
+			path, err := ws.CreateBuiltinMCPManifest(scope, "browser", "Browser: CDP", flags)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if path != filepath.Join(dir, "browser.mcp.md") {
+				t.Fatalf("unexpected manifest path %s", path)
+			}
+
+			want := []string{"tasksmith", "mcp", "serve", "browser", "--headless", "--enable-diagnostics"}
+
+			data := readTestFile(t, path)
+			if !strings.Contains(data, "  command: ["+strings.Join(want, ", ")+"]") {
+				t.Fatalf("unexpected manifest:\n%s", data)
+			}
+
+			if err := ws.Reload(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+
+			snap, ok := ws.Catalog().GetMCPSnapshot("browser")
+			if !ok ||
+				!snap.Enabled ||
+				snap.Def.Metadata.Description != "Browser: CDP" ||
+				snap.Def.Spec.Type != "stdio" ||
+				!slices.Equal(snap.Def.Spec.Command, want) {
+				t.Fatalf("unexpected MCP snapshot: %+v", snap)
+			}
+
+			_, err = ws.CreateBuiltinMCPManifest(scope, "browser", "changed", nil)
+			if errs.KindOf(err) != errs.Conflict || readTestFile(t, path) != data {
+				t.Fatalf("expected conflict and unchanged manifest, got %v", err)
+			}
+		})
+	}
+}
+
+func TestCreateBuiltinMCPManifestRejectsInvalidScopeAndYAMLConflicts(t *testing.T) {
+	testutils.IsolateUserConfig(t)
+	ws := openToggleTestWorkspace(t, t.TempDir())
+
+	_, err := ws.CreateBuiltinMCPManifest("project", "browser", "Browser", nil)
+	if errs.KindOf(err) != errs.Invalid {
+		t.Fatalf("invalid scope: %v", err)
+	}
+
+	dir := filepath.Join(ws.RootDir(), ".agents", "mcps")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, ext := range []string{"yaml", "yml"} {
+		path := filepath.Join(dir, ext+".mcp."+ext)
+		writeTestFile(t, path, "original")
+
+		_, err := ws.CreateBuiltinMCPManifest("", ext, "Browser", nil)
+		if errs.KindOf(err) != errs.Conflict || readTestFile(t, path) != "original" {
+			t.Fatalf("expected conflict for %s: %v", path, err)
+		}
+	}
 }
 
 func TestSetToolEnabledPatchesOwnWorkspaceManifest(t *testing.T) {
