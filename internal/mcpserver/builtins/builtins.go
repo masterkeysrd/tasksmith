@@ -4,8 +4,10 @@ package builtins
 import (
 	"github.com/masterkeysrd/tasksmith/internal/mcpserver"
 	"github.com/masterkeysrd/tasksmith/internal/mcpserver/browser"
+	"github.com/masterkeysrd/tasksmith/internal/mcpserver/mobile"
 )
 
 func init() {
 	mcpserver.Register(browser.Spec())
+	mcpserver.Register(mobile.Spec())
 }

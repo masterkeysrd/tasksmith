@@ -71,8 +71,8 @@ func validateQuestion(q api.Question) error {
 		return fmt.Errorf("description is required")
 	}
 
-	if len([]rune(q.Description)) > 300 {
-		return fmt.Errorf("description must be at most 300 runes")
+	if n := len([]rune(q.Description)); n > 400 {
+		return fmt.Errorf("description must be at most 400 runes (got %d)", n)
 	}
 
 	switch api.QuestionType(q.Type) {
@@ -96,8 +96,8 @@ func validateQuestion(q api.Question) error {
 			}
 
 			seenIDs[opt.ID] = true
-			if len([]rune(opt.Description)) > 100 {
-				return fmt.Errorf("option %d: description must be at most 100 runes", j)
+			if n := len([]rune(opt.Description)); n > 150 {
+				return fmt.Errorf("option %d: description must be at most 150 runes (got %d)", j, n)
 			}
 		}
 	case api.QuestionTypeText, api.QuestionTypeConfirm:

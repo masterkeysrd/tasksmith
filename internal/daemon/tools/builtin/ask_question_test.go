@@ -44,6 +44,18 @@ func TestAskQuestionValidation(t *testing.T) {
 		}
 	}
 
+	headroomOption := option("a")
+	headroomOption["description"] = strings.Repeat("é", 120)
+
+	if err := prepare([]any{map[string]any{
+		"type":        "single",
+		"question":    "Choose?",
+		"description": strings.Repeat("é", 350),
+		"options":     []any{headroomOption, option("b")},
+	}}); err != nil {
+		t.Errorf("expected headroom lengths to pass, got %v", err)
+	}
+
 	choice := func(kind string, options []any) map[string]any {
 		q := maps.Clone(valid)
 		q["type"] = kind
@@ -52,7 +64,7 @@ func TestAskQuestionValidation(t *testing.T) {
 		return q
 	}
 	longOption := option("a")
-	longOption["description"] = strings.Repeat("é", 101)
+	longOption["description"] = strings.Repeat("é", 151)
 	duplicate := option("b")
 	duplicate["id"] = "a"
 
@@ -73,7 +85,7 @@ func TestAskQuestionValidation(t *testing.T) {
 		"long description": {map[string]any{
 			"type":        "text",
 			"question":    "Why?",
-			"description": strings.Repeat("é", 301),
+			"description": strings.Repeat("é", 401),
 		}},
 		"too few options": {choice("single", options[:1])},
 		"too many options": {
@@ -87,8 +99,20 @@ func TestAskQuestionValidation(t *testing.T) {
 
 	for name, questions := range cases {
 		t.Run(name, func(t *testing.T) {
-			if err := prepare(questions); err == nil {
+			err := prepare(questions)
+			if err == nil {
 				t.Fatal("expected validation error")
+			}
+
+			switch name {
+			case "long description":
+				if !strings.Contains(err.Error(), "got 401") {
+					t.Fatalf("expected rune count in error, got %v", err)
+				}
+			case "long option":
+				if !strings.Contains(err.Error(), "got 151") {
+					t.Fatalf("expected rune count in error, got %v", err)
+				}
 			}
 		})
 	}
