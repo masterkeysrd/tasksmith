@@ -752,7 +752,7 @@ func (c *chrome) Close() error {
 		closedByPeer := false
 
 		select {
-		case <-c.cdp.done:
+		case <-c.done:
 			closedByPeer = true
 		default:
 		}
@@ -764,7 +764,7 @@ func (c *chrome) Close() error {
 
 			if callErr == nil {
 				select {
-				case <-c.cdp.done:
+				case <-c.done:
 					closedByPeer = true
 				case <-time.After(500 * time.Millisecond):
 				}
