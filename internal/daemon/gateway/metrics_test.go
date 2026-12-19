@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -184,8 +186,10 @@ func TestMetricsDecisionMiddlewareNativeSingleRecord(t *testing.T) {
 	mw := metricsDecisionMiddleware(m, rec, false)
 	eval := mw(func(ctx context.Context, req *decision.Request) (*decision.Response, error) {
 		return &decision.Response{
-			Model:   "dec",
-			Answers: map[string]decision.Answer{"q": {Name: "q", Choice: "yes"}},
+			Model: "dec",
+			Answers: map[string]decision.Answer{
+				"q": decision.ChoiceAnswer{AnswerMeta: decision.AnswerMeta{Name: "q"}, Choice: "yes"},
+			},
 			Metrics: &message.TokenMetrics{Tokens: message.TokenDetails{Input: 120, Output: 8}},
 		}, nil
 	})
@@ -263,98 +267,184 @@ func TestGatewayDecisionResponseSchema(t *testing.T) {
 		AdditionalProperties json.RawMessage       `json:"additionalProperties"`
 	}
 
-	for providerType, wantAdditional := range map[string]string{
-		"openai": "false",
-		"codex":  "false",
-		"ollama": "",
-	} {
-		t.Run(providerType, func(t *testing.T) {
-			const providerName = "test-provider"
-			provider := &schemaRecordingProvider{name: providerType}
-			recorder := &captureRecorder{}
+	assertSchema := func(t *testing.T, raw json.RawMessage, wantAdditional string) {
+		t.Helper()
 
-			policy, err := providers.Open(t.Context(), providers.Spec{
-				Manager: testAuthManager(),
-				Name:    providerType,
-				Type:    providerType,
-				Auth:    &auth.Config{Type: auth.TypeOAuth2},
-			})
-			if err != nil {
-				t.Fatal(err)
+		var node schemaNode
+		if err := json.Unmarshal(raw, &node); err != nil {
+			t.Fatal(err)
+		}
+
+		for _, name := range []string{"root", "answers", "verdict", "probabilities"} {
+			if name != "root" {
+				node = node.Properties[name]
 			}
 
-			if policy.Cleanup != nil {
-				t.Cleanup(policy.Cleanup)
+			if node.Type != "object" || string(node.AdditionalProperties) != wantAdditional {
+				t.Errorf(
+					"%s: type = %q, additionalProperties = %q; want object, %q",
+					name,
+					node.Type,
+					node.AdditionalProperties,
+					wantAdditional,
+				)
 			}
-
-			gw := &gatewayImpl{
-				metrics: recorder,
-				providers: map[string]*providerInstance{
-					providerName: {
-						manager:        testAuthManager(),
-						cfg:            ProviderConfig{Name: providerName, Type: providerType},
-						llmProv:        provider,
-						llmMiddlewares: policy.LLMMiddlewares,
-					},
-				},
-			}
-			ctx := scope.With(t.Context(), scope.Scope{Purpose: api.PurposePermissionReview})
-
-			model, err := gw.Decision(ctx, models.Model{
-				ID:           providerName + "/test-model",
-				Capabilities: models.Capabilities{Completion: new(true)},
-			}, llm.ModelConfig{})
-			if err != nil {
-				t.Fatal(err)
-			}
-			question := decision.Choice("verdict", "Choose a verdict",
-				decision.Opt("approve_once", "Approve once"), decision.Opt("defer_to_user", "Ask the user"))
-
-			resp, err := model.Evaluate(ctx, decision.State("test input"), question)
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			if got := resp.Answers["verdict"].Choice; got != "approve_once" {
-				t.Errorf("verdict = %q, want approve_once", got)
-			}
-
-			if req := provider.lastRequest; req == nil || req.ResponseSchema == nil {
-				t.Fatal("provider did not receive a response schema")
-			}
-
-			raw, err := json.Marshal(provider.lastRequest.ResponseSchema)
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			var node schemaNode
-			if err := json.Unmarshal(raw, &node); err != nil {
-				t.Fatal(err)
-			}
-
-			for _, name := range []string{"root", "answers", "verdict", "probabilities"} {
-				if name != "root" {
-					node = node.Properties[name]
-				}
-
-				if node.Type != "object" || string(node.AdditionalProperties) != wantAdditional {
-					t.Errorf(
-						"%s: type = %q, additionalProperties = %q; want object, %q",
-						name,
-						node.Type,
-						node.AdditionalProperties,
-						wantAdditional,
-					)
-				}
-			}
-
-			if len(recorder.records) != 1 || recorder.records[0].Status != metrics.StatusOK ||
-				recorder.records[0].Attr(api.AttrPurpose) != api.PurposePermissionReview {
-				t.Errorf("records = %+v, want one successful permission review call", recorder.records)
-			}
-		})
+		}
 	}
+
+	question := decision.Choice("verdict", "Choose a verdict",
+		decision.Opt("approve_once", "Approve once"), decision.Opt("defer_to_user", "Ask the user"))
+
+	t.Run("openai", func(t *testing.T) {
+		var capturedSchema json.RawMessage
+
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var payload struct {
+				ResponseFormat struct {
+					JSONSchema struct {
+						Schema json.RawMessage `json:"schema"`
+					} `json:"json_schema"`
+				} `json:"response_format"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+				t.Errorf("decode request: %v", err)
+			}
+			capturedSchema = payload.ResponseFormat.JSONSchema.Schema
+
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = fmt.Fprint(w,
+				"data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,"+
+					"\"delta\":{\"role\":\"assistant\",\"content\":\"{\\\"answers\\\":{\\\"verdict\\\":{"+
+					"\\\"refused\\\":false,\\\"choice\\\":\\\"approve_once\\\",\\\"probabilities\\\":{"+
+					"\\\"approve_once\\\":0.98,\\\"defer_to_user\\\":0.02}}}}\"},\"finish_reason\":\"stop\"}]}\n\n"+
+					"data: [DONE]\n\n",
+			)
+		}))
+		defer srv.Close()
+
+		recorder := &captureRecorder{}
+
+		inst, err := providers.Open(t.Context(), providers.Spec{
+			Manager:  testAuthManager(),
+			Name:     "openai",
+			Type:     "openai",
+			Endpoint: srv.URL,
+			Auth:     &auth.Config{Type: auth.TypeNone},
+			Config:   map[string]any{"apiMode": "chat_completions"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if inst.Cleanup != nil {
+			t.Cleanup(inst.Cleanup)
+		}
+
+		gw := &gatewayImpl{
+			metrics: recorder,
+			providers: map[string]*providerInstance{
+				"openai": {
+					manager:        testAuthManager(),
+					cfg:            ProviderConfig{Name: "openai", Type: "openai"},
+					llmProv:        inst.LLM,
+					llmMiddlewares: inst.LLMMiddlewares,
+				},
+			},
+		}
+		ctx := scope.With(t.Context(), scope.Scope{Purpose: api.PurposePermissionReview})
+
+		model, err := gw.Decision(ctx, models.Model{
+			ID:           "openai/gpt-4o",
+			Capabilities: models.Capabilities{Completion: new(true)},
+		}, llm.ModelConfig{})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		resp, err := model.Evaluate(ctx, decision.State("test input"), question)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got, ok := resp.Choice("verdict"); !ok || got.Choice != "approve_once" {
+			t.Errorf("verdict = %q, want approve_once", got.Choice)
+		}
+
+		if len(capturedSchema) == 0 {
+			t.Fatal("wire request did not include a response schema")
+		}
+		assertSchema(t, capturedSchema, "false")
+
+		if len(recorder.records) != 1 || recorder.records[0].Status != metrics.StatusOK ||
+			recorder.records[0].Attr(api.AttrPurpose) != api.PurposePermissionReview {
+			t.Errorf("records = %+v, want one successful permission review call", recorder.records)
+		}
+	})
+
+	t.Run("ollama", func(t *testing.T) {
+		const providerName = "test-provider"
+		provider := &schemaRecordingProvider{name: "ollama"}
+		recorder := &captureRecorder{}
+
+		policy, err := providers.Open(t.Context(), providers.Spec{
+			Manager: testAuthManager(),
+			Name:    "ollama",
+			Type:    "ollama",
+			Auth:    &auth.Config{Type: auth.TypeOAuth2},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if policy.Cleanup != nil {
+			t.Cleanup(policy.Cleanup)
+		}
+
+		gw := &gatewayImpl{
+			metrics: recorder,
+			providers: map[string]*providerInstance{
+				providerName: {
+					manager:        testAuthManager(),
+					cfg:            ProviderConfig{Name: providerName, Type: "ollama"},
+					llmProv:        provider,
+					llmMiddlewares: policy.LLMMiddlewares,
+				},
+			},
+		}
+		ctx := scope.With(t.Context(), scope.Scope{Purpose: api.PurposePermissionReview})
+
+		model, err := gw.Decision(ctx, models.Model{
+			ID:           providerName + "/test-model",
+			Capabilities: models.Capabilities{Completion: new(true)},
+		}, llm.ModelConfig{})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		resp, err := model.Evaluate(ctx, decision.State("test input"), question)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got, ok := resp.Choice("verdict"); !ok || got.Choice != "approve_once" {
+			t.Errorf("verdict = %q, want approve_once", got.Choice)
+		}
+
+		if req := provider.lastRequest; req == nil || req.ResponseSchema == nil {
+			t.Fatal("provider did not receive a response schema")
+		}
+
+		raw, err := json.Marshal(provider.lastRequest.ResponseSchema)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertSchema(t, raw, "")
+
+		if len(recorder.records) != 1 || recorder.records[0].Status != metrics.StatusOK ||
+			recorder.records[0].Attr(api.AttrPurpose) != api.PurposePermissionReview {
+			t.Errorf("records = %+v, want one successful permission review call", recorder.records)
+		}
+	})
 }
 
 type schemaRecordingProvider struct {

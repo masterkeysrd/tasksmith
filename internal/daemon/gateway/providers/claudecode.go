@@ -106,11 +106,11 @@ func newClaudeBackend(cli auth.VendorCLI) (*loomclaudecode.Provider, error) {
 		return nil, err
 	}
 
-	return loomclaudecode.NewProvider(&loomclaudecode.Config{
-		Runtime:       claudeRuntime(cli),
-		Session:       loomclaudecode.SessionOptions{PermissionMode: "default"},
-		Observability: loomclaudecode.ObservabilityOptions{TraceWriter: trace},
-	})
+	return loomclaudecode.New(
+		loomclaudecode.WithRuntime(claudeRuntime(cli)),
+		loomclaudecode.WithPermissionMode("default"),
+		loomclaudecode.WithTraceWriter(trace),
+	)
 }
 
 type claudeAuthStatus struct {

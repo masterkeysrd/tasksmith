@@ -22,7 +22,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 	"github.com/masterkeysrd/warp"
-	"github.com/openai/openai-go/v3"
+	"github.com/openai/openai-go/v4"
 )
 
 func TestConfigFingerprint(t *testing.T) {
@@ -838,11 +838,16 @@ func TestModelResolutionWithSlashInModelID(t *testing.T) {
 type capturingProvider struct {
 	llm.Provider
 	lastRequest *llm.Request
+	response    llm.StreamResponse
 }
 
 func (c *capturingProvider) Name() string { return "capture" }
 func (c *capturingProvider) Stream(ctx context.Context, req *llm.Request) (llm.StreamResponse, error) {
 	c.lastRequest = req
+
+	if c.response != nil {
+		return c.response, nil
+	}
 
 	return func(yield func(message.AssistantChunk, error) bool) {
 		yield(message.AssistantChunk{Content: []message.Block{&message.TextBlock{Text: "ok"}}, Done: true}, nil)
@@ -1266,6 +1271,77 @@ func TestGatewayDeferredAndInlineToolMiddleware(t *testing.T) {
 			"expected ToolReferenceBlock to be expanded into a text block, got %v",
 			prov.lastRequest.Messages[0].GetContent(),
 		)
+	}
+}
+
+func TestGatewayCoercesStreamedDeferredArguments(t *testing.T) {
+	type input struct {
+		Count int   `json:"count"`
+		IDs   []int `json:"ids"`
+	}
+
+	lookup, err := tool.New("lookup", "Lookup", "Look up IDs", func(context.Context, input) (string, error) {
+		return "ok", nil
+	}, tool.WithDeferLoading())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	prov := &capturingProvider{response: func(yield func(message.AssistantChunk, error) bool) {
+		for _, part := range []*message.ToolCallChunk{
+			{ID: "call_1", Name: "lookup"},
+			{ArgsChunk: `{"count":"2","ids":"[1`},
+			{ArgsChunk: `0,20]"}`},
+		} {
+			if !yield(message.AssistantChunk{Content: message.Content{part}}, nil) {
+				return
+			}
+		}
+
+		yield(message.AssistantChunk{Done: true, DoneReason: "tool_calls"}, nil)
+	}}
+	gw := &gatewayImpl{
+		providers: map[string]*providerInstance{
+			"cap": {
+				manager: testAuthManager(),
+				cfg:     ProviderConfig{Name: "cap", Type: "openai"},
+				llmProv: prov,
+			},
+		},
+	}
+
+	model, err := gw.LLM(t.Context(), models.Model{
+		ID:           "cap/m",
+		ProviderType: "openai",
+		Capabilities: models.Capabilities{Tools: new(true)},
+	}, llm.ModelConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := model.BindTools(lookup).Invoke(t.Context(), []message.Message{
+		message.NewUser(&message.ToolReferenceBlock{ToolName: "lookup"}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	calls := resp.ToolCalls()
+	if len(calls) != 1 ||
+		calls[0].ID != "call_1" ||
+		calls[0].Name != "lookup" {
+		t.Fatalf("unexpected calls: %+v", calls)
+	}
+
+	args := calls[0].Args
+
+	ids, ok := args["ids"].([]any)
+	if args["count"] != float64(2) ||
+		!ok ||
+		len(ids) != 2 ||
+		ids[0] != float64(10) ||
+		ids[1] != float64(20) {
+		t.Fatalf("unexpected coerced arguments: %#v", args)
 	}
 }
 

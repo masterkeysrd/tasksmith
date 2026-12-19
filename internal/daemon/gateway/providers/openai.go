@@ -4,78 +4,44 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"net"
+	"net/http"
+	"net/url"
 	"strings"
 
-	"slices"
-
-	"github.com/google/jsonschema-go/jsonschema"
-	"github.com/masterkeysrd/loom/llm"
 	loomopenai "github.com/masterkeysrd/loom/providers/openai"
-	"github.com/openai/openai-go/v3"
-	openaiopt "github.com/openai/openai-go/v3/option"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
+	"github.com/openai/openai-go/v4"
+	openaiopt "github.com/openai/openai-go/v4/option"
 )
 
-func openAIStrictResponseSchemaMiddleware() llm.Middleware {
-	return func(next llm.Streamer) llm.Streamer {
-		return func(ctx context.Context, req *llm.Request) (llm.StreamResponse, error) {
-			if req == nil || req.ResponseSchema == nil {
-				return next(ctx, req)
-			}
-			cloned := *req
-			cloned.ResponseSchema = req.ResponseSchema.CloneSchemas()
-			normalizeStrictResponseSchema(cloned.ResponseSchema)
+type openAINext openaiopt.MiddlewareNext
 
-			return next(ctx, &cloned)
-		}
-	}
+func (next openAINext) RoundTrip(req *http.Request) (*http.Response, error) {
+	return next(req)
 }
 
-func normalizeStrictResponseSchema(s *jsonschema.Schema) {
-	if s == nil {
-		return
+func openAILoopbackHTTP(endpoint string) bool {
+	u, err := url.Parse(endpoint)
+	if err != nil || u.Scheme != "http" {
+		return false
 	}
 
-	for _, schemas := range []map[string]*jsonschema.Schema{
-		s.Properties, s.PatternProperties, s.Defs, s.Definitions, s.DependencySchemas, s.DependentSchemas,
-	} {
-		for _, child := range schemas {
-			normalizeStrictResponseSchema(child)
-		}
-	}
+	host := u.Hostname()
 
-	for _, schemas := range [][]*jsonschema.Schema{
-		s.ItemsArray, s.PrefixItems, s.AllOf, s.AnyOf, s.OneOf,
-	} {
-		for _, child := range schemas {
-			normalizeStrictResponseSchema(child)
-		}
-	}
-
-	for _, child := range []*jsonschema.Schema{
-		s.AdditionalProperties, s.PropertyNames, s.UnevaluatedProperties,
-		s.Items, s.AdditionalItems, s.Contains, s.UnevaluatedItems,
-		s.Not, s.If, s.Then, s.Else, s.ContentSchema,
-	} {
-		normalizeStrictResponseSchema(child)
-	}
-
-	if s.AdditionalProperties == nil &&
-		(s.Type == "object" || slices.Contains(s.Types, "object") || len(s.Properties) > 0) {
-		s.AdditionalProperties = &jsonschema.Schema{Not: &jsonschema.Schema{}}
-		if s.Properties == nil {
-			s.Properties = map[string]*jsonschema.Schema{}
-		}
-	}
+	return strings.EqualFold(host, "localhost") || net.ParseIP(host).IsLoopback()
 }
 
 func openOpenAI(ctx context.Context, cfg Spec) (*Instance, error) {
-	openaiOpts, defaults, err := parseOpenAIConfig(cfg.Name, cfg.Config)
+	openaiOpts, err := parseOpenAIConfig(cfg.Name, cfg.Config)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidConfig, err)
 	}
 	inst := &Instance{}
 
-	httpClient, token := inst.httpClient(cfg, []string{"Authorization"})
+	sdkHeaders := []string{"Authorization"}
+
+	httpClient, token := inst.httpClient(cfg, sdkHeaders)
 	if inst.AuthErr != nil {
 		return inst, nil
 	}
@@ -89,20 +55,29 @@ func openOpenAI(ctx context.Context, cfg Spec) (*Instance, error) {
 	if cfg.Endpoint != "" {
 		opts = append(opts, openaiopt.WithBaseURL(cfg.Endpoint))
 	}
+
+	if openAILoopbackHTTP(cfg.Endpoint) {
+		credentials := cfg.Auth
+		headers := maps.Clone(cfg.Headers)
+		applyHeaders := func(req *http.Request, next openaiopt.MiddlewareNext) (*http.Response, error) {
+			transport := auth.BuildHTTPTransport(openAINext(next), credentials, token, headers, sdkHeaders)
+
+			return transport.RoundTrip(req)
+		}
+
+		opts = append(opts, openaiopt.WithUnsafeAllowHTTP(), openaiopt.WithMiddleware(applyHeaders))
+	}
+
 	client := openai.NewClient(opts...)
-	openaiProv := loomopenai.NewProvider(&client, openaiOpts...)
+	openaiProv := loomopenai.New(&client, openaiOpts...)
 	inst.LLM = openaiProv
 	inst.Decision = openaiProv
 	inst.Embedding = openaiProv
-	inst.LLMMiddlewares = []llm.Middleware{
-		openAIResponsesOptionsMiddleware(defaults),
-		openAIStrictResponseSchemaMiddleware(),
-	}
 
 	return inst, nil
 }
 
-func parseOpenAIConfig(provName string, raw map[string]any) ([]loomopenai.Option, *loomopenai.ResponsesOptions, error) {
+func parseOpenAIConfig(provName string, raw map[string]any) ([]loomopenai.Option, error) {
 	var loomOpts []loomopenai.Option
 
 	var apiModeVal string
@@ -111,7 +86,7 @@ func parseOpenAIConfig(provName string, raw map[string]any) ([]loomopenai.Option
 		if s, ok := v.(string); ok {
 			apiModeVal = strings.TrimSpace(s)
 		} else {
-			return nil, nil, fmt.Errorf(
+			return nil, fmt.Errorf(
 				"gateway: provider %q: invalid openai apiMode %v (must be \"responses\" or \"chat_completions\")",
 				provName,
 				v,
@@ -127,7 +102,7 @@ func parseOpenAIConfig(provName string, raw map[string]any) ([]loomopenai.Option
 	case "chat_completions":
 		loomOpts = append(loomOpts, loomopenai.WithAPIMode(loomopenai.APIModeChatCompletions))
 	default:
-		return nil, nil, fmt.Errorf(
+		return nil, fmt.Errorf(
 			"gateway: provider %q: invalid openai apiMode %q (must be \"responses\" or \"chat_completions\")",
 			provName,
 			apiModeVal,
@@ -137,7 +112,13 @@ func parseOpenAIConfig(provName string, raw map[string]any) ([]loomopenai.Option
 	if apiModeVal == "" {
 		if v, ok := getMapValue(raw, "responsesAPI", "responses_api"); ok {
 			if b, ok := v.(bool); ok {
-				loomOpts = append(loomOpts, loomopenai.WithResponsesAPI(b))
+				mode := loomopenai.APIModeChatCompletions
+
+				if b {
+					mode = loomopenai.APIModeResponses
+				}
+
+				loomOpts = append(loomOpts, loomopenai.WithAPIMode(mode))
 			}
 		}
 	}
@@ -150,7 +131,7 @@ func parseOpenAIConfig(provName string, raw map[string]any) ([]loomopenai.Option
 		}
 	}
 
-	respOpts := &loomopenai.ResponsesOptions{
+	respOpts := loomopenai.ResponsesOptions{
 		Store: &storeVal,
 	}
 
@@ -203,58 +184,5 @@ func parseOpenAIConfig(provName string, raw map[string]any) ([]loomopenai.Option
 		}
 	}
 
-	return loomOpts, respOpts, nil
-}
-
-func openAIResponsesOptionsMiddleware(defaults *loomopenai.ResponsesOptions) llm.Middleware {
-	return func(next llm.Streamer) llm.Streamer {
-		return func(ctx context.Context, req *llm.Request) (llm.StreamResponse, error) {
-			if req != nil {
-				extensions := make(map[string]llm.Extension, len(req.Extensions)+1)
-				maps.Copy(extensions, req.Extensions)
-
-				if ext, ok := extensions[loomopenai.ResponsesExtensionID]; ok {
-					var opts loomopenai.ResponsesOptions
-					switch v := ext.(type) {
-					case loomopenai.ResponsesOptions:
-						opts = v
-					case *loomopenai.ResponsesOptions:
-						if v != nil {
-							opts = *v
-						}
-					}
-
-					if opts.Store == nil && defaults.Store != nil {
-						opts.Store = defaults.Store
-					}
-
-					if !opts.UsePreviousResponseID && defaults.UsePreviousResponseID {
-						opts.UsePreviousResponseID = defaults.UsePreviousResponseID
-					}
-
-					if !opts.WebSearch && defaults.WebSearch {
-						opts.WebSearch = defaults.WebSearch
-					}
-
-					if !opts.CodeInterpreter && defaults.CodeInterpreter {
-						opts.CodeInterpreter = defaults.CodeInterpreter
-					}
-
-					if opts.FileSearch == nil && defaults.FileSearch != nil {
-						opts.FileSearch = defaults.FileSearch
-					}
-					extensions[loomopenai.ResponsesExtensionID] = opts
-				} else {
-					var opts = *defaults
-					extensions[loomopenai.ResponsesExtensionID] = opts
-				}
-
-				reqCopy := *req
-				reqCopy.Extensions = extensions
-				req = &reqCopy
-			}
-
-			return next(ctx, req)
-		}
-	}
+	return append(loomOpts, loomopenai.WithResponsesOptions(respOpts)), nil
 }

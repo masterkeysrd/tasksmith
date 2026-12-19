@@ -1499,7 +1499,7 @@ func TestPassesQuestionNaNConfidenceDefers(t *testing.T) {
 	manifest := testClassifierManifest("threshold: 0.85\n      minConfidence: 0.5\n")
 	svc, gw, _, _ := newTestService(t, api.ModeAuto, "", true, manifest)
 	gw.native.resp = cannedResponse(0.99, false)
-	answer := gw.native.resp.Answers["action"]
+	answer, _ := gw.native.resp.Choice("action")
 	answer.Confidence = math.NaN()
 	gw.native.resp.Answers["action"] = answer
 

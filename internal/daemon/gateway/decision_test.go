@@ -52,23 +52,26 @@ func TestDecisionQuestionsAllTypesAndRubricPlacement(t *testing.T) {
 		t.Fatalf("len(qs) = %d, want 3", len(qs))
 	}
 
-	if qs[0].Type != decision.QuestionPredicate || qs[0].TrueDescription != "Immediate action needed" {
+	predicate, ok := qs[0].(decision.PredicateQuestion)
+	if !ok || predicate.TrueDescription != "Immediate action needed" {
 		t.Fatalf("predicate mapping = %+v", qs[0])
 	}
 
-	if strings.Contains(qs[0].Instructions, "Shared rubric body.") {
-		t.Fatalf("rubric should not be duplicated on non-target question: %q", qs[0].Instructions)
+	if strings.Contains(predicate.Instructions.Text(), "Shared rubric body.") {
+		t.Fatalf("rubric should not be duplicated on non-target question: %q", predicate.Instructions.Text())
 	}
 
-	if qs[1].Type != decision.QuestionChoice || len(qs[1].Choices) != 2 {
+	choice, ok := qs[1].(decision.ChoiceQuestion)
+	if !ok || len(choice.Choices) != 2 {
 		t.Fatalf("choice mapping = %+v", qs[1])
 	}
 
-	if qs[1].Instructions != "Shared rubric body.\n\nPick safety level." {
-		t.Fatalf("target question instructions = %q", qs[1].Instructions)
+	if choice.Instructions.Text() != "Shared rubric body.\n\nPick safety level." {
+		t.Fatalf("target question instructions = %q", choice.Instructions.Text())
 	}
 
-	if qs[2].Type != decision.QuestionScore || len(qs[2].Levels) != 2 || qs[2].Levels[1].Label != "high" {
+	score, ok := qs[2].(decision.ScoreQuestion)
+	if !ok || len(score.Levels) != 2 || score.Levels[1].Label != "high" {
 		t.Fatalf("score mapping = %+v", qs[2])
 	}
 }

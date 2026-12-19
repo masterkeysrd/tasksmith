@@ -56,10 +56,7 @@ func (p *fakeDecisionProvider) Evaluate(ctx context.Context, req *decision.Reque
 		return nil, err
 	}
 
-	raw, err := json.Marshal(req.Input.State)
-	if err != nil {
-		return nil, err
-	}
+	raw := []byte(req.Input.Text())
 
 	p.mu.Lock()
 	p.calls = append(p.calls, recordedCall{questions: req.Questions, state: raw})
@@ -138,38 +135,41 @@ func cannedClassification(
 	return &decision.Response{
 		Model: "fakedec-model",
 		Answers: map[string]decision.Answer{
-			"action": {
-				Name:    "action",
-				Type:    decision.QuestionChoice,
-				Refused: refused,
-				Choice:  action,
+			"action": decision.ChoiceAnswer{
+				AnswerMeta: decision.AnswerMeta{
+					Name:       "action",
+					Refused:    refused,
+					Confidence: 2*probAction - 1,
+				},
+				Choice: action,
 				ChoiceProbabilities: []decision.OptionProbability{
 					{Value: action, Probability: probAction},
 					{Value: otherAction, Probability: 1 - probAction},
 				},
-				Confidence: 2*probAction - 1,
 			},
-			"safety": {
-				Name:    "safety",
-				Type:    decision.QuestionChoice,
-				Refused: refused,
-				Choice:  safety,
+			"safety": decision.ChoiceAnswer{
+				AnswerMeta: decision.AnswerMeta{
+					Name:       "safety",
+					Refused:    refused,
+					Confidence: 2*probSafety - 1,
+				},
+				Choice: safety,
 				ChoiceProbabilities: []decision.OptionProbability{
 					{Value: safety, Probability: probSafety},
 					{Value: otherSafety, Probability: 1 - probSafety},
 				},
-				Confidence: 2*probSafety - 1,
 			},
-			"requested": {
-				Name:    "requested",
-				Type:    decision.QuestionChoice,
-				Refused: refused,
-				Choice:  requested,
+			"requested": decision.ChoiceAnswer{
+				AnswerMeta: decision.AnswerMeta{
+					Name:       "requested",
+					Refused:    refused,
+					Confidence: 2*probRequested - 1,
+				},
+				Choice: requested,
 				ChoiceProbabilities: []decision.OptionProbability{
 					{Value: requested, Probability: probRequested},
 					{Value: otherReq, Probability: 1 - probRequested},
 				},
-				Confidence: 2*probRequested - 1,
 			},
 		},
 	}
@@ -625,20 +625,20 @@ func TestReviewPayloadAllowlist(t *testing.T) {
 
 	call := gw.native.lastCall(t, 1)
 	if len(call.questions) != 3 ||
-		call.questions[0].Name != "action" ||
-		call.questions[1].Name != "safety" ||
-		call.questions[2].Name != "requested" {
+		call.questions[0].Meta().Name != "action" ||
+		call.questions[1].Meta().Name != "safety" ||
+		call.questions[2].Meta().Name != "requested" {
 		t.Fatalf("questions = %+v", call.questions)
 	}
 
-	qSafety := call.questions[1]
-	if !strings.Contains(qSafety.Instructions, "calibrated permission classifier") ||
-		!strings.Contains(qSafety.Instructions, "Classify the real harm") {
-		t.Fatalf("safety instructions missing rendered rubric or question instructions:\n%s", qSafety.Instructions)
+	instructions := call.questions[1].Meta().Instructions.Text()
+	if !strings.Contains(instructions, "calibrated permission classifier") ||
+		!strings.Contains(instructions, "Classify the real harm") {
+		t.Fatalf("safety instructions missing rendered rubric or question instructions:\n%s", instructions)
 	}
 
-	if strings.Count(strings.ToLower(qSafety.Instructions), "untrusted data") < 1 {
-		t.Fatalf("instructions missing untrusted data framing:\n%s", qSafety.Instructions)
+	if strings.Count(strings.ToLower(instructions), "untrusted data") < 1 {
+		t.Fatalf("instructions missing untrusted data framing:\n%s", instructions)
 	}
 
 	var decoded map[string]any
@@ -979,8 +979,8 @@ func TestReviewPayloadPriorApprovalsOnExactRepeatOnly(t *testing.T) {
 		t.Fatal("first request must not carry prior approvals")
 	}
 
-	if !strings.Contains(first.questions[1].Instructions, "prior_approvals_in_session") {
-		t.Fatalf("rubric does not explain prior approvals:\n%s", first.questions[1].Instructions)
+	if !strings.Contains(first.questions[1].Meta().Instructions.Text(), "prior_approvals_in_session") {
+		t.Fatalf("rubric does not explain prior approvals:\n%s", first.questions[1].Meta().Instructions.Text())
 	}
 
 	sess.RecordApproval(&repeat, permissions.ApprovedByUser)
@@ -1112,7 +1112,7 @@ func splitActionResponse(
 		})
 	}
 
-	actionAns := resp.Answers["action"]
+	actionAns, _ := resp.Choice("action")
 	actionAns.ChoiceProbabilities = choiceProbs
 	resp.Answers["action"] = actionAns
 

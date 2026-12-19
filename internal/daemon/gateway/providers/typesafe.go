@@ -15,17 +15,13 @@ func openTypeSafe(ctx context.Context, cfg Spec) (*Instance, error) {
 		return inst, nil
 	}
 
-	var opts []loomtypesafe.Option
-	if token != "" {
-		opts = append(opts, loomtypesafe.WithAPIKey(token))
-	}
+	opts := []loomtypesafe.Option{loomtypesafe.WithHTTPClient(httpClient)}
 
 	if cfg.Endpoint != "" {
 		opts = append(opts, loomtypesafe.WithBaseURL(cfg.Endpoint))
 	}
-	opts = append(opts, loomtypesafe.WithHTTPClient(httpClient))
 
-	typesafeProv, err := loomtypesafe.NewProvider(opts...)
+	typesafeProv, err := loomtypesafe.New(token, opts...)
 	if err != nil {
 		inst.AuthErr = fmt.Errorf("gateway: typesafe provider error: %w", err)
 		inst.Warning = inst.AuthErr.Error()

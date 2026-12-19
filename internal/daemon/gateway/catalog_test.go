@@ -320,7 +320,7 @@ func TestCodexCatalogInferenceAndLogout(t *testing.T) {
 	}
 
 	list, available, err := gw.ListModels(ctx, providers.CodexName)
-	if err != nil || !available || len(list) != 2 || list[0].ID != "test-model" || list[0].Capabilities.ToolCall ||
+	if err != nil || !available || len(list) != 2 || list[0].ID != "test-model" || !list[0].Capabilities.ToolCall ||
 		list[1].ID != "gpt-6.2-sol" || list[1].Name != "Account Sol" || list[1].Limits.Context != prof.Limits.Context ||
 		!list[1].Pricing.IsZero() {
 		t.Fatalf("ListModels() = %+v, %v, %v", list, available, err)

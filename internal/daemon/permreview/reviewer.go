@@ -430,7 +430,7 @@ type classificationOutcome struct {
 	threshold   float64
 }
 
-func nonDeleteProb(ans decision.Answer) float64 {
+func nonDeleteProb(ans decision.ChoiceAnswer) float64 {
 	sum := 0.0
 
 	for _, opt := range []string{
@@ -522,9 +522,9 @@ func evaluateClassification(
 	card cardView,
 	resp *decision.Response,
 ) classificationOutcome {
-	actionAns, hasAction := resp.Answer(actionQuestionName)
+	actionAns, hasAction := resp.Choice(actionQuestionName)
 
-	safetyAns, hasSafety := resp.Answer(safetyQuestionName)
+	safetyAns, hasSafety := resp.Choice(safetyQuestionName)
 	if !hasAction || !hasSafety || actionAns.Refused || safetyAns.Refused {
 		return classificationOutcome{reason: ReasonDeferred, subReason: "classifier_refused"}
 	}
@@ -561,7 +561,7 @@ func evaluateClassification(
 
 	approve := func(
 		actionProb float64,
-		extraAns *decision.Answer,
+		extraAns *decision.ChoiceAnswer,
 		extraProb float64,
 		extraQ *validatedQuestion,
 	) classificationOutcome {
@@ -585,7 +585,7 @@ func evaluateClassification(
 	}
 
 	requireRequested := func(actionProb float64) classificationOutcome {
-		reqAns, hasReq := resp.Answer(requestedQuestionName)
+		reqAns, hasReq := resp.Choice(requestedQuestionName)
 		if !hasReq || reqAns.Refused || reqAns.Choice != "yes" {
 			return classificationOutcome{reason: ReasonDeferred, subReason: "not_requested"}
 		}
@@ -640,7 +640,7 @@ func evaluateClassification(
 	}
 }
 
-func passesQuestion(ans decision.Answer, prob float64, vq validatedQuestion) bool {
+func passesQuestion(ans decision.ChoiceAnswer, prob float64, vq validatedQuestion) bool {
 	if math.IsNaN(prob) || math.IsInf(prob, 0) || prob < vq.threshold {
 		return false
 	}

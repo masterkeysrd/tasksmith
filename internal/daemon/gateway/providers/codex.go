@@ -11,7 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/masterkeysrd/loom/llm"
 	loomcodex "github.com/masterkeysrd/loom/providers/codex"
 	"github.com/masterkeysrd/tasksmith/internal/core/fsutils"
 
@@ -129,7 +128,7 @@ func (d *codexDriver) newCodex() (*codexProvider, error) {
 	base := codexBaseTransport(baseClient.Transport)
 	baseClient.Transport = auth.NewRefreshOnUnauthorizedTransport(base, source.ForceRefresh)
 
-	provider, err := loomcodex.NewProvider(source, &baseClient)
+	provider, err := loomcodex.New(source, loomcodex.WithHTTPClient(&baseClient))
 	if err != nil {
 		return nil, fmt.Errorf("%w: initialize Codex: %w", ErrInvalidConfig, err)
 	}
@@ -156,8 +155,7 @@ func codexBaseTransport(base http.RoundTripper) http.RoundTripper {
 
 func openCodex(_ context.Context, spec Spec) (*Instance, error) {
 	inst := &Instance{
-		CredRevision:   spec.Manager.CredentialRevision(spec.ref()),
-		LLMMiddlewares: []llm.Middleware{openAIStrictResponseSchemaMiddleware()},
+		CredRevision: spec.Manager.CredentialRevision(spec.ref()),
 	}
 
 	return inst.openBrowser(spec, CodexName)

@@ -15,7 +15,7 @@ import (
 	"github.com/masterkeysrd/loom/llm"
 	"github.com/masterkeysrd/loom/message"
 	ollama "github.com/ollama/ollama/api"
-	"github.com/openai/openai-go/v3"
+	"github.com/openai/openai-go/v4"
 	"google.golang.org/genai"
 
 	"github.com/masterkeysrd/tasksmith/api"

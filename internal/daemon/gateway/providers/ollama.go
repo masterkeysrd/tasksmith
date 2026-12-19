@@ -9,7 +9,6 @@ import (
 	"time"
 
 	loomollama "github.com/masterkeysrd/loom/providers/ollama"
-	"github.com/ollama/ollama/api"
 )
 
 func openOllama(ctx context.Context, cfg Spec) (*Instance, error) {
@@ -18,19 +17,18 @@ func openOllama(ctx context.Context, cfg Spec) (*Instance, error) {
 		endpoint = defaultOllamaEndpoint
 	}
 
-	u, err := url.Parse(endpoint)
-	if err != nil {
-		return nil, fmt.Errorf("%w: invalid ollama endpoint %q: %w", ErrInvalidConfig, endpoint, err)
-	}
-
 	inst := &Instance{}
 
 	httpClient, _ := inst.httpClient(cfg, []string{"Authorization"})
 	if inst.AuthErr != nil {
 		return inst, nil
 	}
-	client := api.NewClient(u, httpClient)
-	ollamaProv := (&loomollama.Provider{}).NewProvider(client, u)
+
+	ollamaProv, err := loomollama.New(endpoint, loomollama.WithHTTPClient(httpClient))
+	if err != nil {
+		return nil, fmt.Errorf("%w: invalid ollama endpoint %q: %w", ErrInvalidConfig, endpoint, err)
+	}
+
 	inst.LLM = ollamaProv
 	inst.Decision = ollamaProv
 	inst.Embedding = ollamaProv

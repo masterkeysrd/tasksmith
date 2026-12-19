@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -174,18 +175,33 @@ func TestCopilotAccountIdentity(t *testing.T) {
 		kind          string
 		login         string
 		host          string
-		want          rpc.AuthInfo
+		want          *rpc.AuthIdentity
 		fail          bool
 	}{
 		{name: "signed out"},
-		{name: "stored OAuth", authenticated: true, kind: "user", login: "alice-work", host: "https://github.com", want: rpc.UserAuthInfo{Host: "https://github.com", Login: "alice-work"}},
+		{
+			name:          "stored OAuth",
+			authenticated: true,
+			kind:          "user",
+			login:         "alice-work",
+			host:          "https://github.com",
+			want: &rpc.AuthIdentity{
+				Type:  rpc.AuthInfoTypeUser,
+				Host:  "https://github.com",
+				Login: new("alice-work"),
+			},
+		},
 		{
 			name:          "managed account",
 			authenticated: true,
 			kind:          "account",
 			login:         "alice_work",
 			host:          "example.ghe.com",
-			want:          rpc.AccountAuthInfo{Host: "example.ghe.com", Login: "alice_work"},
+			want: &rpc.AuthIdentity{
+				Type:  rpc.AuthInfoTypeAccount,
+				Host:  "example.ghe.com",
+				Login: new("alice_work"),
+			},
 		},
 		{name: "GitHub CLI fallback", authenticated: true, kind: "gh-cli", login: "alice", host: "https://github.com"},
 		{name: "environment token", authenticated: true, kind: "env"},
@@ -202,7 +218,7 @@ func TestCopilotAccountIdentity(t *testing.T) {
 			}
 
 			account, identity, err := parseCopilotAccount(status)
-			if (err != nil) != tt.fail || identity != tt.want {
+			if (err != nil) != tt.fail || !reflect.DeepEqual(identity, tt.want) {
 				t.Fatalf("identity = %v, err = %v; want %v, fail = %t", identity, err, tt.want, tt.fail)
 			}
 

@@ -63,8 +63,10 @@ func TestDecisionEvaluation(t *testing.T) {
 	fake := &driver.FakeLLM{
 		DecisionHandler: func(_ context.Context, req *decision.Request) (*decision.Response, error) {
 			return &decision.Response{
-				Model:   req.Model,
-				Answers: map[string]decision.Answer{"safe": {Name: "safe", Probability: 1}},
+				Model: req.Model,
+				Answers: map[string]decision.Answer{
+					"safe": decision.PredicateAnswer{AnswerMeta: decision.AnswerMeta{Name: "safe"}, Probability: 1},
+				},
 			}, nil
 		},
 	}
@@ -75,7 +77,11 @@ func TestDecisionEvaluation(t *testing.T) {
 	}
 
 	resp, err := model.Evaluate(t.Context(), decision.Text("review"), decision.Predicate("safe", "Is this safe?"))
-	if err != nil || resp.Answers["safe"].Probability != 1 {
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got, ok := resp.Predicate("safe"); !ok || got.Probability != 1 {
 		t.Fatalf("evaluation: %+v, %v", resp, err)
 	}
 }

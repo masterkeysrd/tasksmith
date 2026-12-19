@@ -90,7 +90,7 @@ func mapDecisionQuestion(q warp.DecisionQuestion, instructions string) (decision
 		return decision.Score(q.Name, instructions, levels...), nil
 
 	default:
-		return decision.Question{}, fmt.Errorf(
+		return nil, fmt.Errorf(
 			"gateway: unsupported decision question %q type %q",
 			q.Name,
 			q.Type,

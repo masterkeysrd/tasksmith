@@ -2,21 +2,27 @@ package providers_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/masterkeysrd/loom/embedding"
 	"github.com/masterkeysrd/loom/llm"
-	loomanthropic "github.com/masterkeysrd/loom/providers/anthropic"
+	"github.com/masterkeysrd/loom/message"
+	loomantigravity "github.com/masterkeysrd/loom/providers/antigravity"
+	loomgenai "github.com/masterkeysrd/loom/providers/genai"
 	loomopenai "github.com/masterkeysrd/loom/providers/openai"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/providers"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/scope"
+	"google.golang.org/genai"
 )
 
 func TestValidateSpec(t *testing.T) {
@@ -72,48 +78,68 @@ func initialized(t *testing.T, spec providers.Spec) *providers.Instance {
 	return inst
 }
 
-func capture(t *testing.T, ctx context.Context, inst *providers.Instance) *llm.Request {
+func wireRequest(t *testing.T, ctx context.Context, spec providers.Spec, req *llm.Request) map[string]any {
 	t.Helper()
 
-	return captureRequest(t, ctx, inst, &llm.Request{})
-}
+	requests := make(chan map[string]any, 1)
 
-func captureRequest(t *testing.T, ctx context.Context, inst *providers.Instance, input *llm.Request) *llm.Request {
-	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, ":fetchAvailableModels") {
+			_, _ = w.Write([]byte(`{"models":{}}`))
+			return
+		}
 
-	var captured *llm.Request
+		var body map[string]any
 
-	called := false
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
 
-	var next llm.Streamer = func(_ context.Context, req *llm.Request) (llm.StreamResponse, error) {
-		called = true
-		captured = req
+		select {
+		case requests <- body:
+		default:
+			t.Errorf("unexpected additional request to %s", r.URL.Path)
+		}
 
-		return nil, nil
-	}
+		http.Error(w, "request captured", http.StatusBadRequest)
+	}))
+	defer srv.Close()
+
+	spec.Endpoint = srv.URL
+	inst := initialized(t, spec)
+	next := inst.LLM.Stream
 
 	for _, mw := range slices.Backward(inst.LLMMiddlewares) {
 		next = mw(next)
 	}
 
-	if _, err := next(ctx, input); err != nil {
-		t.Fatal(err)
+	stream, err := next(ctx, req)
+	if err == nil {
+		for _, streamErr := range stream {
+			if streamErr != nil {
+				err = streamErr
+				break
+			}
+		}
 	}
 
-	if !called {
-		t.Fatal("middleware did not forward the request")
+	select {
+	case body := <-requests:
+		return body
+	default:
+		t.Fatalf("no %s request received: %v", spec.Type, err)
+		return nil
 	}
-
-	return captured
 }
 
 func TestOpenAIResponsesOptions(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		config map[string]any
-		want   loomopenai.ResponsesOptions
+		store  bool
+		stores []any
 	}{
-		{name: "defaults", want: loomopenai.ResponsesOptions{Store: new(false)}},
+		{name: "defaults"},
 		{
 			name: "camel",
 			config: map[string]any{
@@ -122,18 +148,13 @@ func TestOpenAIResponsesOptions(t *testing.T) {
 				"usePreviousResponseID": true,
 				"webSearch":             true,
 				"codeInterpreter":       true,
-				"fileSearch":            map[string]any{"vectorStoreIDs": []any{"vs_1", "vs_2"}, "maxNumResults": 20},
-			},
-			want: loomopenai.ResponsesOptions{
-				Store:                 new(true),
-				UsePreviousResponseID: true,
-				WebSearch:             true,
-				CodeInterpreter:       true,
-				FileSearch: &loomopenai.FileSearchConfig{
-					VectorStoreIDs: []string{"vs_1", "vs_2"},
-					MaxNumResults:  20,
+				"fileSearch": map[string]any{
+					"vectorStoreIDs": []any{"vs_1", "vs_2"},
+					"maxNumResults":  20,
 				},
 			},
+			store:  true,
+			stores: []any{"vs_1", "vs_2"},
 		},
 		{
 			name: "snake",
@@ -148,41 +169,251 @@ func TestOpenAIResponsesOptions(t *testing.T) {
 					"max_num_results":  5,
 				},
 			},
-			want: loomopenai.ResponsesOptions{
-				Store:                 new(false),
-				UsePreviousResponseID: true,
-				WebSearch:             true,
-				CodeInterpreter:       true,
-				FileSearch: &loomopenai.FileSearchConfig{
-					VectorStoreIDs: []string{"vs_snake"},
-					MaxNumResults:  5,
-				},
+			stores: []any{"vs_snake"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			spec := providers.Spec{Type: "openai", Config: tc.config}
+			previous := message.NewAssistantText("previous")
+			previous.Metadata = map[string]any{loomopenai.ResponseIDKey: "resp_1"}
+			req := &llm.Request{
+				Model:    "gpt-5-pro",
+				Messages: []message.Message{previous, message.NewUserText("hello")},
+			}
+
+			body := wireRequest(t, t.Context(), spec, req)
+			if body["store"] != tc.store {
+				t.Fatalf("wrong storage policy: %v", body)
+			}
+
+			var previousID any
+			if tc.store {
+				previousID = "resp_1"
+			}
+
+			if body["previous_response_id"] != previousID {
+				t.Fatalf("unexpected response chain: %v", body)
+			}
+
+			tools, _ := body["tools"].([]any)
+			byType := make(map[string]map[string]any)
+
+			for _, tool := range tools {
+				item := tool.(map[string]any)
+				byType[item["type"].(string)] = item
+			}
+
+			wantTools := len(tc.stores) > 0
+			if (byType["web_search"] != nil) != wantTools ||
+				(byType["code_interpreter"] != nil) != wantTools ||
+				(wantTools && !reflect.DeepEqual(byType["file_search"]["vector_store_ids"], tc.stores)) ||
+				(byType["file_search"] != nil) != wantTools {
+				t.Fatalf("unexpected tools: %v", tools)
+			}
+		})
+	}
+}
+
+func TestOpenAIStrictResponseSchema(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		apiMode string
+		extract func(map[string]any) map[string]any
+	}{
+		{
+			name:    "responses",
+			apiMode: "responses",
+			extract: func(body map[string]any) map[string]any {
+				text, _ := body["text"].(map[string]any)
+				format, _ := text["format"].(map[string]any)
+
+				return format
+			},
+		},
+		{
+			name:    "chat_completions",
+			apiMode: "chat_completions",
+			extract: func(body map[string]any) map[string]any {
+				rf, _ := body["response_format"].(map[string]any)
+				js, _ := rf["json_schema"].(map[string]any)
+
+				return js
 			},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			inst := initialized(t, providers.Spec{Type: "openai", Config: tc.config})
+			schema := &jsonschema.Schema{
+				Type: "object",
+				Properties: map[string]*jsonschema.Schema{
+					"answer": {Type: "string"},
+					"nested": {
+						Type:       "object",
+						Properties: map[string]*jsonschema.Schema{"ok": {Type: "boolean"}},
+					},
+				},
+			}
+			spec := providers.Spec{
+				Type:   "openai",
+				Config: map[string]any{"apiMode": tc.apiMode},
+			}
+			req := &llm.Request{
+				Model:          "gpt-5-mini",
+				Messages:       []message.Message{message.NewUserText("hello")},
+				ResponseSchema: schema,
+			}
 
-			req := capture(t, t.Context(), inst)
-			if got := req.Extensions[loomopenai.ResponsesExtensionID]; !reflect.DeepEqual(got, tc.want) {
-				t.Fatalf("request options = %#v, want %#v", got, tc.want)
+			body := wireRequest(t, t.Context(), spec, req)
+			format := tc.extract(body)
+			gotSchema, _ := format["schema"].(map[string]any)
+			props, _ := gotSchema["properties"].(map[string]any)
+			nested, _ := props["nested"].(map[string]any)
+
+			if format["strict"] != true ||
+				gotSchema["additionalProperties"] != false ||
+				nested["additionalProperties"] != false ||
+				!reflect.DeepEqual(gotSchema["required"], []any{"answer", "nested"}) ||
+				!reflect.DeepEqual(nested["required"], []any{"ok"}) {
+				t.Fatalf("unexpected strict schema payload: %#v", format)
+			}
+
+			if schema.AdditionalProperties != nil || len(schema.Required) != 0 {
+				t.Fatal("input schema was mutated")
 			}
 		})
 	}
 }
 
 func TestAnthropicCaching(t *testing.T) {
-	inst := initialized(t, providers.Spec{Type: "anthropic"})
-	key := loomanthropic.PromptCaching{}.ExtensionID()
-
-	got := capture(t, t.Context(), inst).Extensions[key]
-	if got != (loomanthropic.PromptCaching{Auto: true}) {
-		t.Fatalf("cache options = %#v", got)
+	spec := providers.Spec{Type: "anthropic", Auth: &auth.Config{Type: auth.TypeNone}}
+	req := &llm.Request{
+		Model:    "claude-sonnet-4-5",
+		Messages: []message.Message{message.NewUserText("hello")},
 	}
 
 	ctx := scope.With(t.Context(), scope.Scope{Purpose: api.PurposeTitle})
-	if _, ok := capture(t, ctx, inst).Extensions[key]; ok {
-		t.Fatal("unexpected title cache options")
+	if body := wireRequest(t, ctx, spec, req); body["cache_control"] != nil {
+		t.Fatalf("unexpected title caching: %v", body)
+	}
+
+	body := wireRequest(t, t.Context(), spec, req)
+	if !reflect.DeepEqual(body["cache_control"], map[string]any{"type": "ephemeral"}) {
+		t.Fatalf("unexpected cache policy: %v", body)
+	}
+}
+
+func TestGenAIOptions(t *testing.T) {
+	for _, tc := range []struct {
+		tier  genai.ServiceTier
+		input string
+		level genai.MediaResolution
+	}{
+		{genai.ServiceTierFlex, "low", genai.MediaResolutionLow},
+		{genai.ServiceTierStandard, "medium", genai.MediaResolutionMedium},
+		{genai.ServiceTierPriority, "high", genai.MediaResolutionHigh},
+	} {
+		spec := providers.Spec{
+			Type: "gemini",
+			Auth: &auth.Config{Type: auth.TypeNone},
+			Config: map[string]any{
+				"serviceTier":     string(tc.tier),
+				"mediaResolution": tc.input,
+			},
+		}
+		req := &llm.Request{
+			Model:    "gemini-3-flash-preview",
+			Messages: []message.Message{message.NewUserText("hello")},
+		}
+
+		body := wireRequest(t, t.Context(), spec, req)
+
+		config, _ := body["generationConfig"].(map[string]any)
+		if body["serviceTier"] != string(tc.tier) || config["mediaResolution"] != string(tc.level) {
+			t.Fatalf("unexpected Gemini options: %#v", body)
+		}
+	}
+}
+
+func TestGenAITitleCaching(t *testing.T) {
+	spec := providers.Spec{
+		Type:   "genai",
+		Auth:   &auth.Config{Type: auth.TypeNone},
+		Config: map[string]any{"service_tier": "flex"},
+	}
+	tier := loomgenai.ServiceTier{Tier: genai.ServiceTierPriority}
+	req := &llm.Request{
+		Model:      "gemini-3-flash-preview",
+		Messages:   []message.Message{message.NewUserText("hello")},
+		Extensions: map[string]llm.Extension{tier.ExtensionID(): tier},
+	}
+
+	ctx := scope.With(t.Context(), scope.Scope{Purpose: api.PurposeTitle})
+	body := wireRequest(t, ctx, spec, req)
+
+	cache, _ := body["cacheControl"].(map[string]any)
+	if cache["mode"] != string(genai.RequestCacheControlModeOff) || body["serviceTier"] != string(tier.Tier) {
+		t.Fatalf("unexpected title options: %v", body)
+	}
+
+	normal := wireRequest(t, t.Context(), spec, req)
+	if len(req.Extensions) != 1 || normal["cacheControl"] != nil {
+		t.Fatalf("title options leaked: %v", normal)
+	}
+}
+
+func TestAntigravityResolution(t *testing.T) {
+	spec := providers.Spec{
+		Name: "antigravity",
+		Type: "antigravity",
+		Auth: &auth.Config{
+			Type:  auth.TypeOAuth2,
+			Token: &auth.CredentialSource{Env: "AG_TEST_TOKEN"},
+		},
+		Env: map[string]string{"AG_TEST_TOKEN": "fixture"},
+		Config: map[string]any{
+			"media_resolution": "medium",
+			"companionProject": "test",
+		},
+	}
+
+	ctx := scope.With(t.Context(), scope.Scope{SessionID: "s1", TurnID: "turn"})
+	req := &llm.Request{
+		Model:    "gemini-3-flash-preview",
+		Messages: []message.Message{message.NewUserText("hello")},
+	}
+
+	body := wireRequest(t, ctx, spec, req)
+	request, _ := body["request"].(map[string]any)
+
+	config, _ := request["generationConfig"].(map[string]any)
+	if config["mediaResolution"] != loomantigravity.MediaResolutionMedium ||
+		request["session_id"] != "s1" ||
+		body["user_prompt_id"] != "turn" {
+		t.Fatalf("unexpected antigravity request: %v", body)
+	}
+
+	title := scope.With(t.Context(), scope.Scope{
+		Purpose:   api.PurposeTitle,
+		SessionID: "s1",
+		TurnID:    "turn",
+	})
+	body = wireRequest(t, title, spec, req)
+
+	request, _ = body["request"].(map[string]any)
+	if request["session_id"] == "s1" || body["user_prompt_id"] == "turn" || len(req.Extensions) != 0 {
+		t.Fatalf("session leaked into title or original request: %v", body)
+	}
+}
+
+func TestInvalidGeminiOptions(t *testing.T) {
+	for _, spec := range []providers.Spec{
+		{Type: "genai", Config: map[string]any{"serviceTier": "fast"}},
+		{Type: "gemini", Config: map[string]any{"mediaResolution": 42}},
+		{Type: "antigravity", Config: map[string]any{"mediaResolution": "max"}},
+	} {
+		spec.Manager = providers.NewAuthManager(auth.ManagerConfig{})
+		if _, err := providers.Open(t.Context(), spec); !errors.Is(err, providers.ErrInvalidConfig) {
+			t.Errorf("%s accepted %#v: %v", spec.Type, spec.Config, err)
+		}
 	}
 }
 

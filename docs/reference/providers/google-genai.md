@@ -146,6 +146,13 @@ Gemini models feature large context windows, ideal for repository-wide refactori
 
 For the complete schema of capability flags and token limits, see the [Providers Overview](../providers.md).
 
+Optional `spec.config` settings:
+
+| Key | Accepted values |
+| --- | --- |
+| `serviceTier` | `flex`, `standard`, or `priority` |
+| `mediaResolution` | `low`, `medium`, or `high` |
+
 ### Custom Endpoints and Proxies
 
 `spec.endpoint` overrides the Google endpoint, which lets an authenticating proxy or self-hosted gateway front Gemini traffic. A trailing API version segment is read as the API version rather than repeated, so both forms below request `…/v1beta/models/…`:

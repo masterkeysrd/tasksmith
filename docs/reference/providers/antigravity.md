@@ -142,6 +142,7 @@ All `spec.config` fields are optional. By default, TaskSmith sends a versioned A
 
 | Key | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
+| `mediaResolution` | string | *(provider default)* | Media resolution: `low`, `medium`, or `high`. |
 | `companionProject` | string | *(auto-discovered)* | Explicit Cloud AI Companion project ID sent in the JSON request body (`project` field), bypassing `/v1internal:loadCodeAssist` discovery without setting `X-Goog-User-Project`. |
 | `projectId` | string | `""` | Explicit Google Cloud billing project ID sent in the `X-Goog-User-Project` HTTP header. Leave unset for standard Antigravity accounts. |
 | `userAgent` | string | `antigravity/cli/2.0.0 (<os>/<arch>)` | Custom `User-Agent` applied to both the HTTP header and `RequestEnvelope.userAgent` (takes precedence over `spec.headers["User-Agent"]`). |

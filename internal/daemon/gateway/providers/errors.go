@@ -13,7 +13,7 @@ import (
 	"github.com/anthropics/anthropic-sdk-go"
 	loomantigravity "github.com/masterkeysrd/loom/providers/antigravity"
 	ollama "github.com/ollama/ollama/api"
-	"github.com/openai/openai-go/v3"
+	"github.com/openai/openai-go/v4"
 	"google.golang.org/genai"
 	genaiapierrors "google.golang.org/genai/interactions/models/apierrors"
 

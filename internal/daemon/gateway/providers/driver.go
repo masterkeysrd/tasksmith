@@ -13,8 +13,10 @@ import (
 	"github.com/masterkeysrd/loom/embedding"
 	"github.com/masterkeysrd/loom/llm"
 	"github.com/masterkeysrd/loom/profile"
+	tsapi "github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/netutils"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/scope"
 )
 
 type Spec struct {
@@ -225,4 +227,27 @@ func (d cliDriver[C]) OpenClient() (auth.BrowserLease, error) {
 	}
 
 	return auth.BrowserLease{Client: client}, nil
+}
+
+func titleCacheOverride(ext llm.Extension) llm.Middleware {
+	return func(next llm.Streamer) llm.Streamer {
+		return func(ctx context.Context, req *llm.Request) (llm.StreamResponse, error) {
+			sc, _ := scope.From(ctx)
+			if sc.Purpose == tsapi.PurposeTitle {
+				if _, exists := req.Extensions[ext.ExtensionID()]; !exists {
+					req = withExtension(req, ext)
+				}
+			}
+
+			return next(ctx, req)
+		}
+	}
+}
+
+func withExtension(req *llm.Request, ext llm.Extension) *llm.Request {
+	cloned := *req
+	cloned.Extensions = maps.Clone(req.Extensions)
+	llm.WithExtensionOption(ext)(&cloned)
+
+	return &cloned
 }

@@ -818,35 +818,38 @@ func TestExecAutoModePermissionReviewJSONLApproveAndDefer(t *testing.T) {
 					return &decision.Response{
 						Model: req.Model,
 						Answers: map[string]decision.Answer{
-							"action": {
-								Name:   "action",
-								Type:   decision.QuestionChoice,
+							"action": decision.ChoiceAnswer{
+								AnswerMeta: decision.AnswerMeta{
+									Name:       "action",
+									Confidence: 0.92,
+								},
 								Choice: "delete",
 								ChoiceProbabilities: []decision.OptionProbability{
 									{Value: "delete", Probability: 0.96},
 									{Value: "exec", Probability: 0.04},
 								},
-								Confidence: 0.92,
 							},
-							"safety": {
-								Name:   "safety",
-								Type:   decision.QuestionChoice,
+							"safety": decision.ChoiceAnswer{
+								AnswerMeta: decision.AnswerMeta{
+									Name:       "safety",
+									Confidence: 0.90,
+								},
 								Choice: tc.choice,
 								ChoiceProbabilities: []decision.OptionProbability{
 									{Value: tc.choice, Probability: tc.probability},
 									{Value: "safe", Probability: 1 - tc.probability},
 								},
-								Confidence: 0.90,
 							},
-							"requested": {
-								Name:   "requested",
-								Type:   decision.QuestionChoice,
+							"requested": decision.ChoiceAnswer{
+								AnswerMeta: decision.AnswerMeta{
+									Name:       "requested",
+									Confidence: 0.92,
+								},
 								Choice: "yes",
 								ChoiceProbabilities: []decision.OptionProbability{
 									{Value: "yes", Probability: 0.96},
 									{Value: "no", Probability: 0.04},
 								},
-								Confidence: 0.92,
 							},
 						},
 					}, nil

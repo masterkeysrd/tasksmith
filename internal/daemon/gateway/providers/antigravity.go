@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"golang.org/x/oauth2"
-	"maps"
 	"net/http"
 	"strings"
 
@@ -20,6 +19,11 @@ func openAntigravity(ctx context.Context, cfg Spec) (*Instance, error) {
 	agCfg, err := parseAntigravityConfig(cfg.Name, cfg.Config, cfg.Headers)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidConfig, err)
+	}
+
+	level, err := parseMediaResolution(cfg)
+	if err != nil {
+		return nil, err
 	}
 
 	inst := &Instance{QuotaCapable: true}
@@ -62,11 +66,11 @@ func openAntigravity(ctx context.Context, cfg Spec) (*Instance, error) {
 	if rts, ok := ts.(auth.RefreshableTokenSource); ok && !hasCustomAuthOverride(cfg) {
 		httpClient.Transport = auth.NewRefreshOnUnauthorizedTransport(httpClient.Transport, rts.ForceRefresh)
 	}
-	agCfg.TokenSource = ts
+	agCfg.MediaResolution = string(level)
 	agCfg.BaseURL = cfg.Endpoint
 	agCfg.HTTPClient = httpClient
 
-	antigravityProv, err := loomantigravity.NewProvider(agCfg)
+	antigravityProv, err := loomantigravity.New(ts, loomantigravity.WithConfig(*agCfg))
 	if err != nil {
 		inst.AuthErr = fmt.Errorf("gateway: antigravity provider error: %w", err)
 		inst.Warning = inst.AuthErr.Error()
@@ -187,41 +191,33 @@ func parseAntigravityConfig(
 func antigravitySessionMiddleware() llm.Middleware {
 	return func(next llm.Streamer) llm.Streamer {
 		return func(ctx context.Context, req *llm.Request) (llm.StreamResponse, error) {
-			if req != nil {
-				sc, ok := scope.From(ctx)
-				if ok && sc.Purpose != tsapi.PurposeTitle && (sc.SessionID != "" || sc.TurnID != "") {
-					extensions := make(map[string]llm.Extension, len(req.Extensions)+1)
-					maps.Copy(extensions, req.Extensions)
+			sc, ok := scope.From(ctx)
+			if !ok ||
+				sc.Purpose == tsapi.PurposeTitle ||
+				(sc.SessionID == "" && sc.TurnID == "") {
+				return next(ctx, req)
+			}
 
-					var sess loomantigravity.Session
+			var sess loomantigravity.Session
 
-					if ext, exists := extensions[loomantigravity.SessionExtensionID]; exists {
-						switch v := ext.(type) {
-						case loomantigravity.Session:
-							sess = v
-						case *loomantigravity.Session:
-							if v != nil {
-								sess = *v
-							}
-						}
-					}
-
-					if sess.ID == "" {
-						sess.ID = sc.SessionID
-					}
-
-					if sess.UserPromptID == "" {
-						sess.UserPromptID = sc.TurnID
-					}
-					extensions[loomantigravity.SessionExtensionID] = sess
-
-					reqCopy := *req
-					reqCopy.Extensions = extensions
-					req = &reqCopy
+			switch v := req.Extensions[loomantigravity.SessionExtensionID].(type) {
+			case loomantigravity.Session:
+				sess = v
+			case *loomantigravity.Session:
+				if v != nil {
+					sess = *v
 				}
 			}
 
-			return next(ctx, req)
+			if sess.ID == "" {
+				sess.ID = sc.SessionID
+			}
+
+			if sess.UserPromptID == "" {
+				sess.UserPromptID = sc.TurnID
+			}
+
+			return next(ctx, withExtension(req, sess))
 		}
 	}
 }

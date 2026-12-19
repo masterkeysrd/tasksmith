@@ -478,7 +478,7 @@ func (g *gatewayImpl) Decision(ctx context.Context, m models.Model, cfg llm.Mode
 	g.mu.RUnlock()
 
 	if provider != nil && m.Capabilities.SupportsDecision() {
-		decisionCfg := &decision.ModelConfig{Options: cfg.Options}
+		decisionCfg := &decision.ModelConfig{}
 		if cfg.Extensions != nil {
 			decisionCfg.Extensions = make(map[string]decision.Extension, len(cfg.Extensions))
 			for key, extension := range cfg.Extensions {

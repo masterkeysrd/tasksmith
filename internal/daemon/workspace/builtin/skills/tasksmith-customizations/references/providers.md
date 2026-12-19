@@ -22,7 +22,7 @@ The three presets declare model names, limits, and aliases. Loom supplies model 
 | `spec.defaultModels` | object | Role-specific defaults: `completion`, `decision`, and `embedding`. |
 | `spec.auth` | object | Credential source and authentication scheme. |
 | `spec.headers` | map | Additional HTTP headers. |
-| `spec.config` | map | Driver-specific options. |
+| `spec.config` | map | Driver-specific options. Google GenAI and Antigravity accept `mediaResolution` (`low`, `medium`, `high`); Google GenAI also accepts `serviceTier` (`flex`, `standard`, `priority`). |
 | `spec.models` | object[] | Model catalog and descriptive metadata. |
 
 Endpoint and configuration support varies by driver. For example, Ollama has a local default endpoint when omitted; the Google GenAI adapter does not currently pass the manifest endpoint into its client. TaskSmith reads selected OpenAI `config` options such as `apiMode` and `store`; arbitrary keys, such as generic retry or timeout settings, are not necessarily applied. Custom headers are added when the outgoing request does not already have that header.

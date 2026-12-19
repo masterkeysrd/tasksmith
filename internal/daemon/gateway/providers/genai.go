@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/masterkeysrd/loom/llm"
 	loomgenai "github.com/masterkeysrd/loom/providers/genai"
 	"google.golang.org/genai"
 
@@ -12,6 +13,27 @@ import (
 )
 
 func openGenAI(ctx context.Context, cfg Spec) (*Instance, error) {
+	level, err := parseMediaResolution(cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	var tier genai.ServiceTier
+
+	if raw, ok := getMapValue(cfg.Config, "serviceTier", "service_tier"); ok {
+		value, _ := raw.(string)
+		tier = genai.ServiceTier(strings.ToLower(strings.TrimSpace(value)))
+
+		switch tier {
+		case genai.ServiceTierFlex, genai.ServiceTierStandard, genai.ServiceTierPriority:
+		default:
+			return nil, fmt.Errorf(
+				"%w: provider %q: serviceTier must be flex, standard or priority",
+				ErrInvalidConfig, cfg.Name,
+			)
+		}
+	}
+
 	inst := &Instance{}
 
 	httpClient, token := inst.httpClient(cfg, []string{"x-goog-api-key", "Authorization"})
@@ -37,12 +59,14 @@ func openGenAI(ctx context.Context, cfg Spec) (*Instance, error) {
 		return inst, nil
 	}
 
-	if endpoint, apiVersion := splitGenAIEndpoint(cfg.Endpoint); endpoint != "" {
+	if endpoint := strings.TrimSpace(cfg.Endpoint); endpoint != "" {
 		clientCfg.HTTPOptions.BaseURL = endpoint
-		clientCfg.HTTPOptions.APIVersion = apiVersion
 	}
 
-	genaiProv, err := loomgenai.NewProvider(ctx, clientCfg)
+	genaiProv, err := loomgenai.New(ctx, clientCfg,
+		loomgenai.WithServiceTier(tier),
+		loomgenai.WithMediaResolution(level),
+	)
 	if err != nil {
 		inst.AuthErr = fmt.Errorf("gateway: genai provider error: %w", err)
 		inst.Warning = inst.AuthErr.Error()
@@ -52,31 +76,31 @@ func openGenAI(ctx context.Context, cfg Spec) (*Instance, error) {
 	inst.LLM = genaiProv
 	inst.Embedding = genaiProv
 	inst.Decision = genaiProv
+	inst.LLMMiddlewares = []llm.Middleware{
+		titleCacheOverride(loomgenai.CacheControl{Mode: genai.RequestCacheControlModeOff}),
+	}
 
 	return inst, nil
 }
 
-// genaiAPIVersions are the Google Generative Language API version segments that
-// may already be part of a configured endpoint.
-var genaiAPIVersions = []string{"v1alpha", "v1beta", "v1"}
-
-// splitGenAIEndpoint separates a trailing API version segment from a configured
-// Google GenAI endpoint. The SDK appends its own version segment to the base URL,
-// so an endpoint authored as "https://proxy.example.com/v1beta" must become base
-// "https://proxy.example.com" plus version "v1beta" instead of requesting
-// "/v1beta/v1beta/models/...". An endpoint without a version segment keeps an
-// empty version, letting the SDK apply its default.
-func splitGenAIEndpoint(endpoint string) (baseURL, apiVersion string) {
-	trimmed := strings.TrimRight(strings.TrimSpace(endpoint), "/")
-	if trimmed == "" {
-		return "", ""
+func parseMediaResolution(cfg Spec) (genai.MediaResolution, error) {
+	raw, ok := getMapValue(cfg.Config, "mediaResolution", "media_resolution")
+	if !ok {
+		return "", nil
 	}
 
-	for _, version := range genaiAPIVersions {
-		if before, ok := strings.CutSuffix(trimmed, "/"+version); ok {
-			return before, version
-		}
+	value, _ := raw.(string)
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "low":
+		return genai.MediaResolutionLow, nil
+	case "medium":
+		return genai.MediaResolutionMedium, nil
+	case "high":
+		return genai.MediaResolutionHigh, nil
+	default:
+		return "", fmt.Errorf(
+			"%w: provider %q: mediaResolution must be low, medium or high",
+			ErrInvalidConfig, cfg.Name,
+		)
 	}
-
-	return trimmed, ""
 }

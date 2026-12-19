@@ -6,14 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"maps"
 	"net/url"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
 
-	"github.com/masterkeysrd/loom/llm"
 	loomcopilot "github.com/masterkeysrd/loom/providers/copilot"
 	"github.com/masterkeysrd/tasksmith/internal/core/fsutils"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
@@ -102,10 +100,19 @@ func copilotRuntime(cli auth.VendorCLI) copilot.SpawnedStdioConnection {
 }
 
 func newCopilotBackend(cli auth.VendorCLI) (*loomcopilot.Provider, error) {
-	return loomcopilot.NewProvider(&loomcopilot.Config{
-		Connection: copilotRuntime(cli), WorkingDir: cli.WorkDir,
-		ClientMode: copilot.ModeEmpty, ClientName: "TaskSmith", LogLevel: "error",
-	})
+	return loomcopilot.New(copilotOptions(cli)...)
+}
+
+func copilotOptions(cli auth.VendorCLI) []loomcopilot.Option {
+	return []loomcopilot.Option{
+		loomcopilot.WithConnection(copilotRuntime(cli)),
+		loomcopilot.WithWorkingDir(cli.WorkDir),
+		loomcopilot.WithClientMode(copilot.ModeEmpty),
+		loomcopilot.WithClientName("TaskSmith"),
+		loomcopilot.WithLogLevel("error"),
+		loomcopilot.WithEnableHostHooks(false),
+		loomcopilot.WithSkipLargeOutputProcessing(true),
+	}
 }
 
 func copilotLoginCompatible(ctx context.Context, cli auth.VendorCLI) error {
@@ -181,7 +188,7 @@ func startCopilotAuthClient(ctx context.Context, cli auth.VendorCLI) (*copilot.C
 
 var copilotLoginPattern = regexp.MustCompile(`^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*(?:_[A-Za-z0-9]+)?$`)
 
-func readCopilotAccount(ctx context.Context, client *copilot.Client) (string, rpc.AuthInfo, error) {
+func readCopilotAccount(ctx context.Context, client *copilot.Client) (string, *rpc.AuthIdentity, error) {
 	status, err := client.GetAuthStatus(ctx)
 	if err != nil {
 		return "", nil, auth.VendorAuthError(ctx, "GitHub Copilot", "auth status")
@@ -190,7 +197,7 @@ func readCopilotAccount(ctx context.Context, client *copilot.Client) (string, rp
 	return parseCopilotAccount(*status)
 }
 
-func parseCopilotAccount(status copilot.GetAuthStatusResponse) (string, rpc.AuthInfo, error) {
+func parseCopilotAccount(status copilot.GetAuthStatusResponse) (string, *rpc.AuthIdentity, error) {
 	if !status.IsAuthenticated {
 		return "", nil, nil
 	}
@@ -212,12 +219,13 @@ func parseCopilotAccount(status copilot.GetAuthStatusResponse) (string, rpc.Auth
 		return "", nil, errors.New("GitHub Copilot returned an invalid account host")
 	}
 
-	login, host := *status.Login, *status.Host
-	if kind == rpc.AuthInfoTypeAccount {
-		return login, rpc.AccountAuthInfo{Host: host, Login: login}, nil
-	}
+	login := *status.Login
 
-	return login, rpc.UserAuthInfo{Host: host, Login: login}, nil
+	return login, &rpc.AuthIdentity{
+		Type:  kind,
+		Host:  *status.Host,
+		Login: &login,
+	}, nil
 }
 
 func validCopilotAccountHost(host string) bool {
@@ -235,40 +243,7 @@ func openCopilot(_ context.Context, spec Spec) (*Instance, error) {
 		CredRevision:    spec.Manager.CredentialRevision(spec.ref()),
 		SanitizeProfile: subscriptionProfile,
 		QuotaCapable:    true,
-		LLMMiddlewares:  []llm.Middleware{copilotSessionMiddleware()},
 	}
 
 	return inst.openBrowser(spec, GitHubCopilotName)
-}
-
-func copilotSessionMiddleware() llm.Middleware {
-	return func(next llm.Streamer) llm.Streamer {
-		return func(ctx context.Context, req *llm.Request) (llm.StreamResponse, error) {
-			if req == nil {
-				return next(ctx, nil)
-			}
-
-			extensions := make(map[string]llm.Extension, len(req.Extensions)+1)
-			maps.Copy(extensions, req.Extensions)
-
-			var sess loomcopilot.Session
-
-			switch v := extensions[loomcopilot.SessionExtensionID].(type) {
-			case loomcopilot.Session:
-				sess = v
-			case *loomcopilot.Session:
-				if v != nil {
-					sess = *v
-				}
-			}
-
-			sess.SkipLargeOutputProcessing = true
-			extensions[loomcopilot.SessionExtensionID] = sess
-
-			reqCopy := *req
-			reqCopy.Extensions = extensions
-
-			return next(ctx, &reqCopy)
-		}
-	}
 }
