@@ -13,6 +13,7 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -228,20 +229,21 @@ func (d *simctl) guiApp(ctx context.Context) (string, bool) {
 		dev = strings.TrimSpace(string(data))
 	}
 
-	if filepath.Ext(dev) == ".app" {
-		dev = filepath.Join(dev, "Contents", "Developer")
-	}
-
-	if !filepath.IsAbs(dev) {
+	if !path.IsAbs(dev) {
 		return "", false
 	}
 
-	simApp := filepath.Join(dev, "Applications", "Simulator.app")
+	dev = path.Clean(dev)
+	if path.Ext(dev) == ".app" {
+		dev = path.Join(dev, "Contents", "Developer")
+	}
+
+	simApp := path.Join(dev, "Applications", "Simulator.app")
 	if _, err := d.stat(simApp); err == nil {
 		return simApp, true
 	}
 
-	hubApp := filepath.Join(filepath.Dir(dev), "Applications", "DeviceHub.app")
+	hubApp := path.Join(path.Dir(dev), "Applications", "DeviceHub.app")
 	if _, err := d.stat(hubApp); err == nil {
 		return hubApp, false
 	}
