@@ -79,8 +79,8 @@ in `jsonl`), while any deferral triggers `needs_input` (exit `4`) in `text` mode
 
 ## Output framing
 
-- `text`: assistant reply streamed to stdout; diagnostics on stderr.
-- `json`: one `api.ExecResult` envelope (session id, status, assistant text, usage,
+- `text`: assistant text and audio transcripts streamed to stdout; diagnostics on stderr.
+- `json`: one `api.ExecResult` envelope (session id, status, assistant text, optional `media` blocks, usage,
   file changes, error).
 - `jsonl`: header frame (`{"type":"session"}`, schema `api.ExecHeaderFrame`) first, then
   daemon events verbatim for the session and its child subagents keyed by `session_id`

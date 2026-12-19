@@ -46,6 +46,7 @@ func promptInput(ctx context.Context, c *client.Client, r sdk.PromptRequest) (ou
 		case b.Resource != nil && b.Resource.Resource.BlobResourceContents != nil:
 			v := b.Resource.Resource.BlobResourceContents
 			parts = append(parts, v.Uri+" (base64)\n"+v.Blob)
+		// ACP v1 has no dedicated video prompt block.
 		case b.Image != nil || b.Audio != nil:
 			var label, encoded, mime string
 			if b.Image != nil {

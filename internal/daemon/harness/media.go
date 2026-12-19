@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/tasksmith/api"
@@ -41,11 +42,41 @@ func dehydrateMessageMedia(ctx context.Context, store MediaReader, msg message.M
 	}
 }
 
+// dehydrateChunkMedia lightens the media of a transient streamed chunk. Raw
+// audio fragments are stripped of their bytes instead of stored, so clients
+// still receive the ID, MIME type, and transcript deltas while the complete
+// aggregated audio block is persisted once when the turn finishes. Complete
+// blocks such as images dehydrate into the media store as usual.
+func dehydrateChunkMedia(ctx context.Context, store MediaReader, content message.Content) {
+	writer, ok := store.(mediaWriter)
+
+	for i, block := range content {
+		if audio, isAudio := block.(*message.AudioBlock); isAudio {
+			audio.Data = nil
+
+			continue
+		}
+
+		if !ok {
+			continue
+		}
+
+		light, err := persistMediaBlock(ctx, writer, block)
+		if err != nil {
+			light = &message.TextBlock{Text: fmt.Sprintf("[Media omitted: %v]", err)}
+		}
+
+		content[i] = light
+	}
+}
+
 func mediaParts(block message.Block) ([]byte, map[string]any) {
 	switch b := block.(type) {
 	case *message.ImageBlock:
 		return b.Data, b.Extras
 	case *message.AudioBlock:
+		return b.Data, b.Extras
+	case *message.VideoBlock:
 		return b.Data, b.Extras
 	case *message.DocumentBlock:
 		return b.Data, b.Extras
@@ -126,7 +157,9 @@ func hydrateMessagesForLLM(store MediaReader, model models.Model, msgs []message
 		return data
 	}
 
+	now := time.Now()
 	out := make([]message.Message, 0, len(msgs))
+
 	var pendingToolMedia []message.Block
 
 	flushToolMedia := func() {
@@ -168,14 +201,24 @@ func hydrateMessagesForLLM(store MediaReader, model models.Model, msgs []message
 			}
 			changed = true
 
+			if msg.Role() == message.RoleAssistant && replaysAssistantMediaByID(model.ProviderType) {
+				nextContent = append(nextContent, assistantReplayBlock(blk, desc, mod, now))
+				continue
+			}
+
 			if mod != "" && !model.SupportsInputModality(string(mod)) {
+				nextContent = append(nextContent, unsupportedMediaBlock(blk, desc, mod))
+				continue
+			}
+
+			if mod == media.ModalityVideo && requiresUploadedVideo(model.ProviderType) && desc.FileID == "" {
 				nextContent = append(nextContent, &message.TextBlock{Text: media.OmittedPlaceholder(mod, desc)})
 				continue
 			}
 
 			hydratedBlk, ok := hydrateSingleBlock(blk, desc, read)
 			if !ok {
-				nextContent = append(nextContent, &message.TextBlock{Text: media.UnavailablePlaceholder(mod, desc)})
+				nextContent = append(nextContent, unavailableMediaBlock(blk, desc, mod))
 				continue
 			}
 
@@ -187,7 +230,7 @@ func hydrateMessagesForLLM(store MediaReader, model models.Model, msgs []message
 			}
 
 			if msg.Role() == message.RoleTool &&
-				!providerPreservesToolMedia(model.ProviderType, hydratedBlk, desc.MIMEType) {
+				!providerPreservesToolMedia(model, hydratedBlk, desc.MIMEType) {
 				if pageNote != nil {
 					pendingToolMedia = append(pendingToolMedia, pageNote)
 				}
@@ -234,7 +277,7 @@ func messagesHaveMediaBlocks(msgs []message.Message) bool {
 func hydrateSingleBlock(blk message.Block, desc api.Media, read func(string) []byte) (message.Block, bool) {
 	switch b := blk.(type) {
 	case *message.ImageBlock:
-		if len(b.Data) > 0 || b.URL != "" {
+		if len(b.Data) > 0 || b.URL != "" || b.FileID != "" {
 			return b, true
 		}
 
@@ -242,13 +285,14 @@ func hydrateSingleBlock(blk message.Block, desc api.Media, read func(string) []b
 		if len(data) == 0 {
 			return nil, false
 		}
+
 		cp := *b
 		cp.Data = data
 
 		return &cp, true
 
 	case *message.DocumentBlock:
-		if len(b.Data) > 0 || b.URL != "" {
+		if len(b.Data) > 0 || b.URL != "" || b.FileID != "" {
 			return b, true
 		}
 
@@ -256,13 +300,14 @@ func hydrateSingleBlock(blk message.Block, desc api.Media, read func(string) []b
 		if len(data) == 0 {
 			return nil, false
 		}
+
 		cp := *b
 		cp.Data = data
 
 		return &cp, true
 
 	case *message.AudioBlock:
-		if len(b.Data) > 0 || b.URL != "" {
+		if len(b.Data) > 0 || b.URL != "" || b.FileID != "" {
 			return b, true
 		}
 
@@ -270,6 +315,22 @@ func hydrateSingleBlock(blk message.Block, desc api.Media, read func(string) []b
 		if len(data) == 0 {
 			return nil, false
 		}
+
+		cp := *b
+		cp.Data = data
+
+		return &cp, true
+
+	case *message.VideoBlock:
+		if len(b.Data) > 0 || b.URL != "" || b.FileID != "" {
+			return b, true
+		}
+
+		data := read(desc.SHA256)
+		if len(data) == 0 {
+			return nil, false
+		}
+
 		cp := *b
 		cp.Data = data
 
@@ -280,10 +341,68 @@ func hydrateSingleBlock(blk message.Block, desc api.Media, read func(string) []b
 	}
 }
 
-func providerPreservesToolMedia(provider string, block message.Block, mime string) bool {
-	switch provider {
+func isOpenAIFamily(provider string) bool {
+	return provider == "openai" || provider == "codex"
+}
+
+// replaysAssistantMediaByID reports providers that cannot accept model-generated
+// media bytes in assistant history and only reference audio by provider ID.
+func replaysAssistantMediaByID(provider string) bool {
+	return isOpenAIFamily(provider)
+}
+
+// requiresUploadedVideo reports providers that reject inline video bytes and
+// only accept a previously uploaded file ID.
+func requiresUploadedVideo(provider string) bool {
+	return isOpenAIFamily(provider)
+}
+
+// assistantReplayBlock rewrites model-generated media in assistant history so
+// providers that cannot replay it never fail the request: audio with a live
+// provider ID is kept for ID-based replay, everything else degrades to text.
+func assistantReplayBlock(blk message.Block, desc api.Media, mod media.Modality, now time.Time) message.Block {
+	audio, isAudio := blk.(*message.AudioBlock)
+	if !isAudio {
+		return &message.TextBlock{Text: media.AssistantOutputPlaceholder(mod, desc)}
+	}
+
+	if audio.ID != "" && !media.AudioExpired(audio, now) {
+		return audio
+	}
+
+	if audio.Transcript != "" {
+		return &message.TextBlock{Text: audio.Transcript}
+	}
+
+	return &message.TextBlock{Text: media.AssistantOutputPlaceholder(mod, desc)}
+}
+
+// unsupportedMediaBlock degrades media the current model cannot accept to text,
+// keeping the spoken words of audio when a transcript is known.
+func unsupportedMediaBlock(blk message.Block, desc api.Media, mod media.Modality) message.Block {
+	if audio, ok := blk.(*message.AudioBlock); ok && strings.TrimSpace(audio.Transcript) != "" {
+		return &message.TextBlock{Text: media.TranscriptPlaceholder(audio.Transcript)}
+	}
+
+	return &message.TextBlock{Text: media.OmittedPlaceholder(mod, desc)}
+}
+
+// unavailableMediaBlock degrades media whose stored bytes are missing to text,
+// keeping the spoken words of audio when a transcript is known.
+func unavailableMediaBlock(blk message.Block, desc api.Media, mod media.Modality) message.Block {
+	if audio, ok := blk.(*message.AudioBlock); ok && strings.TrimSpace(audio.Transcript) != "" {
+		return &message.TextBlock{Text: media.TranscriptPlaceholder(audio.Transcript)}
+	}
+
+	return &message.TextBlock{Text: media.UnavailablePlaceholder(mod, desc)}
+}
+
+func providerPreservesToolMedia(model models.Model, block message.Block, mime string) bool {
+	switch model.ProviderType {
 	case "", "genai", "google-genai", "gemini":
 		return true
+	case "antigravity":
+		return !strings.HasPrefix(strings.ToLower(model.ID.Name()), "claude-")
 	case "anthropic":
 		switch block.(type) {
 		case *message.ImageBlock:
@@ -293,6 +412,17 @@ func providerPreservesToolMedia(provider string, block message.Block, mime strin
 		}
 
 		return false
+	case "codex":
+		switch block.(type) {
+		case *message.ImageBlock, *message.DocumentBlock:
+			return true
+		}
+
+		return false
+	case "ollama":
+		_, isImage := block.(*message.ImageBlock)
+
+		return isImage
 	default:
 		return false
 	}

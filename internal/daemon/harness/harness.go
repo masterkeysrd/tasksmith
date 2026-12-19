@@ -553,7 +553,7 @@ func (h *harness) consumeGraphStream(
 			}
 
 			chunkCopy := message.CloneAssistantChunk(chunk)
-			dehydrateMessageMedia(ctx, h.options.Load().Media, &message.Assistant{Content: chunkCopy.Content})
+			dehydrateChunkMedia(ctx, h.options.Load().Media, chunkCopy.Content)
 
 			if !yield(&chunkCopy, nil) {
 				stopped = true

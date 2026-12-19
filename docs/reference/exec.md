@@ -142,7 +142,8 @@ Exactly one `api.ExecResult` envelope on stdout:
 | :--- | :--- |
 | `type` | Absent in `--output-format json`; carries `"result"` when the same envelope terminates a `jsonl` stream. |
 | `status` | `completed` · `failed` · `canceled` · `needs_input`. |
-| `text` | Merged assistant text of the run's turns. |
+| `text` | Merged assistant text, including audio transcripts not already supplied as text. |
+| `media` | Optional array of unchanged assistant [media blocks](./daemon-api.md#message-and-chunk-media), including streamed blocks for unconfirmed drafts. |
 | `annotations` | Structured text-block annotations (such as `citation` entries with `url`, optional `title`, and optional byte `span`). Omitted when none were emitted. |
 | `usage` | Full `api.SessionUsage`: `totals` (calls, `tokens.input/output/...`, `cost_nano` in nano-USD) plus per-model/tier/tool breakdowns. Omitted when unavailable. |
 | `changes` | File mutations tracked for the session (`path`, `kind` = `created`/`modified`/`deleted`, `additions`, `deletions`, ...). |

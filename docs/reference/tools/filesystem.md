@@ -4,7 +4,14 @@ See [permissions](../../guides/permissions.md) for path-scoped approvals. Read a
 
 ## `view`
 
-Reads text or supported multimodal content from a file inside the workspace. Supports line-range pagination (`offset`, `limit`) for text files (including `.svg`) and optional `pages` ranges for PDFs. Supported images (`image/png`, `image/jpeg`, `image/webp`, `image/gif`), PDFs (`application/pdf`), and audio (`audio/wav`, `audio/mpeg`, `audio/mp4`, `audio/ogg`, `audio/flac`) are snapshotted into `<session-dir>/media/<sha256>` and recorded in the file tracker for Read-Before-Overwrite CAS. If the active model lacks support for the file's modality, `view` returns a non-fatal notice (`omitted: true`) without injecting an unsupported media block.
+Reads text or supported multimodal content from a file inside the workspace. Use `offset` and `limit` for text (including `.svg`) and `pages` for PDFs. `view` snapshots supported media into `<session-dir>/media/<sha256>` and records the file for Read-Before-Overwrite CAS.
+
+- Images: `image/png`, `image/jpeg`, `image/webp`, `image/gif`
+- Documents: `application/pdf`
+- Audio: `audio/wav`, `audio/mpeg`, `audio/mp4`, `audio/ogg`, `audio/flac`
+- Video: `video/mp4`, `video/webm`, `video/quicktime`, `video/mpeg`, `video/x-matroska`, `video/x-msvideo`
+
+If the active model lacks the modality, `view` returns a non-fatal notice (`omitted: true`). OpenAI and Codex do not accept inline video bytes: without a provider `file_id`, the model receives an omission placeholder instead.
 
 **Safety annotations:** `isReadOnly: true`, `isIdempotent: true`, `isDangerous: false`, `isOpenWorld: false`.
 
@@ -15,9 +22,9 @@ Reads text or supported multimodal content from a file inside the workspace. Sup
 | Parameter | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | `path` | string | Yes | File path relative to workspace root or absolute path inside the workspace. |
-| `offset` | integer | No | 1-based line number from which to start reading (default: 1). Ignored for images, PDFs, and audio. |
-| `limit` | integer | No | Maximum number of lines to return. Ignored for images, PDFs, and audio. Default 500; maximum 2,000 lines (32 KiB total; 2,048 bytes per line). |
-| `pages` | string | No | Optional page range for PDF files (e.g., `"1-10"` or `"3"`). Ignored for text, image, and audio files. |
+| `offset` | integer | No | 1-based first text line (default: 1). Ignored for media. |
+| `limit` | integer | No | Maximum number of text lines. Ignored for media. Default 500; maximum 2,000 lines (32 KiB total; 2,048 bytes per line). |
+| `pages` | string | No | Optional PDF page range (e.g., `"1-10"` or `"3"`). Ignored for all other formats. |
 
 ### Output fields
 
@@ -33,7 +40,7 @@ Reads text or supported multimodal content from a file inside the workspace. Sup
 | `mime_type` | string | No | MIME type when the viewed file is supported multimodal media. |
 | `byte_size` | integer (int64) | No | Byte size of the viewed media payload. |
 | `pages` | string | No | Normalized page range for viewed PDF files. |
-| `modality` | string | No | Media modality (`"image"`, `"pdf"`, or `"audio"`) when viewing multimodal files. |
+| `modality` | string | No | Media modality (`"image"`, `"pdf"`, `"audio"`, or `"video"`) when viewing multimodal files. |
 | `omitted` | boolean | No | `true` if media content was omitted because the active model lacks support for its modality. |
 
 ```json

@@ -4,7 +4,7 @@ kind: Tool
 metadata:
   name: view
   displayName: View File
-  description: Read the contents of a file from the workspace (text with line numbers, or images, PDFs, and audio for multimodal models).
+  description: Read the contents of a file from the workspace (text with line numbers, or images, PDFs, audio, and video for multimodal models). Audio formats include WAV, MP3, M4A, OGG, and FLAC; video formats include MP4, MOV, WebM, and MKV.
 spec:
   annotations:
     isReadOnly: true
@@ -20,13 +20,13 @@ spec:
         description: File path relative to the workspace root or an absolute path inside the workspace.
       offset:
         type: integer
-        description: 1-based line number from which to start reading. Ignored for images, PDFs, and audio.
+        description: 1-based line number from which to start reading. Ignored for images, PDFs, audio, and video.
       limit:
         type: integer
-        description: Maximum number of lines to return. Ignored for images, PDFs, and audio.
+        description: Maximum number of lines to return. Ignored for images, PDFs, audio, and video.
       pages:
         type: string
-        description: Optional page range for PDF files (e.g., "1-10" or "3"). Ignored for text, image, and audio files.
+        description: Optional page range for PDF files (e.g., "1-10" or "3"). Ignored for text, image, audio, and video files.
     required:
       - path
   outputSchema:
@@ -65,7 +65,7 @@ spec:
         description: Normalized page range for viewed PDF files.
       modality:
         type: string
-        description: Media modality ("image", "pdf", or "audio") when viewing multimodal files.
+        description: Media modality ("image", "pdf", "audio", or "video") when viewing multimodal files.
       omitted:
         type: boolean
         description: True if media content was omitted because the active model lacks support for its modality.

@@ -136,6 +136,7 @@ type ExecResult struct {
 	Status      string        `json:"status"`
 	Text        string        `json:"text"`
 	Annotations []Annotation  `json:"annotations,omitempty"`
+	Media       []Block       `json:"media,omitempty"`
 	Usage       *SessionUsage `json:"usage,omitempty"`
 	Changes     []FileChange  `json:"changes,omitempty"`
 	Error       string        `json:"error,omitempty"`

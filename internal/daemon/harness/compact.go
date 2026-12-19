@@ -81,6 +81,10 @@ func estimateTokens(s string) int {
 	return tokenizer.Estimate(s)
 }
 
+// videoTokenEstimate is the fixed token estimate for a video block, whose real
+// cost depends on duration and frame sampling the daemon does not decode.
+const videoTokenEstimate = 4096
+
 // estimateBlockTokens estimates token usage for an individual message block.
 func estimateBlockTokens(b message.Block) int {
 	if b == nil {
@@ -104,7 +108,9 @@ func estimateBlockTokens(b message.Block) int {
 
 		return 2048
 	case *message.AudioBlock:
-		return 1024
+		return 1024 + estimateTokens(blk.Transcript)
+	case *message.VideoBlock:
+		return videoTokenEstimate
 	default:
 		return estimateTokens(fmt.Sprint(blk))
 	}
@@ -542,7 +548,13 @@ func pruneCompactionHistory(history message.MessageList) message.MessageList {
 
 		for j, block := range content {
 			switch b := block.(type) {
-			case *message.ImageBlock, *message.DocumentBlock, *message.AudioBlock:
+			case *message.AudioBlock:
+				if strings.TrimSpace(b.Transcript) != "" {
+					content[j] = &message.TextBlock{Text: media.TranscriptPlaceholder(b.Transcript)}
+				} else {
+					content[j] = &message.TextBlock{Text: "[media omitted for compaction]"}
+				}
+			case *message.ImageBlock, *message.DocumentBlock, *message.VideoBlock:
 				content[j] = &message.TextBlock{Text: "[media omitted for compaction]"}
 			case *message.ToolReferenceBlock, *message.ToolDefinitionBlock:
 				content[j] = &message.TextBlock{Text: "[tool definition omitted for compaction]"}

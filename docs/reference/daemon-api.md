@@ -12,6 +12,20 @@ Daemon error responses use a JSON `api.Error` envelope. `message` describes the 
 {"kind":"conflict","code":"capability_mismatch","message":"The selected model does not support images.","details":{"model":"local/text","missing_modalities":["image"]}}
 ```
 
+## Message and chunk media
+
+`api.Block` uses `type: "video"` (`api.BlockVideo`) alongside `image`, `document` (PDF), and `audio`.
+The `media` descriptor carries `sha256`, `mime_type`, `byte_size`, optional `display_name` and `pages`,
+and the optional fields below. Events contain references, not inline bytes.
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Provider identifier. Within a message, merge deltas with the same type and non-empty ID. |
+| `transcript` | Assistant audio text. Append chunk deltas; the persisted message contains the final transcript. |
+| `thought` | `true` marks interim reasoning media rather than final output. |
+| `file_id` | Provider-uploaded file reference. |
+| `url` | Remote media URI. |
+
 ## Session Queue HTTP Endpoints
 
 | Method | Path | Description |

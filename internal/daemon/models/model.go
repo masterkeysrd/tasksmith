@@ -61,6 +61,22 @@ func (m Model) SupportsInputModality(mod string) bool {
 	return slices.Contains(m.Modalities.Input, mod)
 }
 
+// SupportsOutputModality reports whether the model can emit the given output
+// modality ("text", "image", "audio", ...). When Modalities.Output is nil
+// (unknown), it defaults to true, matching [Model.SupportsInputModality].
+func (m Model) SupportsOutputModality(mod string) bool {
+	if mod == "" || m.Modalities.Output == nil {
+		return true
+	}
+
+	return slices.Contains(m.Modalities.Output, mod)
+}
+
+// HasOutputModalities reports whether the model declares its output modalities.
+func (m Model) HasOutputModalities() bool {
+	return m.Modalities.Output != nil
+}
+
 // Clone returns a deep copy of m.
 func (m Model) Clone() Model {
 	m.Capabilities.Completion = ptr.Clone(m.Capabilities.Completion)

@@ -191,7 +191,7 @@ func FromAPIBlock(b api.Block) (message.Block, bool) {
 			Args: maps.Clone(b.ToolCall.Args),
 		}, true
 
-	case api.BlockImage, api.BlockDocument, api.BlockAudio:
+	case api.BlockImage, api.BlockDocument, api.BlockAudio, api.BlockVideo:
 		if b.Media == nil {
 			return nil, false
 		}
@@ -322,7 +322,7 @@ func ToAPIBlock(b message.Block) (api.Block, bool) {
 			},
 		}, true
 
-	case *message.ImageBlock, *message.DocumentBlock, *message.AudioBlock:
+	case *message.ImageBlock, *message.DocumentBlock, *message.AudioBlock, *message.VideoBlock:
 		desc, mod, ok := media.DescriptorFromBlock(v)
 		if !ok {
 			return api.Block{}, false
@@ -336,6 +336,8 @@ func ToAPIBlock(b message.Block) (api.Block, bool) {
 			blockType = api.BlockDocument
 		case media.ModalityAudio:
 			blockType = api.BlockAudio
+		case media.ModalityVideo:
+			blockType = api.BlockVideo
 		default:
 			return api.Block{}, false
 		}
@@ -690,6 +692,11 @@ func blocksBytes(blocks []api.Block) int {
 		n += len(block.Type) + len(block.Text) + len(block.Signature) + 32
 		if block.ToolCall != nil {
 			n += len(block.ToolCall.ID) + len(block.ToolCall.Name) + mapBytes(block.ToolCall.Args, 0)
+		}
+
+		if m := block.Media; m != nil {
+			n += len(m.SHA256) + len(m.MIMEType) + len(m.DisplayName) + len(m.Pages) +
+				len(m.ID) + len(m.Transcript) + len(m.FileID) + len(m.URL) + 32
 		}
 
 		for _, ann := range block.Annotations {

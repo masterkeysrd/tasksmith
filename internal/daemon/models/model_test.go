@@ -201,3 +201,34 @@ func TestMergeProfileWithUnknownCapabilities(t *testing.T) {
 		t.Fatal("embedding-only profile should support embedding")
 	}
 }
+
+func TestModelSupportsOutputModality(t *testing.T) {
+	unknown := models.Model{}
+	for _, mod := range []string{"text", "image", "audio", "video"} {
+		if !unknown.SupportsOutputModality(mod) {
+			t.Fatalf("unknown Modalities.Output should default to supported for %q", mod)
+		}
+	}
+
+	if unknown.HasOutputModalities() {
+		t.Fatal("unknown model should not report declared output modalities")
+	}
+
+	textOnly := models.Model{Modalities: models.Modalities{Output: []string{"text"}}}
+	if !textOnly.HasOutputModalities() {
+		t.Fatal("text-only model should report declared output modalities")
+	}
+
+	if !textOnly.SupportsOutputModality("text") || !textOnly.SupportsOutputModality("") {
+		t.Fatal("text-only model should support text output and empty modality")
+	}
+
+	if textOnly.SupportsOutputModality("image") || textOnly.SupportsOutputModality("audio") {
+		t.Fatal("text-only model must not support image or audio output")
+	}
+
+	multi := models.Model{Modalities: models.Modalities{Output: []string{"text", "image"}}}
+	if !multi.SupportsOutputModality("image") || multi.SupportsOutputModality("video") {
+		t.Fatal("multimodal output model should support image but not video")
+	}
+}

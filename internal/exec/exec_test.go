@@ -1205,6 +1205,83 @@ func assistantEntry(entryID, msgID string, blocks ...api.Block) api.Event {
 	}
 }
 
+func TestAssistantAudioTranscript(t *testing.T) {
+	d := newDaemon(t)
+	d.sends(t, "fresh-1")
+	audio := func(text string) api.Block {
+		return api.Block{
+			Type:  api.BlockAudio,
+			Media: &api.Media{ID: "voice", Transcript: text},
+		}
+	}
+
+	d.events(
+		chunkBlocks("a", audio("he")),
+		chunkBlocks("a", audio("llo")),
+		chunk("a", "hello"),
+		assistantEntry("1", "a", audio("hello world")),
+		assistantEntry("2", "b", audio("again"), api.Block{Type: api.BlockText, Text: "again"}),
+		chunkBlocks("c", api.Block{Type: api.BlockText, Text: "end"}, audio("end")),
+		assistantEntry("3", "c", audio("end")),
+		completed("fresh-1"),
+	)
+
+	got := d.run(t, exec.Options{Prompt: "talk", OutputFormat: exec.OutputText}, exec.ExitOK)
+	if got != "hello world\n\nagain\n\nend\n" {
+		t.Fatalf("unexpected transcript: %q", got)
+	}
+}
+
+func TestAssistantMediaOutput(t *testing.T) {
+	blocks := []api.Block{
+		{
+			Type:  api.BlockAudio,
+			Media: &api.Media{ID: "voice", Transcript: "hello"},
+		},
+		{
+			Type: api.BlockVideo,
+			Media: &api.Media{
+				MIMEType: "video/mp4",
+				Thought:  true,
+				FileID:   "clip",
+				URL:      "https://example.org/first",
+			},
+		},
+	}
+
+	for _, format := range []exec.OutputFormat{exec.OutputJSON, exec.OutputJSONL} {
+		t.Run(string(format), func(t *testing.T) {
+			d := newDaemon(t)
+			d.sends(t, "fresh-1")
+			event := chunkBlocks("a", blocks...)
+			d.events(event, assistantEntry("1", "a", blocks...), completed("fresh-1"))
+
+			got := d.run(t, exec.Options{Prompt: "talk", OutputFormat: format}, exec.ExitOK)
+			if format == exec.OutputJSONL {
+				var want bytes.Buffer
+				if err := api.WriteEvent(&want, event); err != nil {
+					t.Fatal(err)
+				}
+
+				if !strings.Contains(got, want.String()) {
+					t.Fatalf("missing unchanged event %s in %s", want.String(), got)
+				}
+			}
+
+			lines := strings.Split(strings.TrimSpace(got), "\n")
+
+			var res api.ExecResult
+			if err := json.Unmarshal([]byte(lines[len(lines)-1]), &res); err != nil {
+				t.Fatal(err)
+			}
+
+			if res.Text != "hello" || !reflect.DeepEqual(res.Media, blocks) {
+				t.Fatalf("unexpected media: %s", got)
+			}
+		})
+	}
+}
+
 func TestTextWriterCitationsFooter(t *testing.T) {
 	t.Run("live streaming with deduplicated citations", func(t *testing.T) {
 		d := newDaemon(t)

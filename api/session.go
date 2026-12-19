@@ -345,17 +345,28 @@ const (
 	BlockImage     BlockType = "image"
 	BlockDocument  BlockType = "document"
 	BlockAudio     BlockType = "audio"
+	BlockVideo     BlockType = "video"
 )
 
 // Media describes a content-addressed media payload stored under
 // <session-dir>/media/<sha256>. Raw binary or base64 bytes are never persisted
 // in checkpoints, timelines, or event frames.
+//
+// The optional ID, Transcript, Thought, FileID, and URL fields carry provider
+// metadata: ID correlates streamed audio chunks and OpenAI replay, Transcript
+// is the assistant audio transcript, Thought marks interim thought media,
+// FileID is a provider-uploaded file reference, and URL is a remote media URI.
 type Media struct {
 	SHA256      string `json:"sha256"`
 	MIMEType    string `json:"mime_type"`
 	ByteSize    int64  `json:"byte_size"`
 	DisplayName string `json:"display_name,omitempty"`
 	Pages       string `json:"pages,omitempty"`
+	ID          string `json:"id,omitempty"`
+	Transcript  string `json:"transcript,omitempty"`
+	Thought     bool   `json:"thought,omitempty"`
+	FileID      string `json:"file_id,omitempty"`
+	URL         string `json:"url,omitempty"`
 }
 
 // Extras keys persisted inside loom media block Extras maps so checkpoints and
@@ -365,6 +376,11 @@ const (
 	MediaExtraByteSize    = "tasksmith.media.byte_size"
 	MediaExtraDisplayName = "tasksmith.media.display_name"
 	MediaExtraPages       = "tasksmith.media.pages"
+)
+
+// Extras keys written by providers that checkpoints must keep intact.
+const (
+	MediaExtraThought = "thought"
 )
 
 // ToolCall represents a structured tool invocation block within an assistant message.

@@ -582,24 +582,15 @@ func (r *run) reconcile(id string) (bool, error) {
 			terminal = api.TurnStatusCanceled
 		}
 
-		if msg := entry.Message; msg != nil && msg.Role == api.RoleAssistant && id == r.sess.ID &&
-			r.opts.OutputFormat == OutputText {
-			text := messageText(msg)
-			if draft := r.tracker.streamed[msg.ID]; draft != nil {
-				text = strings.TrimPrefix(text, draft.String())
-			}
-
-			if err := r.w.delta(msg.ID, text); err != nil {
-				return false, err
-			}
-		}
-		r.handleEvent(
+		if r.handleEvent(
 			api.Event{
 				Topic:   topic,
 				Type:    api.EventEntryAdded,
 				Payload: api.EntryAddedEvent{SessionID: id, Entry: entry},
 			},
-		)
+		) {
+			return true, nil
+		}
 	}
 
 	if r.opts.Interactive() {
@@ -952,23 +943,12 @@ func (r *run) handleEvent(ev api.Event) bool {
 
 	isRoot := ev.Topic == api.SessionStreamTopic(r.sess.ID)
 	if isRoot {
-		r.tracker.observe(ev)
+		id, delta := r.tracker.observe(ev)
+		if err := r.w.delta(id, delta); err != nil {
+			r.lastStatus = api.ExecResultFailed
+			r.lastError = fmt.Sprintf("write assistant output: %v", err)
 
-		if r.opts.OutputFormat == OutputText {
-			switch p := ev.Payload.(type) {
-			case api.ChunkEvent:
-				for _, b := range p.Chunk.Content {
-					if b.Type == api.BlockText && b.Text != "" {
-						_ = r.w.delta(p.Chunk.ID, b.Text)
-					}
-				}
-			case api.EntryAddedEvent:
-				if p.Entry.Kind == api.TimelineKindCommand && p.Entry.Command != nil {
-					if out := strings.TrimRight(p.Entry.Command.Output, "\n"); out != "" {
-						_ = r.w.delta(p.Entry.ID, out)
-					}
-				}
-			}
+			return true
 		}
 	}
 
@@ -1370,6 +1350,7 @@ func (r *run) finish(code int) error {
 		Status:      r.lastStatus,
 		Text:        r.tracker.Text(),
 		Annotations: r.tracker.Annotations(),
+		Media:       r.tracker.Media(),
 		Error:       r.lastError,
 	}
 	if r.guardReason != "" && r.lastStatus == api.ExecResultNeedsInput {
@@ -1433,6 +1414,7 @@ func (r *run) fail(err error) error {
 			Status:      api.ExecResultFailed,
 			Text:        r.tracker.Text(),
 			Annotations: r.tracker.Annotations(),
+			Media:       r.tracker.Media(),
 			Error:       err.Error(),
 		})
 	}

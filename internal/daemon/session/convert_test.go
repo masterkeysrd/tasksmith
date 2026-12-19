@@ -225,3 +225,66 @@ func TestStructuredContentConversionFailure(t *testing.T) {
 		t.Fatalf("ToAPITimelineEntry = %v, want unsupported type error", entryErr)
 	}
 }
+
+func TestMediaBlockConversionRoundTripsVideoAndAudioMetadata(t *testing.T) {
+	sha := strings.Repeat("a", 64)
+	tests := []struct {
+		name  string
+		block api.Block
+	}{
+		{
+			name: "video",
+			block: api.Block{
+				Type:  api.BlockVideo,
+				Media: &api.Media{SHA256: sha, MIMEType: "video/mp4", ByteSize: 64, FileID: "file-1"},
+			},
+		},
+		{
+			name: "audio with transcript and thought",
+			block: api.Block{
+				Type: api.BlockAudio,
+				Media: &api.Media{
+					SHA256:     sha,
+					MIMEType:   "audio/pcm;rate=24000",
+					ByteSize:   64,
+					ID:         "audio_1",
+					Transcript: "hello",
+					Thought:    true,
+					URL:        "https://example.test/a",
+				},
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			blk, ok := session.FromAPIBlock(tc.block)
+			if !ok {
+				t.Fatalf("FromAPIBlock(%+v) rejected block", tc.block)
+			}
+
+			got, ok := session.ToAPIBlock(blk)
+			if !ok {
+				t.Fatalf("ToAPIBlock(%T) rejected block", blk)
+			}
+
+			if !reflect.DeepEqual(got, tc.block) {
+				t.Fatalf("round trip = %+v (media %+v), want %+v", got, got.Media, tc.block)
+			}
+
+			raw, err := json.Marshal(got)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			var decoded api.Block
+			if err := json.Unmarshal(raw, &decoded); err != nil {
+				t.Fatal(err)
+			}
+
+			if !reflect.DeepEqual(decoded, tc.block) {
+				t.Fatalf("json round trip = %+v, want %+v", decoded, tc.block)
+			}
+		})
+	}
+}

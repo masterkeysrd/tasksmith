@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -225,7 +226,7 @@ func (acc *conversationAccumulator) projectLocked() (history []uistate.Message, 
 					if call.ID != "" {
 						tools[call.ID] = part.Tool
 					}
-				case api.BlockImage, api.BlockDocument, api.BlockAudio:
+				case api.BlockImage, api.BlockDocument, api.BlockAudio, api.BlockVideo:
 					if block.Media == nil || len(message.Attachments) > 0 {
 						continue
 					}
@@ -351,7 +352,7 @@ func validateConversationBlock(block api.Block, partial bool) error {
 	switch block.Type {
 	case api.BlockText, api.BlockReasoning:
 		return nil
-	case api.BlockImage, api.BlockDocument, api.BlockAudio:
+	case api.BlockImage, api.BlockDocument, api.BlockAudio, api.BlockVideo:
 		if block.Media == nil {
 			return fmt.Errorf("conversation: %s block requires media descriptor", block.Type)
 		}
@@ -397,6 +398,32 @@ func (acc *conversationAccumulator) appendConversationBlock(blocks []api.Block, 
 
 			return blocks
 		}
+	}
+
+	if block.Media != nil {
+		delta := *block.Media
+		if delta.ID != "" {
+			for _, prev := range slices.Backward(blocks) {
+				m := prev.Media
+				if prev.Type != block.Type || m == nil || m.ID != delta.ID {
+					continue
+				}
+
+				m.Transcript += delta.Transcript
+				m.Thought = m.Thought || delta.Thought
+				m.SHA256 = cmp.Or(delta.SHA256, m.SHA256)
+				m.ByteSize = cmp.Or(delta.ByteSize, m.ByteSize)
+				m.MIMEType = cmp.Or(delta.MIMEType, m.MIMEType)
+				m.DisplayName = cmp.Or(delta.DisplayName, m.DisplayName)
+				m.Pages = cmp.Or(delta.Pages, m.Pages)
+				m.FileID = cmp.Or(delta.FileID, m.FileID)
+				m.URL = cmp.Or(delta.URL, m.URL)
+
+				return blocks
+			}
+		}
+
+		block.Media = &delta
 	}
 
 	if block.Type == api.BlockText {

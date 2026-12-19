@@ -88,6 +88,14 @@ func TestDetectMagicAndSVGTextPath(t *testing.T) {
 			wantMod:  ModalityAudio,
 		},
 		{
+			name:     "mp4 video",
+			filename: "clip.mp4",
+			data:     []byte("\x00\x00\x00\x20ftypisom"),
+			wantOK:   true,
+			wantMIME: "video/mp4",
+			wantMod:  ModalityVideo,
+		},
+		{
 			name:     "ogg",
 			filename: "clip.ogg",
 			data:     []byte("OggS\x00\x02"),
@@ -324,5 +332,78 @@ func TestStoreReadLRU(t *testing.T) {
 	large := read("large")
 	if s.size != 4 || s.entries[first] == nil || s.entries[second] != nil || s.entries[large] != nil {
 		t.Fatalf("cache size=%d, entries=%v", s.size, s.entries)
+	}
+}
+
+func TestDescriptorRoundTripPreservesProviderMetadata(t *testing.T) {
+	sha := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	tests := []struct {
+		name string
+		desc api.Media
+		mod  Modality
+	}{
+		{
+			name: "audio with replay metadata",
+			desc: api.Media{
+				SHA256:     sha,
+				MIMEType:   "audio/pcm;rate=24000",
+				ByteSize:   2048,
+				ID:         "audio_123",
+				Transcript: "hello there",
+				Thought:    true,
+			},
+			mod: ModalityAudio,
+		},
+		{
+			name: "video with file id",
+			desc: api.Media{
+				SHA256:   sha,
+				MIMEType: "video/mp4",
+				ByteSize: 4096,
+				FileID:   "file-abc",
+				URL:      "https://example.test/clip.mp4",
+			},
+			mod: ModalityVideo,
+		},
+		{
+			name: "remote image without content hash",
+			desc: api.Media{
+				MIMEType: "image/png",
+				URL:      "https://example.test/a.png",
+			},
+			mod: ModalityImage,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			blk, err := BlockFromDescriptor(tc.desc)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			got, mod, ok := DescriptorFromBlock(blk)
+			if !ok || mod != tc.mod {
+				t.Fatalf("DescriptorFromBlock = (%+v, %q, %v), want modality %q", got, mod, ok, tc.mod)
+			}
+
+			if got != tc.desc {
+				t.Fatalf("got descriptor %+v, want %+v", got, tc.desc)
+			}
+		})
+	}
+}
+
+func TestVideoSizeCap(t *testing.T) {
+	if err := CheckSize(ModalityVideo, MaxVideoBytes); err != nil {
+		t.Fatalf("CheckSize at cap: %v", err)
+	}
+
+	if err := CheckSize(ModalityVideo, MaxVideoBytes+1); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("CheckSize over cap = %v, want ErrTooLarge", err)
+	}
+
+	if MaxUploadBytes != MaxVideoBytes {
+		t.Fatalf("MaxUploadBytes = %d, want %d", MaxUploadBytes, MaxVideoBytes)
 	}
 }

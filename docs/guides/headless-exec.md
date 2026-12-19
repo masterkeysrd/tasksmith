@@ -42,8 +42,8 @@ terminal with neither prompt nor pipe, text input is a usage error (exit `2`), n
 
 | Format | Choose it when you want… | What arrives on stdout |
 | --- | --- | --- |
-| `text` (default) | A human-readable answer | Streamed assistant text or `!command` output. |
-| `json` | One result to parse after exit | A single object with session ID, status, text, and available usage/changes. |
+| `text` (default) | A human-readable answer | Streamed assistant text, audio transcripts, or `!command` output. |
+| `json` | One result to parse after exit | A single object with session ID, status, text, and available media blocks, usage, and changes. |
 | `jsonl` | Live events and tool progress | Newline-delimited JSON (NDJSON), one complete frame per line. |
 
 Diagnostics go to stderr. Don't merge stderr into stdout if a parser is reading the result.

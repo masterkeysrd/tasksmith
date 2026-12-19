@@ -408,6 +408,18 @@ func TestEstimateTokens(t *testing.T) {
 		t.Errorf("estimateBlockTokens(ToolCall) = %d, want > 0", got)
 	}
 
+	video := &message.VideoBlock{MIMEType: "video/mp4", Data: []byte("v")}
+	if got := messageCost(message.NewUser(video)); got < 1024 {
+		t.Errorf("estimateBlockTokens(VideoBlock) = %d, want a fixed media estimate", got)
+	}
+
+	silent := &message.AudioBlock{MIMEType: "audio/wav"}
+	spoken := &message.AudioBlock{MIMEType: "audio/wav", Transcript: strings.Repeat("word ", 200)}
+
+	if messageCost(message.NewUser(spoken)) <= messageCost(message.NewUser(silent)) {
+		t.Error("estimateBlockTokens(AudioBlock) must include transcript tokens")
+	}
+
 	// estimateMessageTokens
 	if got := messageCost(nil); got != 0 {
 		t.Errorf("messageCost(nil) = %d, want 0", got)

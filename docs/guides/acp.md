@@ -91,6 +91,10 @@ require("avante").setup({
 | Manage context | Run workspace slash commands on the daemon, or send `/compact` with optional focus instructions. |
 | Monitor a run | Watch context usage, priced usage in USD, session title, and activity time. |
 
+ACP v1 has no dedicated video prompt block. Mention a workspace video in text (`@video.mp4`)
+with a compatible model instead. Live and replayed assistant replies include media labels
+and any audio transcript as text. Interim media appear as thoughts.
+
 Permission prompts let you allow once, grant a displayed pattern for the session or project,
 or reject. Dismissing the prompt does **not** grant access. **Always reject** saves the
 shown pattern as a project deny rule. When the same request was already allowed once in the

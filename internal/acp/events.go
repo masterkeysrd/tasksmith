@@ -15,6 +15,7 @@ type translation struct {
 	cwd                             string
 	calls                           map[string]*api.ToolCall
 	streamedText, streamedReasoning int
+	streamedMedia                   map[mediaKey]string
 	journalOnly                     bool
 	childID                         string
 	idle                            *sdk.StateUpdateIdle
@@ -233,8 +234,61 @@ func (t *translation) plan(items []api.TodoItem) sdk.SessionUpdate {
 	}
 }
 
+type mediaKey struct {
+	kind api.BlockType
+	id   string
+}
+
+func (t *translation) media(b api.Block, streaming bool) (out []sdk.SessionUpdate) {
+	m := b.Media
+
+	key := mediaKey{kind: b.Type, id: m.ID}
+	if key.id == "" {
+		key.id = m.SHA256
+	}
+
+	previous, seen := t.streamedMedia[key]
+	if !seen {
+		label := string(b.Type)
+		if m.DisplayName != "" {
+			label += ": " + m.DisplayName
+		}
+
+		note := "[" + label + "]\n"
+		if m.Thought {
+			out = append(out, sdk.UpdateAgentThoughtText(note))
+		} else {
+			out = append(out, sdk.UpdateAgentMessageText(note))
+		}
+	}
+
+	text := m.Transcript
+
+	if streaming {
+		if t.streamedMedia == nil {
+			t.streamedMedia = make(map[mediaKey]string)
+		}
+
+		t.streamedMedia[key] = previous + text
+	} else if seen {
+		text = strings.TrimPrefix(text, previous)
+		delete(t.streamedMedia, key)
+	}
+
+	if b.Type == api.BlockAudio && text != "" {
+		out = append(out, sdk.UpdateAgentMessageText(text))
+	}
+
+	return out
+}
+
 func (t *translation) chunk(c api.Chunk) (out []sdk.SessionUpdate) {
 	for _, b := range c.Content {
+		if b.Media != nil {
+			out = append(out, t.media(b, true)...)
+			continue
+		}
+
 		if b.Text == "" {
 			continue
 		}
@@ -331,6 +385,11 @@ func (t *translation) entry(e api.TimelineEntry, replay bool) (out []sdk.Session
 			continue
 		}
 
+		if m.Role == api.RoleAssistant && b.Media != nil {
+			out = append(out, t.media(b, false)...)
+			continue
+		}
+
 		if !replay && m.Role == api.RoleAssistant {
 			switch b.Type {
 			case api.BlockText:
@@ -372,6 +431,7 @@ func (t *translation) entry(e api.TimelineEntry, replay bool) (out []sdk.Session
 			out = append(out, sdk.UpdateAgentMessage(sdk.ResourceLinkBlock(name, c.URL)))
 		}
 
+		t.streamedMedia = nil
 		t.streamedText = 0
 		t.streamedReasoning = 0
 	}

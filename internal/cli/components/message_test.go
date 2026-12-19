@@ -12,6 +12,30 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
+func TestMessageAssistantMedia(t *testing.T) {
+	render := renderComponent(t, testStore(t), 80)
+	msg := state.Message{Role: api.RoleAssistant}
+
+	for _, media := range []state.MediaPart{
+		{BlockType: api.BlockVideo, Media: api.Media{MIMEType: "video/mp4"}},
+		{BlockType: api.BlockImage, Media: api.Media{Thought: true}},
+		{BlockType: api.BlockAudio, Media: api.Media{Transcript: "Spoken reply"}},
+	} {
+		msg.Parts = append(msg.Parts, state.MessagePart{
+			ID:    string(media.BlockType),
+			Type:  state.PartMedia,
+			Media: &media,
+		})
+	}
+
+	got := render(Message.Props(MessageProps{Message: msg}))
+	for _, want := range []string{"video (video/mp4)", "thought image", "audio", "Spoken reply"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("missing %q in %q", want, got)
+		}
+	}
+}
+
 func TestMessageUserAndSystemLayouts(t *testing.T) {
 	for _, test := range []struct {
 		role     api.Role

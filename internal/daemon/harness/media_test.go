@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/masterkeysrd/loom/llm"
 	"github.com/masterkeysrd/loom/message"
@@ -333,7 +334,7 @@ func TestMediaIngressPassThroughAndErrors(t *testing.T) {
 
 	got := process(failingMediaStore{}, descriptor,
 		&message.AudioBlock{URL: "clip.wav"},
-		&message.VideoBlock{Data: []byte("video")},
+		&message.VideoBlock{FileID: "file-1"},
 		inline,
 		&message.ImageBlock{MIMEType: "image/png", Data: make([]byte, media.MaxImageBytes+1)},
 		&message.DocumentBlock{MIMEType: "text/plain", Data: []byte("notes")},
@@ -344,7 +345,7 @@ func TestMediaIngressPassThroughAndErrors(t *testing.T) {
 	if !ok ||
 		desc.SHA256 != strings.Repeat("b", 64) ||
 		got.Content[1].(*message.AudioBlock).URL != "clip.wav" ||
-		string(got.Content[2].(*message.VideoBlock).Data) != "video" {
+		got.Content[2].(*message.VideoBlock).FileID != "file-1" {
 		t.Fatal("descriptor, URL or video unexpectedly changed")
 	}
 
@@ -403,12 +404,57 @@ func TestHydrateMessagesForLLM(t *testing.T) {
 		}
 	})
 
-	t.Run("promotes tool media for openai, antigravity, and ollama", func(t *testing.T) {
-		for _, provider := range []string{"openai", "antigravity", "ollama"} {
-			t.Run(provider, func(t *testing.T) {
+	t.Run("preserves tool media for providers with native support", func(t *testing.T) {
+		for _, tc := range []struct {
+			name     string
+			provider string
+			modelID  models.ID
+		}{
+			{name: "antigravity gemini", provider: "antigravity", modelID: "antigravity/gemini-2.5-pro"},
+			{name: "ollama", provider: "ollama", modelID: "ollama/llava"},
+			{name: "codex", provider: "codex", modelID: "codex/gpt-5-codex"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
 				m := models.Model{
-					ID:           models.ID(provider + "/vision"),
-					ProviderType: provider,
+					ID:           tc.modelID,
+					ProviderType: tc.provider,
+					Modalities:   models.Modalities{Input: []string{"text", "image"}},
+				}
+				asst := &message.Assistant{Content: message.Content{&message.ToolCall{ID: "call-1", Name: "view"}}}
+				toolRes := &message.Tool{
+					ToolCallID: "call-1",
+					Name:       "view",
+					Content:    message.Content{&message.TextBlock{Text: "Viewed ui.png (image/png, 12 B)"}, blk},
+				}
+
+				got := modelMessages(t, store, m, []message.Message{message.NewUserText("view it"), asst, toolRes})
+				if len(got) != 3 {
+					t.Fatalf("len(Messages) = %d, want 3 (media kept inside tool message)", len(got))
+				}
+
+				gotImg, ok := got[2].GetContent()[1].(*message.ImageBlock)
+				if !ok || string(gotImg.Data) != string(pngBytes) {
+					t.Fatalf("expected hydrated *message.ImageBlock inside tool message, got %#v", got[2].GetContent())
+				}
+			})
+		}
+	})
+
+	t.Run("promotes tool media for providers without native support", func(t *testing.T) {
+		for _, tc := range []struct {
+			name     string
+			provider string
+			modelID  models.ID
+		}{
+			{name: "openai", provider: "openai", modelID: "openai/gpt-4o"},
+			{name: "antigravity claude", provider: "antigravity", modelID: "antigravity/claude-sonnet-5-5"},
+			{name: "claudecode", provider: "claudecode", modelID: "claudecode/claude-sonnet-5-5"},
+			{name: "github-copilot", provider: "github-copilot", modelID: "github-copilot/gpt-5"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				m := models.Model{
+					ID:           tc.modelID,
+					ProviderType: tc.provider,
 					Modalities:   models.Modalities{Input: []string{"text", "image"}},
 				}
 				asst := &message.Assistant{Content: message.Content{&message.ToolCall{ID: "call-1", Name: "view"}}}
@@ -425,7 +471,7 @@ func TestHydrateMessagesForLLM(t *testing.T) {
 
 				for _, b := range got[2].GetContent() {
 					if _, isImg := b.(*message.ImageBlock); isImg {
-						t.Fatalf("provider %q kept *message.ImageBlock inside tool message", provider)
+						t.Fatalf("provider %q kept *message.ImageBlock inside tool message", tc.provider)
 					}
 				}
 
@@ -523,4 +569,215 @@ func TestHydrateMessagesForLLM(t *testing.T) {
 			t.Fatalf("hydrated PDF bytes = %q, want %q", doc.Data, pdfBytes)
 		}
 	})
+}
+
+func TestHydrateAssistantAndVideoReplayPolicy(t *testing.T) {
+	store, err := media.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	openai := models.Model{
+		ID:           "openai/gpt",
+		ProviderType: "openai",
+		Modalities:   models.Modalities{Input: []string{"text", "image", "audio", "video"}},
+	}
+	future := time.Now().Add(time.Hour).Unix()
+	past := time.Now().Add(-time.Hour).Unix()
+
+	assistantContent := func(blocks ...message.Block) []message.Message {
+		return []message.Message{message.NewUserText("hi"), &message.Assistant{Content: blocks}}
+	}
+
+	t.Run("keeps live audio id and degrades expired audio to transcript", func(t *testing.T) {
+		live := &message.AudioBlock{
+			ID:         "audio_live",
+			MIMEType:   "audio/pcm;rate=24000",
+			Transcript: "live words",
+			Extras:     map[string]any{media.ExtraAudioExpiresAt: future},
+		}
+		expired := &message.AudioBlock{
+			ID:         "audio_old",
+			MIMEType:   "audio/pcm;rate=24000",
+			Transcript: "old words",
+			Extras:     map[string]any{media.ExtraAudioExpiresAt: past},
+		}
+		silent := &message.AudioBlock{MIMEType: "audio/pcm;rate=24000"}
+
+		got := modelMessages(t, store, openai, assistantContent(live, expired, silent))
+		content := got[1].GetContent()
+
+		kept, ok := content[0].(*message.AudioBlock)
+		if !ok || kept.ID != "audio_live" {
+			t.Fatalf("live audio block = %#v, want kept AudioBlock", content[0])
+		}
+
+		if tb, ok := content[1].(*message.TextBlock); !ok || tb.Text != "old words" {
+			t.Fatalf("expired audio block = %#v, want transcript text", content[1])
+		}
+
+		if tb, ok := content[2].(*message.TextBlock); !ok || !strings.Contains(tb.Text, "audio output omitted") {
+			t.Fatalf("silent audio block = %#v, want omitted placeholder", content[2])
+		}
+	})
+
+	t.Run("degrades assistant generated images and video for openai", func(t *testing.T) {
+		image := &message.ImageBlock{MIMEType: "image/png", Data: []byte("\x89PNG\r\n\x1a\n")}
+		video := &message.VideoBlock{MIMEType: "video/mp4", Data: []byte("video")}
+
+		got := modelMessages(t, store, openai, assistantContent(image, video))
+		for i, blk := range got[1].GetContent() {
+			if _, ok := blk.(*message.TextBlock); !ok {
+				t.Fatalf("assistant block %d = %T, want TextBlock placeholder", i, blk)
+			}
+		}
+	})
+
+	t.Run("openai video requires an uploaded file id", func(t *testing.T) {
+		inline := &message.VideoBlock{MIMEType: "video/mp4", Data: []byte("video")}
+		uploaded := &message.VideoBlock{MIMEType: "video/mp4", FileID: "file-1"}
+
+		got := modelMessages(t, store, openai, []message.Message{message.NewUser(inline, uploaded)})
+		content := got[0].GetContent()
+
+		if _, ok := content[0].(*message.TextBlock); !ok {
+			t.Fatalf("inline video = %T, want TextBlock placeholder", content[0])
+		}
+
+		if v, ok := content[1].(*message.VideoBlock); !ok || v.FileID != "file-1" {
+			t.Fatalf("uploaded video = %#v, want kept VideoBlock", content[1])
+		}
+	})
+
+	t.Run("unsupported audio falls back to transcript", func(t *testing.T) {
+		textOnly := models.Model{
+			ID:           "anthropic/text-only",
+			ProviderType: "anthropic",
+			Modalities:   models.Modalities{Input: []string{"text"}},
+		}
+		audio := &message.AudioBlock{ID: "a1", MIMEType: "audio/pcm;rate=24000", Transcript: "spoken"}
+
+		got := modelMessages(t, store, textOnly, assistantContent(audio))
+
+		tb, ok := got[1].GetContent()[0].(*message.TextBlock)
+		if !ok || tb.Text != "[Audio transcript]: spoken" {
+			t.Fatalf("audio fallback = %#v", got[1].GetContent()[0])
+		}
+	})
+}
+
+func TestActiveModalitiesIgnoresAssistantMedia(t *testing.T) {
+	image := &message.ImageBlock{MIMEType: "image/png", Extras: map[string]any{media.ExtraSHA256: "x"}}
+	video := &message.VideoBlock{MIMEType: "video/mp4", Extras: map[string]any{media.ExtraSHA256: "y"}}
+	st := harness.State{
+		Messages: []message.Message{
+			&message.Assistant{Content: message.Content{image}},
+			message.NewUser(video),
+		},
+	}
+
+	got := st.ActiveModalities()
+	if len(got) != 1 || got[0] != media.ModalityVideo {
+		t.Fatalf("ActiveModalities = %v, want [video]", got)
+	}
+}
+
+func TestStreamedAudioChunksStripBytesAndPersistOnce(t *testing.T) {
+	store, err := media.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	pcm := []byte("0123456789abcdef")
+	provider := &fakeProvider{
+		stepHandler: func(_ context.Context, _ *llm.Request, _ int) ([]message.AssistantChunk, error) {
+			return []message.AssistantChunk{
+				{
+					Content: message.Content{
+						&message.AudioBlock{
+							ID:         "a1",
+							MIMEType:   "audio/pcm;rate=24000",
+							Data:       pcm[:8],
+							Transcript: "he",
+						},
+					},
+				},
+				{
+					Content: message.Content{
+						&message.AudioBlock{ID: "a1", Data: pcm[8:], Transcript: "llo"},
+					},
+					Done: true,
+				},
+			}, nil
+		},
+	}
+
+	_, reg, perms := newTestToolsRegistry(t)
+	h := newStreamHarness(t, openTestSQLite(t), reg, perms, provider)
+
+	err = h.Configure(harness.NodeOptions{
+		Model:     newTestModel(t, provider),
+		ModelInfo: models.Model{ID: "test/audio"},
+		Limits:    models.Limits{Context: 128000, Output: 2048},
+		Tools:     reg,
+		Media:     store,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var transcripts []string
+
+	var completed *message.Assistant
+
+	for ev, err := range h.Stream(t.Context(), harness.Input{Message: message.NewUserText("speak")}) {
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		switch val := ev.(type) {
+		case *message.AssistantChunk:
+			for _, blk := range val.Content {
+				audio, ok := blk.(*message.AudioBlock)
+				if !ok {
+					continue
+				}
+
+				if len(audio.Data) != 0 {
+					t.Fatalf("streamed audio chunk kept %d raw bytes", len(audio.Data))
+				}
+
+				if audio.ID != "a1" {
+					t.Fatalf("streamed audio chunk id = %q, want a1", audio.ID)
+				}
+
+				transcripts = append(transcripts, audio.Transcript)
+			}
+		case harness.Completed:
+			completed, _ = val.Message.(*message.Assistant)
+		}
+	}
+
+	if strings.Join(transcripts, "") != "hello" {
+		t.Fatalf("streamed transcript deltas = %v, want he+llo", transcripts)
+	}
+
+	if completed == nil || len(completed.Content) != 1 {
+		t.Fatalf("completed message = %#v, want one aggregated audio block", completed)
+	}
+
+	desc, mod, ok := media.DescriptorFromBlock(completed.Content[0])
+	if !ok || mod != media.ModalityAudio {
+		t.Fatalf("completed block = %#v, want audio descriptor", completed.Content[0])
+	}
+
+	if desc.ID != "a1" || desc.Transcript != "hello" || desc.MIMEType != "audio/pcm;rate=24000" ||
+		desc.ByteSize != int64(len(pcm)) {
+		t.Fatalf("completed descriptor = %+v", desc)
+	}
+
+	stored, err := store.Read(desc.SHA256)
+	if err != nil || !bytes.Equal(stored, pcm) {
+		t.Fatalf("stored audio = %q (%v), want full aggregated pcm", stored, err)
+	}
 }

@@ -48,11 +48,11 @@ type ViewRequest struct {
 	Path string `json:"path"`
 
 	// Offset is the 1-based line number from which to start reading. Defaults to 1.
-	// Ignored for images, PDFs, and audio.
+	// Ignored for images, PDFs, audio, and video.
 	Offset int `json:"offset,omitempty"`
 
 	// Limit is the maximum number of lines to return. Defaults to DefaultViewLimit (2000).
-	// Ignored for images, PDFs, and audio.
+	// Ignored for images, PDFs, audio, and video.
 	Limit int `json:"limit,omitempty"`
 
 	// Pages specifies an optional page range for PDF files (e.g. "1-10" or "3").

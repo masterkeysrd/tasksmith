@@ -1927,7 +1927,7 @@ func (s *Session) UploadMedia(ctx context.Context, mimeType, filename string, da
 	info, ok := media.Detect(filename, data)
 	if !ok {
 		if mod, mok := media.ModalityForMIME(mimeType); mok {
-			info = media.Info{Modality: mod, MIMEType: media.CanonicalMIME(mimeType)}
+			info = media.Info{Modality: mod, MIMEType: media.CanonicalMIMEWithParams(mimeType)}
 			ok = true
 		}
 	}

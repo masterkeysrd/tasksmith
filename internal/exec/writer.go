@@ -15,7 +15,9 @@ import (
 // of the same ID so the reported text is always the persisted one.
 type turnTracker struct {
 	// streamed holds the merged text of still-streaming assistant drafts.
-	streamed map[string]*strings.Builder
+	streamed      map[string]*replyText
+	streamedMedia map[string][]api.Block
+	media         []api.Block
 	// streamedAnns holds annotations accumulated on still-streaming drafts.
 	streamedAnns map[string][]api.Annotation
 	// order preserves the order drafts first appeared.
@@ -31,77 +33,95 @@ type turnTracker struct {
 
 func newTurnTracker() *turnTracker {
 	return &turnTracker{
-		streamed:     make(map[string]*strings.Builder),
-		streamedAnns: make(map[string][]api.Annotation),
+		streamed:      make(map[string]*replyText),
+		streamedMedia: make(map[string][]api.Block),
+		streamedAnns:  make(map[string][]api.Annotation),
 	}
 }
 
 // observe folds one daemon event into the tracker.
-func (t *turnTracker) observe(ev api.Event) {
+func (t *turnTracker) observe(ev api.Event) (id, delta string) {
 	switch p := ev.Payload.(type) {
 	case api.ChunkEvent:
 		t.addChunk(p.Chunk)
+
+		return p.Chunk.ID, t.streamed[p.Chunk.ID].appendBlocks(p.Chunk.Content)
 	case api.EntryAddedEvent:
 		if p.Entry.Kind == api.TimelineKindCommand && p.Entry.Command != nil {
-			if out := strings.TrimRight(p.Entry.Command.Output, "\n"); out != "" {
-				t.texts = append(t.texts, out)
+			delta = strings.TrimRight(p.Entry.Command.Output, "\n")
+			if delta != "" {
+				t.texts = append(t.texts, delta)
 			}
 
-			return
-		}
-
-		// Non-message timeline entries (including TimelineKindSubagentCompleted
-		// and TimelineKindTaskCompleted) pass through verbatim in JSONL mode and
-		// are intentionally omitted from text/json final-answer accumulation.
-		if p.Entry.Kind != api.TimelineKindMessage || p.Entry.Message == nil {
-			return
+			return p.Entry.ID, delta
 		}
 
 		msg := p.Entry.Message
-		if msg.Role != api.RoleAssistant {
-			return
+		if p.Entry.Kind != api.TimelineKindMessage ||
+			msg == nil ||
+			msg.Role != api.RoleAssistant {
+			return "", ""
 		}
 
 		t.confirmed = true
-		if text := messageText(msg); text != "" {
-			t.texts = append(t.texts, text)
+		id = msg.ID
+		var final replyText
+
+		delta = final.appendBlocks(msg.Content)
+		if delta != "" {
+			t.texts = append(t.texts, delta)
 		}
 
-		if anns := messageAnnotations(msg); len(anns) > 0 {
-			t.annotations = append(t.annotations, anns...)
+		if t.streamed[id] == nil && len(t.order) == 1 {
+			id = t.order[0]
 		}
-		delete(t.streamed, msg.ID)
-		delete(t.streamedAnns, msg.ID)
-		t.order = slices.DeleteFunc(t.order, func(id string) bool { return id == msg.ID })
+
+		if draft := t.streamed[id]; draft != nil {
+			delta = strings.TrimPrefix(delta, draft.String())
+		}
+
+		t.annotations = append(t.annotations, messageAnnotations(msg)...)
+		for _, b := range msg.Content {
+			if b.Media != nil {
+				t.media = append(t.media, b)
+			}
+		}
+
+		delete(t.streamedMedia, id)
+		delete(t.streamed, id)
+		delete(t.streamedAnns, id)
+		t.order = slices.DeleteFunc(t.order, func(other string) bool { return other == id })
 	}
+
+	return id, delta
 }
 
 // addChunk merges an incremental assistant delta into its draft.
 func (t *turnTracker) addChunk(chunk api.Chunk) {
+	id := chunk.ID
+	if t.streamed[id] == nil {
+		t.streamed[id] = &replyText{}
+		t.order = append(t.order, id)
+	}
+
 	for _, b := range chunk.Content {
-		if b.Type != api.BlockText {
-			continue
+		if b.Media != nil {
+			t.streamedMedia[id] = append(t.streamedMedia[id], b)
 		}
 
-		if b.Text == "" && len(b.Annotations) == 0 {
-			continue
-		}
-
-		sb, ok := t.streamed[chunk.ID]
-		if !ok {
-			sb = &strings.Builder{}
-			t.streamed[chunk.ID] = sb
-			t.order = append(t.order, chunk.ID)
-		}
-
-		if b.Text != "" {
-			sb.WriteString(b.Text)
-		}
-
-		if len(b.Annotations) > 0 {
-			t.streamedAnns[chunk.ID] = append(t.streamedAnns[chunk.ID], api.CloneAnnotations(b.Annotations)...)
+		if b.Type == api.BlockText && len(b.Annotations) > 0 {
+			t.streamedAnns[id] = append(t.streamedAnns[id], api.CloneAnnotations(b.Annotations)...)
 		}
 	}
+}
+
+func (t *turnTracker) Media() []api.Block {
+	out := t.media
+	for _, id := range t.order {
+		out = append(out, t.streamedMedia[id]...)
+	}
+
+	return out
 }
 
 // Text returns the run's assistant output: the persisted messages when any
@@ -144,18 +164,46 @@ func (t *turnTracker) Annotations() []api.Annotation {
 	return api.CloneAnnotations(out)
 }
 
-// messageText joins the text blocks of a persisted message.
-func messageText(msg *api.Message) string {
-	var b strings.Builder
+type replyText struct {
+	strings.Builder
+	source    api.BlockType
+	unmatched int
+}
 
-	for _, block := range msg.Content {
-		if block.Type != api.BlockText {
+func (r *replyText) appendBlocks(blocks []api.Block) string {
+	start := r.Len()
+
+	for _, block := range blocks {
+		var text string
+
+		switch block.Type {
+		case api.BlockText:
+			text = block.Text
+		case api.BlockAudio:
+			if block.Media != nil {
+				text = block.Media.Transcript
+			}
+		}
+
+		if text == "" {
 			continue
 		}
-		b.WriteString(block.Text)
+
+		if r.source != block.Type {
+			pending := r.String()[r.unmatched:]
+			if strings.HasPrefix(pending, text) {
+				r.unmatched += len(text)
+				continue
+			}
+
+			r.source = block.Type
+			r.unmatched = r.Len()
+		}
+
+		r.WriteString(text)
 	}
 
-	return b.String()
+	return r.String()[start:]
 }
 
 // messageAnnotations collects annotations from the text blocks of a persisted message.

@@ -77,6 +77,8 @@ func viewContent(o api.ViewOutput) message.Content {
 		content = append(content, &message.DocumentBlock{MIMEType: o.MimeType, Extras: extras})
 	case "audio":
 		content = append(content, &message.AudioBlock{MIMEType: o.MimeType, Extras: extras})
+	case "video":
+		content = append(content, &message.VideoBlock{MIMEType: o.MimeType, Extras: extras})
 	}
 
 	return content

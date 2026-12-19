@@ -181,7 +181,7 @@ func (s *Session) sendWithUserIntent(ctx context.Context, req api.SendRequest, u
 	for i, b := range req.Blocks {
 		switch b.Type {
 		case api.BlockText:
-		case api.BlockImage, api.BlockDocument, api.BlockAudio:
+		case api.BlockImage, api.BlockDocument, api.BlockAudio, api.BlockVideo:
 			if b.Media == nil {
 				return fmt.Errorf("%w: invalid or unsupported block %d of type %q", ErrInvalidConfig, i, b.Type)
 			}

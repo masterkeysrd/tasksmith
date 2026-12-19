@@ -151,3 +151,55 @@ func TestCanonicalAndKindFor(t *testing.T) {
 		t.Fatal("expected image/svg+xml not to be classified as media")
 	}
 }
+
+func TestVideoAndStreamableAudioMIMEs(t *testing.T) {
+	tests := []struct {
+		mime     string
+		want     Kind
+		canon    string
+		wantKind bool
+	}{
+		{mime: "video/mp4", want: KindVideo, canon: "video/mp4", wantKind: true},
+		{mime: "video/webm", want: KindVideo, canon: "video/webm", wantKind: true},
+		{mime: "video/quicktime", want: KindVideo, canon: "video/quicktime", wantKind: true},
+		{mime: "video/mpeg", want: KindVideo, canon: "video/mpeg", wantKind: true},
+		{mime: "video/x-matroska", want: KindVideo, canon: "video/x-matroska", wantKind: true},
+		{mime: "video/avi", want: KindVideo, canon: "video/x-msvideo", wantKind: true},
+		{mime: "video/x-msvideo", want: KindVideo, canon: "video/x-msvideo", wantKind: true},
+		{mime: "audio/pcm;rate=24000", want: KindAudio, canon: "audio/pcm", wantKind: true},
+		{mime: "audio/L16", want: KindAudio, canon: "audio/l16", wantKind: true},
+		{mime: "audio/opus", want: KindAudio, canon: "audio/opus", wantKind: true},
+		{mime: "audio/aac", want: KindAudio, canon: "audio/aac", wantKind: true},
+		{mime: "audio/mpeg", want: KindAudio, canon: "audio/mpeg", wantKind: true},
+		{mime: "video/x-flv", canon: "video/x-flv"},
+	}
+
+	for _, tc := range tests {
+		kind, ok := KindFor(tc.mime)
+		if ok != tc.wantKind || kind != tc.want {
+			t.Fatalf("KindFor(%q) = (%q, %v), want (%q, %v)", tc.mime, kind, ok, tc.want, tc.wantKind)
+		}
+
+		if got := Canonical(tc.mime); got != tc.canon {
+			t.Fatalf("Canonical(%q) = %q, want %q", tc.mime, got, tc.canon)
+		}
+	}
+}
+
+func TestCanonicalWithParamsKeepsSampleRate(t *testing.T) {
+	tests := map[string]string{
+		"audio/pcm;rate=24000":        "audio/pcm;rate=24000",
+		" Audio/PCM ; Rate=24000 ":    "audio/pcm;rate=24000",
+		"audio/l16; rate=16000; ch=1": "audio/l16;rate=16000;ch=1",
+		"audio/wave":                  "audio/wav",
+		"audio/pcm;":                  "audio/pcm",
+		"image/jpg":                   "image/jpeg",
+		"video/avi;codec=xvid":        "video/x-msvideo;codec=xvid",
+	}
+
+	for in, want := range tests {
+		if got := CanonicalWithParams(in); got != want {
+			t.Fatalf("CanonicalWithParams(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

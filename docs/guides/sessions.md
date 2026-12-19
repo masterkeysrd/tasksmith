@@ -4,6 +4,15 @@ Pick up a conversation where you left off, try a different approach without chan
 and inspect the files, processes, and usage associated with the work. The daemon persists session
 journals across terminal restarts automatically.
 
+## Attach media to a prompt
+
+Mention a workspace file, for example `Describe what changes in @video.mp4`.
+The terminal and `tasksmith exec` accept images, PDFs, audio, and video with a compatible model.
+For [supported formats and provider limits](../reference/tools/filesystem.md#view), check the `view` reference.
+
+The terminal shows the transcript below an assistant audio label when available.
+A `thought` prefix marks interim media, not the final answer.
+
 ## Resume a previous session
 
 For the workspace's most recently updated **top-level** session (including forks), run:

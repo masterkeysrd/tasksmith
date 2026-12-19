@@ -1804,6 +1804,39 @@ func TestChunkFinalization(t *testing.T) {
 	}
 }
 
+func TestAssistantMediaUpdates(t *testing.T) {
+	audio := func(text string) api.Block {
+		return api.Block{
+			Type:  api.BlockAudio,
+			Media: &api.Media{ID: "voice", Transcript: text},
+		}
+	}
+	video := api.Block{
+		Type:  api.BlockVideo,
+		Media: &api.Media{DisplayName: "clip.mp4"},
+	}
+	image := api.Block{
+		Type:  api.BlockImage,
+		Media: &api.Media{Thought: true},
+	}
+	entry := message(api.RoleAssistant, image, video, audio("hello world"))
+	f := newFixture(t, func(mux *http.ServeMux) {
+		serveJSON(mux, "/v1/sessions/s/timeline", []api.TimelineEntry{entry})
+	})
+	f.open(sdk.ClientCapabilities{})
+
+	s, done := f.start()
+	f.event(s, chunk(image, video, audio("he")))
+	f.event(s, chunk(audio("llo")))
+	f.event(s, added(entry))
+	f.finish(s, done)
+
+	notes := []string{"thought:[image]\n", "text:[video: clip.mp4]\n", "text:[audio]\n"}
+	f.chunks(append(notes, "text:he", "text:llo", "text: world")...)
+	f.load()
+	f.chunks(append(notes, "text:hello world")...)
+}
+
 func TestAssistantCitations(t *testing.T) {
 	named := api.Annotation{
 		Type:  api.AnnotationCitation,

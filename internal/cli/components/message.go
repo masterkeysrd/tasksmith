@@ -218,9 +218,20 @@ func messageParts(message state.Message, sheet *MessageStyles) []kx.Node {
 				}
 				label = fmt.Sprintf("%s (%s)", label, meta)
 			}
-			node = ui.Box(ui.BoxProps{Key: part.ID, Style: sheet.Media},
-				icon.FileIcon.Props(icon.FileIconProps{Path: part.Media.Media.DisplayName}),
-				ui.Span.Style(sheet.MediaLabel, kx.Text(label)),
+
+			media := part.Media.Media
+			if media.Thought {
+				label = "thought " + label
+			}
+
+			node = ui.Box(ui.BoxProps{Key: part.ID, Style: sheet.Part},
+				ui.Box.Style(sheet.Media,
+					icon.FileIcon.Props(icon.FileIconProps{Path: media.DisplayName}),
+					ui.Span.Style(sheet.MediaLabel, kx.Text(label)),
+				),
+				kx.If(part.Media.BlockType == api.BlockAudio && media.Transcript != "", func() kx.Node {
+					return ui.Span.Style(sheet.SystemText, kx.Text(media.Transcript))
+				}),
 			)
 		default:
 			node = ui.Span(ui.SpanProps{Key: part.ID, Style: sheet.Error},

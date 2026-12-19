@@ -876,13 +876,15 @@ func (s State) HasPendingToolCalls() bool {
 }
 
 // ActiveModalities returns the sorted, deduplicated set of non-text input
-// modalities ("image", "pdf", "audio") currently present in State.Messages
-// (post-compaction live context).
+// modalities ("image", "pdf", "audio", "video") currently present in
+// State.Messages (post-compaction live context). Assistant messages are
+// skipped because model-generated media is output, not input the next model
+// must accept.
 func (s State) ActiveModalities() []media.Modality {
 	seen := make(map[media.Modality]struct{}, 3)
 
 	for _, msg := range s.Messages {
-		if msg == nil {
+		if msg == nil || msg.Role() == message.RoleAssistant {
 			continue
 		}
 

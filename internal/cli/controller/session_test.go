@@ -1303,6 +1303,55 @@ func TestUploadRetryRetainsStagedMedia(t *testing.T) {
 	}
 }
 
+func TestSendStagedVideo(t *testing.T) {
+	st := testStore(t)
+	sent := make(chan api.SendRequest, 1)
+	setupNavigationClient(t, st, func(r *http.Request) (*http.Response, error) {
+		body := `{}`
+
+		switch r.URL.Path {
+		case "/v1/sessions/s/media":
+			data, err := io.ReadAll(r.Body)
+			if err != nil ||
+				string(data) != "clip" ||
+				r.Header.Get("Content-Type") != "video/mp4" ||
+				r.URL.Query().Get("filename") != "video.mp4" {
+				t.Errorf("unexpected upload: %s %v %q: %v", r.URL, r.Header, data, err)
+			}
+
+			body = `{"sha256":"uploaded","mime_type":"video/mp4"}`
+		case "/v1/sessions/s/send":
+			var req api.SendRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				return nil, err
+			}
+
+			sent <- req
+		}
+
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})
+	st.SetSession(&api.Session{ID: "s"})
+
+	att, err := st.StageClipboardMedia("@video.mp4", []byte("clip"), "video/mp4", "video.mp4")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	st.Send(att.Ref, att)
+
+	select {
+	case req := <-sent:
+		if len(req.Attachments) != 1 ||
+			req.Attachments[0].Target != "uploaded" ||
+			req.Attachments[0].Media.MIMEType != "video/mp4" {
+			t.Fatalf("unexpected media: %+v", req.Attachments)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("video not sent")
+	}
+}
+
 func TestNewDraftCancelsPendingCreation(t *testing.T) {
 	st := testStore(t)
 

@@ -157,6 +157,59 @@ func TestWriteEventVerbatim(t *testing.T) {
 	}
 }
 
+func TestWriteEventRoundTripsVideoAndAudioMedia(t *testing.T) {
+	sha := strings.Repeat("a", 64)
+	ev := Event{
+		Type:  EventChunk,
+		Topic: SessionStreamTopic("sess-1"),
+		Payload: ChunkEvent{
+			SessionID: "sess-1",
+			Chunk: Chunk{
+				ID: "chunk-1",
+				Content: []Block{
+					{
+						Type:  BlockVideo,
+						Media: &Media{SHA256: sha, MIMEType: "video/mp4", ByteSize: 9, FileID: "file-1"},
+					},
+					{
+						Type: BlockAudio,
+						Media: &Media{
+							MIMEType:   "audio/pcm;rate=24000",
+							ID:         "audio_1",
+							Transcript: "hello",
+							Thought:    true,
+							URL:        "https://example.test/a",
+						},
+					},
+				},
+			},
+		},
+	}
+
+	var buf bytes.Buffer
+	if err := WriteEvent(&buf, ev); err != nil {
+		t.Fatalf("WriteEvent: %v", err)
+	}
+
+	back, err := NewExecFrameReader(bytes.NewReader(buf.Bytes())).NextEvent()
+	if err != nil {
+		t.Fatalf("NextEvent: %v", err)
+	}
+
+	if !reflect.DeepEqual(back, ev) {
+		t.Fatalf("event round trip = %#v, want %#v", back, ev)
+	}
+
+	var again bytes.Buffer
+	if err := WriteEvent(&again, back); err != nil {
+		t.Fatalf("WriteEvent(back): %v", err)
+	}
+
+	if !bytes.Equal(buf.Bytes(), again.Bytes()) {
+		t.Fatalf("re-encoded event differs:\n%s\n%s", buf.Bytes(), again.Bytes())
+	}
+}
+
 func TestExecHeaderAndCommandResultFraming(t *testing.T) {
 	var buf bytes.Buffer
 

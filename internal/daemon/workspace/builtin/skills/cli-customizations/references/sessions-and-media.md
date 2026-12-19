@@ -31,7 +31,8 @@
 
 ## Multimodal attachments & model-switch checks
 
-- **`@<path>` media mentions** (REPL and `tasksmith exec`): attach supported images (`.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`), PDFs (`.pdf`), and audio (`.wav`, `.mp3`, `.m4a`, `.ogg`, `.flac`), snapshotting payloads into content-addressed storage under `<session-dir>/media/<sha256>`. `.svg` files remain on the UTF-8 text path.
+- **`@<path>` media mentions** (REPL and `tasksmith exec`): attach supported images (`.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`), PDFs (`.pdf`), audio (`.wav`, `.mp3`, `.m4a`, `.ogg`, `.flac`), and video (for example `@video.mp4` or `@clip.webm`), snapshotting payloads into content-addressed storage under `<session-dir>/media/<sha256>`. `.svg` files remain on the UTF-8 text path.
+- **Assistant replies**: the REPL labels interim media as `thought` and displays audio transcripts. ACP v1 accepts image and audio prompt blocks, not video blocks; use a workspace `@video.mp4` mention in text instead. ACP shows media notes and transcripts live and on replay.
 - **Clipboard image paste (`Ctrl+V` / `Alt+V`)**: in the REPL composer, pastes clipboard images as inline `[Image #N]` pills uploaded on submit; deleting the `[Image #N]` token detaches the image.
 - **Capability-mismatch guard on model switch**:
   - When active post-compaction messages contain media modalities unsupported by the target model (`capability_mismatch`), the REPL opens a confirmation prompt (`Switch anyway` retries with `force: true`, omitting unsupported media on subsequent turns, or `Cancel`).

@@ -56,6 +56,44 @@ func TestSeedPermissionsKeepsPerPartChoicesIndependentOfTheSource(t *testing.T) 
 	}
 }
 
+func TestConversationMediaDeltas(t *testing.T) {
+	st := testStore(t)
+	acc := st.newConversationAccumulator()
+	acc.setSessionID("s")
+	first := api.Media{ID: "a", Transcript: "hello"}
+
+	for _, block := range []api.Block{
+		{Type: api.BlockAudio, Media: &first},
+		{Type: api.BlockVideo, Media: &api.Media{ID: "a"}},
+		{Type: api.BlockImage, Media: &api.Media{Thought: true}},
+		{Type: api.BlockImage, Media: &api.Media{}},
+		{Type: api.BlockAudio, Media: &api.Media{ID: "a", Transcript: " world"}},
+		{Type: api.BlockAudio, Media: &api.Media{ID: "a", ByteSize: 12}},
+	} {
+		acc.applyEvent(api.Event{
+			Type: api.EventChunk,
+			Payload: api.ChunkEvent{
+				SessionID: "s",
+				Chunk:     api.Chunk{ID: "m", Content: []api.Block{block}},
+			},
+		})
+	}
+
+	msgs := st.FlushStreamSnapshot().Messages
+	if len(msgs) != 1 || len(msgs[0].Parts) != 4 {
+		t.Fatalf("unexpected media projection: %+v", msgs)
+	}
+
+	parts := msgs[0].Parts
+	if parts[0].Media.Media.Transcript != "hello world" ||
+		parts[0].Media.Media.ByteSize != 12 ||
+		parts[1].Media.BlockType != api.BlockVideo ||
+		!parts[2].Media.Media.Thought ||
+		first.Transcript != "hello" {
+		t.Fatalf("unexpected media: %+v, source: %+v", parts[0].Media, first)
+	}
+}
+
 func TestThinkingTimelineMetadata(t *testing.T) {
 	st := testStore(t)
 
