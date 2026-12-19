@@ -2,6 +2,7 @@ package browser
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -556,6 +558,7 @@ func (c *chrome) launch(ctx context.Context, o options) (string, error) {
 		if err != nil {
 			return "", err
 		}
+
 		o.profile = c.temp
 	}
 
@@ -565,9 +568,14 @@ func (c *chrome) launch(ctx context.Context, o options) (string, error) {
 		fmt.Sprintf("--window-size=%d,%d", o.width, o.height),
 		"--no-first-run", "--no-default-browser-check",
 	}
+
 	if o.headless {
 		args = append(args, "--headless=new")
 	}
+
+	activePortPath := filepath.Join(o.profile, "DevToolsActivePort")
+	prevData, prevErr := os.ReadFile(activePortPath)
+	prevStat, prevStatErr := os.Stat(activePortPath)
 
 	cmd := exec.Command(o.path, append(args, "about:blank")...)
 
@@ -583,16 +591,43 @@ func (c *chrome) launch(ctx context.Context, o options) (string, error) {
 	c.cmd = cmd
 	c.exited = make(chan struct{})
 	ready := make(chan string, 1)
+	stderrDone := make(chan struct{})
+
+	var errMu sync.Mutex
+	var errBuf bytes.Buffer
 
 	go func() {
+		defer close(stderrDone)
+
+		const maxErrBytes = 4096
+
 		scanner := bufio.NewScanner(stderr)
 		for scanner.Scan() {
-			if _, addr, ok := strings.Cut(scanner.Text(), "DevTools listening on "); ok {
-				ready <- strings.TrimSpace(addr)
+			line := scanner.Text()
 
-				break
+			errMu.Lock()
+			if errBuf.Len() < maxErrBytes {
+				if errBuf.Len() > 0 {
+					errBuf.WriteByte('\n')
+				}
+
+				rem := maxErrBytes - errBuf.Len()
+				if len(line) > rem {
+					errBuf.WriteString(line[:rem])
+				} else {
+					errBuf.WriteString(line)
+				}
+			}
+			errMu.Unlock()
+
+			if _, addr, ok := strings.Cut(line, "DevTools listening on "); ok {
+				select {
+				case ready <- strings.TrimSpace(addr):
+				default:
+				}
 			}
 		}
+
 		_, _ = io.Copy(io.Discard, stderr)
 	}()
 
@@ -601,26 +636,144 @@ func (c *chrome) launch(ctx context.Context, o options) (string, error) {
 		close(c.exited)
 	}()
 
-	select {
-	case addr := <-ready:
-		return addr, nil
-	case <-c.exited:
-		return "", fmt.Errorf("browser exited before CDP became available: %s", cmd.ProcessState)
-	case <-ctx.Done():
-		return "", fmt.Errorf("waiting for Chrome: %w", ctx.Err())
+	formatStderr := func() string {
+		errMu.Lock()
+		msg := strings.TrimSpace(errBuf.String())
+		errMu.Unlock()
+
+		if msg == "" {
+			return ""
+		}
+
+		return ": " + msg
 	}
+
+	pollActivePort := func() string {
+		addr, data, ok := readDevToolsActivePort(activePortPath)
+		if !ok {
+			return ""
+		}
+
+		if prevErr == nil {
+			stat, statErr := os.Stat(activePortPath)
+			changed := !bytes.Equal(data, prevData)
+			newer := statErr == nil && prevStatErr == nil && stat.ModTime().After(prevStat.ModTime())
+
+			if !changed && !newer {
+				return ""
+			}
+		}
+
+		return addr
+	}
+
+	ticker := time.NewTicker(50 * time.Millisecond)
+	defer ticker.Stop()
+
+	exited := c.exited
+	launcherExited := false
+
+	for {
+		select {
+		case addr := <-ready:
+			return addr, nil
+		case <-ticker.C:
+			if addr := pollActivePort(); addr != "" {
+				return addr, nil
+			}
+		case <-exited:
+			exited = nil
+			launcherExited = true
+
+			if cmd.ProcessState != nil && !cmd.ProcessState.Success() {
+				select {
+				case <-stderrDone:
+				case <-ctx.Done():
+				}
+
+				return "", fmt.Errorf(
+					"browser exited before CDP became available: %s%s",
+					cmd.ProcessState,
+					formatStderr(),
+				)
+			}
+
+			if addr := pollActivePort(); addr != "" {
+				return addr, nil
+			}
+		case <-ctx.Done():
+			if launcherExited {
+				return "", fmt.Errorf(
+					"browser exited before CDP became available: %s%s",
+					cmd.ProcessState,
+					formatStderr(),
+				)
+			}
+
+			return "", fmt.Errorf("waiting for Chrome: %w%s", ctx.Err(), formatStderr())
+		}
+	}
+}
+
+func readDevToolsActivePort(path string) (string, []byte, bool) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", nil, false
+	}
+
+	var lines []string
+
+	for line := range strings.SplitSeq(string(data), "\n") {
+		if trimmed := strings.TrimSpace(line); trimmed != "" {
+			lines = append(lines, trimmed)
+		}
+	}
+
+	if len(lines) < 2 {
+		return "", nil, false
+	}
+
+	port, err := strconv.Atoi(lines[0])
+	if err != nil || port <= 0 || port > 65535 {
+		return "", nil, false
+	}
+
+	if !strings.HasPrefix(lines[1], "/") {
+		return "", nil, false
+	}
+
+	return fmt.Sprintf("ws://127.0.0.1:%d%s", port, lines[1]), data, true
 }
 
 func (c *chrome) Close() error {
 	var err error
 
 	if c.cdp != nil {
-		if c.cmd != nil {
-			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-			_ = c.call(ctx, "", "Browser.close", nil, nil)
-			cancel()
+		closedByPeer := false
+
+		select {
+		case <-c.cdp.done:
+			closedByPeer = true
+		default:
 		}
-		err = c.cdp.Close()
+
+		if !closedByPeer && c.cmd != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			callErr := c.call(ctx, "", "Browser.close", nil, nil)
+			cancel()
+
+			if callErr == nil {
+				select {
+				case <-c.cdp.done:
+					closedByPeer = true
+				case <-time.After(500 * time.Millisecond):
+				}
+			}
+		}
+
+		if !closedByPeer {
+			err = c.cdp.Close()
+		}
 	}
 
 	if c.cmd != nil {
@@ -630,12 +783,28 @@ func (c *chrome) Close() error {
 			if killErr := c.cmd.Process.Kill(); killErr != nil && !errors.Is(killErr, os.ErrProcessDone) {
 				return errors.Join(err, killErr)
 			}
+
 			<-c.exited
 		}
 	}
 
 	if c.temp != "" {
-		err = errors.Join(err, os.RemoveAll(c.temp))
+		err = errors.Join(err, removeTempDir(c.temp))
+	}
+
+	return err
+}
+
+func removeTempDir(dir string) error {
+	var err error
+
+	for range 10 {
+		err = os.RemoveAll(dir)
+		if err == nil {
+			return nil
+		}
+
+		time.Sleep(100 * time.Millisecond)
 	}
 
 	return err

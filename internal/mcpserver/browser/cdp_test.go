@@ -30,12 +30,18 @@ type command struct {
 }
 
 type fixture struct {
-	t      *testing.T
-	client *mcp.ClientSession
-	dials  atomic.Int32
-	closed chan struct{}
-	mu     sync.Mutex
-	calls  []command
+	t             *testing.T
+	client        *mcp.ClientSession
+	dials         atomic.Int32
+	wsAccepts     atomic.Int32
+	spawned       bool
+	browserClosed atomic.Bool
+	closed        chan struct{}
+	closeOnce     sync.Once
+	mu            sync.Mutex
+	activeConn    *websocket.Conn
+	connDone      chan struct{}
+	calls         []command
 }
 
 func start(t *testing.T, flags ...string) *fixture {
@@ -105,7 +111,20 @@ func (f *fixture) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	defer close(f.closed)
+	connDone := make(chan struct{})
+
+	f.mu.Lock()
+	f.activeConn = conn
+	f.connDone = connDone
+	f.wsAccepts.Add(1)
+	f.mu.Unlock()
+
+	defer close(connDone)
+	defer func() {
+		f.closeOnce.Do(func() {
+			close(f.closed)
+		})
+	}()
 	defer func() { _ = conn.CloseNow() }()
 
 	ctx := r.Context()
@@ -127,7 +146,9 @@ func (f *fixture) serve(w http.ResponseWriter, r *http.Request) {
 		}
 
 		last = cmd.ID
-		if !strings.HasPrefix(cmd.Method, "Target.") && cmd.SessionID != "s-one" {
+		if !strings.HasPrefix(cmd.Method, "Target.") &&
+			!strings.HasPrefix(cmd.Method, "Browser.") &&
+			cmd.SessionID != "s-one" {
 			f.t.Errorf("wrong session: %+v", cmd)
 		}
 		f.mu.Lock()
@@ -148,7 +169,19 @@ func (f *fixture) serve(w http.ResponseWriter, r *http.Request) {
 
 		switch cmd.Method {
 		case "Browser.close":
-			f.t.Error("attempted to close attached browser")
+			if !f.spawned {
+				f.t.Error("attempted to close attached browser")
+			}
+
+			f.browserClosed.Store(true)
+
+			if err := wsjson.Write(ctx, conn, object{"id": cmd.ID, "result": result}); err != nil {
+				return
+			}
+
+			_ = conn.Close(websocket.StatusNormalClosure, "closed")
+
+			return
 		case "Target.getTargets":
 			result["targetInfos"] = tabs
 		case "Target.attachToTarget":
@@ -281,6 +314,19 @@ func (f *fixture) invoke(name string, args object, wantErr bool) *mcp.CallToolRe
 	}
 
 	return result
+}
+
+func (f *fixture) dropConnection() {
+	f.t.Helper()
+	f.mu.Lock()
+	conn := f.activeConn
+	done := f.connDone
+	f.mu.Unlock()
+
+	if conn != nil {
+		_ = conn.Close(websocket.StatusNormalClosure, "browser closed")
+		<-done
+	}
 }
 
 func (f *fixture) call(name string, args object) string {

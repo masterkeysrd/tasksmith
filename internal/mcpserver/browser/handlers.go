@@ -13,6 +13,20 @@ import (
 )
 
 func (b *browser) ensureConnected(ctx context.Context) error {
+	if b.chrome != nil {
+		select {
+		case <-b.chrome.done:
+			for id := range b.pages {
+				b.forget(id)
+			}
+
+			b.active = ""
+			_ = b.chrome.Close()
+			b.chrome = nil
+		default:
+		}
+	}
+
 	if b.chrome == nil {
 		connection, err := connect(ctx, b.options)
 		if err != nil {

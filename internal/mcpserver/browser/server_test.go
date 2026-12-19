@@ -2,14 +2,66 @@ package browser_test
 
 import (
 	"bytes"
+	"context"
+	"fmt"
 	"image"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/masterkeysrd/tasksmith/internal/mcpserver/browser"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
+
+func TestMain(m *testing.M) {
+	switch os.Getenv("TASKSMITH_BROWSER_HELPER_MODE") {
+	case "relaunch-active-port":
+		runHelperActivePort()
+	case "fail-with-stderr":
+		_, _ = fmt.Fprintln(os.Stderr, "fatal launch error: gpu init failed")
+
+		os.Exit(1)
+	}
+
+	os.Exit(m.Run())
+}
+
+func runHelperActivePort() {
+	var profileDir string
+
+	for _, arg := range os.Args[1:] {
+		if dir, ok := strings.CutPrefix(arg, "--user-data-dir="); ok {
+			profileDir = dir
+
+			break
+		}
+	}
+
+	if profileDir == "" {
+		os.Exit(2)
+	}
+
+	if delay := os.Getenv("TASKSMITH_BROWSER_HELPER_DELAY"); delay != "" {
+		if d, err := time.ParseDuration(delay); err == nil {
+			time.Sleep(d)
+		}
+	}
+
+	port := os.Getenv("TASKSMITH_BROWSER_HELPER_PORT")
+	content := fmt.Sprintf("%s\n/devtools\n", port)
+
+	if err := os.WriteFile(filepath.Join(profileDir, "DevToolsActivePort"), []byte(content), 0600); err != nil {
+		os.Exit(3)
+	}
+
+	os.Exit(0)
+}
 
 func TestTools(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
@@ -310,5 +362,181 @@ func TestOptIn(t *testing.T) {
 	out = f.call("upload_file", object{"ref": "e1", "paths": []string{file}})
 	if !strings.Contains(out, "sample.txt (4 bytes)") || f.last("DOM.setFileInputFiles")["backendNodeId"] != 5.0 {
 		t.Fatal(out)
+	}
+}
+
+func startSpawned(t *testing.T, flags ...string) (*fixture, func() error) {
+	t.Helper()
+
+	f := &fixture{
+		t:       t,
+		spawned: true,
+		closed:  make(chan struct{}),
+	}
+
+	server := httptest.NewServer(http.HandlerFunc(f.serve))
+	t.Cleanup(server.Close)
+
+	parsed, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, port, err := net.SplitHostPort(parsed.Host)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("TASKSMITH_BROWSER_HELPER_PORT", port)
+
+	a, b := mcp.NewInMemoryTransports()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+
+	done := make(chan error, 1)
+	go func() {
+		done <- browser.Run(ctx, flags, a)
+	}()
+
+	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+
+	connect, stop := context.WithTimeout(t.Context(), 5*time.Second)
+	defer stop()
+
+	session, err := client.Connect(connect, b, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	f.client = session
+
+	shutdown := func() error {
+		closeErr := session.Close()
+
+		select {
+		case runErr := <-done:
+			if closeErr != nil {
+				return closeErr
+			}
+
+			return runErr
+		case <-time.After(3 * time.Second):
+			return fmt.Errorf("MCP shutdown timed out")
+		}
+	}
+
+	return f, shutdown
+}
+
+func TestLaunchDevToolsActivePort(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("TASKSMITH_BROWSER_HELPER_MODE", "relaunch-active-port")
+
+	f, shutdown := startSpawned(t, "--chrome-path", exe)
+
+	out := f.call("list_tabs", object{})
+	if !strings.Contains(out, `"active":true`) || !strings.Contains(out, `"tab_id":"one"`) {
+		t.Fatalf("unexpected list_tabs output: %s", out)
+	}
+
+	if err := shutdown(); err != nil {
+		t.Fatal(err)
+	}
+
+	if !f.browserClosed.Load() {
+		t.Fatal("expected Browser.close to be sent on shutdown")
+	}
+}
+
+func TestLaunchStaleDevToolsActivePort(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	profileDir := t.TempDir()
+	stalePath := filepath.Join(profileDir, "DevToolsActivePort")
+
+	if err := os.WriteFile(stalePath, []byte("1\n/devtools/stale\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("TASKSMITH_BROWSER_HELPER_MODE", "relaunch-active-port")
+	t.Setenv("TASKSMITH_BROWSER_HELPER_DELAY", "60ms")
+
+	f, shutdown := startSpawned(t, "--chrome-path", exe, "--user-data-dir", profileDir)
+
+	out := f.call("list_tabs", object{})
+	if !strings.Contains(out, `"active":true`) || !strings.Contains(out, `"tab_id":"one"`) {
+		t.Fatalf("unexpected list_tabs output: %s", out)
+	}
+
+	if err := shutdown(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLaunchExitIncludesStderr(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("TASKSMITH_BROWSER_HELPER_MODE", "fail-with-stderr")
+
+	f, shutdown := startSpawned(t, "--chrome-path", exe)
+	t.Cleanup(func() {
+		_ = shutdown()
+	})
+
+	result := f.invoke("list_tabs", object{}, true)
+	text := result.Content[0].(*mcp.TextContent).Text
+
+	if !strings.Contains(text, "browser exited before CDP became available") ||
+		!strings.Contains(text, "fatal launch error: gpu init failed") {
+		t.Fatalf("expected stderr in error, got: %s", text)
+	}
+}
+
+func TestReconnectAfterBrowserClose(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("TASKSMITH_BROWSER_HELPER_MODE", "relaunch-active-port")
+
+	f, shutdown := startSpawned(t, "--chrome-path", exe)
+
+	if tree := f.call("read_page", object{}); !strings.Contains(tree, "Home") {
+		t.Fatalf("unexpected initial read_page output: %s", tree)
+	}
+
+	if f.wsAccepts.Load() != 1 {
+		t.Fatalf("expected 1 WebSocket connection, got %d", f.wsAccepts.Load())
+	}
+
+	f.dropConnection()
+	time.Sleep(30 * time.Millisecond)
+
+	out := f.call("list_tabs", object{})
+	if !strings.Contains(out, `"active":true`) || !strings.Contains(out, `"tab_id":"one"`) {
+		t.Fatalf("unexpected list_tabs output after reconnect: %s", out)
+	}
+
+	if f.wsAccepts.Load() != 2 {
+		t.Fatalf("expected reconnect to open a second WebSocket connection, got %d", f.wsAccepts.Load())
+	}
+
+	if err := shutdown(); err != nil {
+		t.Fatal(err)
+	}
+
+	if !f.browserClosed.Load() {
+		t.Fatal("expected Browser.close to be sent on shutdown")
 	}
 }
