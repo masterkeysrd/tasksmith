@@ -29,6 +29,24 @@ func (s *session) isSessionWritePath(absPath string) bool {
 	return false
 }
 
+// isSessionReadPath reports whether absPath is confined inside one of the
+// session's read-only session-private directories. Reads are permitted there
+// in every mode; every mutation is refused.
+func (s *session) isSessionReadPath(absPath string) bool {
+	if len(s.sessionReadDirs) == 0 || absPath == "" {
+		return false
+	}
+
+	clean := filepath.Clean(absPath)
+	for _, dir := range s.sessionReadDirs {
+		if fsutils.IsConfinedInsideDir(clean, dir) {
+			return true
+		}
+	}
+
+	return false
+}
+
 // sandboxFS implements the FS interface backed by Go's os.Root.
 type sandboxFS struct {
 	s *session
@@ -125,6 +143,10 @@ func (f *sandboxFS) checkPreconditions(ctx context.Context) error {
 func (f *sandboxFS) checkWriteTarget(ctx context.Context, target targetPathInfo) error {
 	if err := f.checkPreconditions(ctx); err != nil {
 		return err
+	}
+
+	if !target.isRel && f.s.isSessionReadPath(target.abs) {
+		return fmt.Errorf("%w: %q is inside a read-only session directory", ErrPathEscape, target.abs)
 	}
 
 	if f.s.readOnly.Load() {
@@ -270,6 +292,13 @@ func (f *sandboxFS) OpenFile(ctx context.Context, path string, flag int, perm fs
 		}
 	} else if err := f.checkPreconditions(ctx); err != nil {
 		return nil, err
+	} else if !target.isRel && f.s.isSessionReadPath(target.abs) {
+		file, openErr := os.Open(target.abs)
+		if openErr != nil {
+			return nil, openErr
+		}
+
+		return &sandboxFile{File: file, readOnly: true}, nil
 	}
 
 	if target.isRel {

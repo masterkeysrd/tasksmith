@@ -106,8 +106,13 @@ type bwrapParams struct {
 	// (bind-mounted) sandbox temp dir.
 	ProxySocket string
 	Filesystem  FilesystemPolicy
-	ResolvedBin string
-	Args        []string
+	// SessionWriteDirs and SessionReadDirs are the session-private directories
+	// outside WorkDir: writable binds when ReadOnly is false (read-only binds
+	// when ReadOnly is true) and read-only re-opens in every posture.
+	SessionWriteDirs []string
+	SessionReadDirs  []string
+	ResolvedBin      string
+	Args             []string
 }
 
 // wrapNativeCommand wraps a resolved command invocation in Linux Bubblewrap (bwrap).
@@ -173,6 +178,9 @@ func wrapNativeCommand(
 		Filesystem:       policy,
 		ResolvedBin:      wrappedBin,
 		Args:             wrappedArgs,
+
+		SessionWriteDirs: s.sessionWriteDirs,
+		SessionReadDirs:  s.sessionReadDirs,
 	})
 
 	return bin, bwrapArgs, nil
@@ -204,6 +212,9 @@ func buildBwrapArgs(params bwrapParams) []string {
 		RealTempDir: params.RealTempDir,
 		ReadOnly:    params.ReadOnly,
 		Filesystem:  params.Filesystem,
+
+		SessionWriteDirs: params.SessionWriteDirs,
+		SessionReadDirs:  params.SessionReadDirs,
 	})
 	if len(warnings) != 0 {
 		slog.Warn("bubblewrap cannot enforce some filesystem rules", "rules", warnings)

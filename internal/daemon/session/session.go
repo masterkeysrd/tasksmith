@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -920,13 +921,28 @@ func (s *Session) initSubsystems(ctx context.Context, cfg Config) error {
 			factory = sandbox.New
 		}
 
+		// Session-private directories. The top-level session treats its plans and
+		// scratchpad as writable; a subagent only writes its own scratchpad and
+		// reads the parent's plans and scratchpad read-only.
+		var sessionWriteDirs, sessionReadDirs []string
+
+		if s.parent != nil {
+			sessionWriteDirs = []string{s.scratchpadDir()}
+			sessionReadDirs = []string{s.parent.scratchpadDir(), s.parent.plansDir()}
+		} else {
+			sessionWriteDirs = []string{s.plansDir(), s.scratchpadDir()}
+		}
+
+		sandboxEnv := s.sandboxEnv()
+
 		sb, err := factory(sandbox.Config{
 			ID:               s.ID,
 			WorkDir:          s.WorkDir,
 			Mode:             mode,
-			Env:              s.workspace.SubprocessEnv(),
+			Env:              sandboxEnv,
 			Filesystem:       sbPolicy,
-			SessionWriteDirs: []string{s.plansDir()},
+			SessionWriteDirs: sessionWriteDirs,
+			SessionReadDirs:  sessionReadDirs,
 			Network:          sandboxNetworkPolicy(sandboxEff),
 			OnUnlistedHost: func(ctx context.Context, host string, port int) (bool, error) {
 				return s.requestHostApproval(ctx, host, port)
@@ -951,8 +967,13 @@ func (s *Session) initSubsystems(ctx context.Context, cfg Config) error {
 		})
 	}
 
+	// Safe session directories are per-session, not shared through the
+	// subagent permission view: a child registers only its own scratchpad as
+	// writable and the parent's plans and scratchpad as read-only.
 	if s.parent != nil {
 		s.PermManager = s.parent.PermManager.ForSubagent()
+		s.PermManager.SetSafeWriteDirs(s.scratchpadDir())
+		s.PermManager.SetSafeReadDirs(s.parent.scratchpadDir(), s.parent.plansDir())
 	} else {
 		s.PermManager = s.permRoot.Attach(s.Config.Mode, s.Permissions, func(p api.Permissions) error {
 			s.Lock()
@@ -962,10 +983,7 @@ func (s *Session) initSubsystems(ctx context.Context, cfg Config) error {
 			return s.checkpoint(s.bgCtx)
 		})
 		s.PermManager.SetWorkspace(s.workspace)
-		// Subagents share the parent's permission state, so only the root
-		// session registers its plans directory; a child overwriting it would
-		// make the parent's own plan writes prompt.
-		s.PermManager.SetPlansDir(s.plansDir())
+		s.PermManager.SetSafeWriteDirs(s.plansDir(), s.scratchpadDir())
 	}
 	s.pushRuntimePolicy()
 
@@ -1684,7 +1702,7 @@ func (s *Session) configureHarnessLocked(ctx context.Context) error {
 	config.Model = cmp.Or(s.turnOverride, config.Model)
 	s.Unlock()
 
-	sbx.SetEnv(s.workspace.SubprocessEnv())
+	sbx.SetEnv(s.sandboxEnv())
 	sbx.SetFilesystemPolicy(policy)
 
 	if err := sbx.SetNetworkPolicy(network); err != nil {
@@ -1867,6 +1885,21 @@ func (s *Session) plansDir() string {
 	return filepath.Join(s.Root, "plans")
 }
 
+func (s *Session) scratchpadDir() string {
+	return filepath.Join(s.Root, "scratchpad")
+}
+
+// sandboxEnv returns the workspace subprocess environment with the session's
+// scratchpad directory exported as TASKSMITH_SCRATCHPAD.
+func (s *Session) sandboxEnv() map[string]string {
+	base := s.workspace.SubprocessEnv()
+	env := make(map[string]string, len(base)+1)
+	maps.Copy(env, base)
+	env[envScratchpad] = s.scratchpadDir()
+
+	return env
+}
+
 func (s *Session) mediaDir() string {
 	return filepath.Join(s.Root, "media")
 }
@@ -1998,8 +2031,17 @@ func (s *Session) buildToolsForAgent(agentName string, renderGlobals map[string]
 		readDirs = append(readDirs, builtinDir)
 	}
 
+	// Shell guard mirrors the sandbox session-directory posture: the top-level
+	// session writes its plans and scratchpad; a subagent writes only its own
+	// scratchpad and reads the parent's plans and scratchpad.
 	var writeDirs []string
-	writeDirs = append(writeDirs, s.plansDir())
+
+	if s.parent != nil {
+		readDirs = append(readDirs, s.parent.scratchpadDir(), s.parent.plansDir())
+		writeDirs = append(writeDirs, s.scratchpadDir())
+	} else {
+		writeDirs = append(writeDirs, s.plansDir(), s.scratchpadDir())
+	}
 
 	var (
 		shellFlavor shell.ShellFlavor

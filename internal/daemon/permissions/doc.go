@@ -67,8 +67,11 @@
 //  2. Deny rules take precedence: any matching deny rule (session, project, or
 //     global) yields a denial.
 //  3. Restricted (untrusted) workspaces deny non-read-only plans (except safe
-//     writes inside the session's plans directory).
-//  4. Safe writes inside `<session-dir>/plans/` are auto-allowed.
+//     operations inside the session's private safe directories).
+//  4. Safe file operations inside the session's private safe directories
+//     ([SessionManager.SetSafeWriteDirs], [SessionManager.SetSafeReadDirs] —
+//     plans and scratchpad) are auto-allowed. Shell execution is never
+//     auto-allowed by safe directories.
 //  5. The active mode and matching allow rules decide auto-approval:
 //     [github.com/masterkeysrd/tasksmith/api.ModeAuto] allows everything;
 //     [github.com/masterkeysrd/tasksmith/api.ModeDefault],

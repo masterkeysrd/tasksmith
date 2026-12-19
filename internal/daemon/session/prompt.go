@@ -256,7 +256,72 @@ You are running as a delegated subagent (agent=%q, session_id=%q, work_dir=%q) i
 		parts = append(parts, subPrompt)
 	}
 
+	if block := s.renderScratchpadBlock(resolved, agentPrompt, agentName); block != "" {
+		parts = append(parts, block)
+	}
+
 	return strings.Join(parts, "\n\n")
+}
+
+// scratchpadTools are the filesystem and shell tools that make the daemon-managed
+// <scratchpad> block relevant to the resolved agent.
+var scratchpadTools = map[string]bool{
+	"view":   true,
+	"write":  true,
+	"edit":   true,
+	"remove": true,
+	"ls":     true,
+	"glob":   true,
+	"grep":   true,
+	"bash":   true,
+}
+
+// renderScratchpadBlock renders the daemon-managed <scratchpad> block for every
+// session except the title generator, and only when the resolved agent has at
+// least one filesystem or shell tool. An agent template that already renders a
+// <scratchpad> block keeps its own.
+func (s *Session) renderScratchpadBlock(
+	resolved *warp.ResolvedAgent,
+	agentPrompt, agentName string,
+) string {
+	if agentName == workspace.AgentNameTitleGenerator {
+		return ""
+	}
+
+	if strings.Contains(agentPrompt, "<scratchpad>\n") {
+		return ""
+	}
+
+	if !agentHasScratchpadTool(resolved) {
+		return ""
+	}
+
+	var builder strings.Builder
+
+	fmt.Fprintf(&builder, "<scratchpad>\n")
+	fmt.Fprintf(&builder,
+		"Your private scratchpad directory is %q (also exported as $TASKSMITH_SCRATCHPAD).\n",
+		s.scratchpadDir(),
+	)
+
+	if s.parent != nil {
+		fmt.Fprintf(&builder,
+			"It is a writable, auto-allowed working directory outside the repository for temporary "+
+				"notes, scripts, and intermediate artifacts; it is cleaned up with the session and "+
+				"excluded from git and /changes.\n"+
+				"Read-only directories from the parent session are also available:\n"+
+				"- Parent scratchpad: %q\n"+
+				"- Parent plans: %q\n",
+			s.parent.scratchpadDir(), s.parent.plansDir())
+	} else {
+		builder.WriteString("It is a writable, auto-allowed working directory outside the repository " +
+			"for temporary notes, scripts, and intermediate artifacts. Files there are cleaned up " +
+			"with the session and never appear in git or /changes.\n")
+	}
+
+	builder.WriteString("</scratchpad>")
+
+	return builder.String()
 }
 
 func parseSlashCommandArgs(argsDef []warp.Argument, rawArgs []string) map[string]string {

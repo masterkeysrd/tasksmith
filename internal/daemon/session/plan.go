@@ -3,18 +3,68 @@ package session
 import (
 	"cmp"
 	"context"
+	"slices"
 	"time"
 
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/timeline"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/tools/builtin"
+	"github.com/masterkeysrd/warp"
 )
 
 var _ builtin.PlanController = (*Session)(nil)
 
+// envScratchpad points sandboxed subprocesses at the session's private
+// scratchpad directory (<session-dir>/scratchpad).
+const envScratchpad = "TASKSMITH_SCRATCHPAD"
+
+// agentHasScratchpadTool reports whether a resolved agent exposes at least one
+// filesystem or shell tool in the daemon-managed <scratchpad> set after
+// applying the agent's tool policy ceiling.
+func agentHasScratchpadTool(resolved *warp.ResolvedAgent) bool {
+	if resolved == nil || resolved.Agent == nil {
+		return true
+	}
+
+	allows := func(name string) bool {
+		if resolved.Agent.Spec.Policies == nil || resolved.Agent.Spec.Policies.Tools == nil {
+			return true
+		}
+
+		return resolved.ToolAction(&warp.Tool{
+			Metadata: warp.Metadata{Name: name},
+		}) != warp.ToolPolicyDeny
+	}
+
+	if slices.Contains(resolved.Agent.Spec.Tools, "*") {
+		for name := range scratchpadTools {
+			if allows(name) {
+				return true
+			}
+		}
+
+		return false
+	}
+
+	for _, name := range resolved.Agent.Spec.Tools {
+		if scratchpadTools[name] && allows(name) {
+			return true
+		}
+	}
+
+	return false
+}
+
 // PlansDir returns the session-scoped safe plans directory (<session-dir>/plans).
 func (s *Session) PlansDir() string {
 	return s.plansDir()
+}
+
+// ScratchpadDir returns the session's private scratchpad directory
+// (<session-dir>/scratchpad), a writable working area outside the repository
+// for temporary notes, scripts, and intermediate artifacts.
+func (s *Session) ScratchpadDir() string {
+	return s.scratchpadDir()
 }
 
 // CurrentMode returns the session's active permission mode.

@@ -29,6 +29,12 @@ A tool call runs only if it passes all three: policy ceiling → permission rule
 - Instead, guide the user to their client's sandbox/permissions settings UI (when using the terminal CLI, load the `cli-customizations` skill for interactive views and shortcuts), or supply the exact JSON snippet for the fields they want changed so the user edits the file on disk themselves.
 - Saving through the daemon's sandbox settings API live-refreshes open sessions' runtime sandbox policies automatically; after a manual `sandbox.json` edit on disk, ask the user to trigger a workspace reload in their client so open sessions pick up the updated posture on the next command (only the `mode` backend itself stays fixed per session until a new session is created).
 
+Use the session's private scratchpad (`$TASKSMITH_SCRATCHPAD`) for temporary
+artifacts outside the repository. Safe file operations can be auto-approved there
+even in restricted workspaces; explicit denies still apply, and shell execution
+follows the normal approval rules. A delegated subagent may read but not edit its
+parent's scratchpad and plans.
+
 ## `sandbox.json` schema
 
 Every key is optional; an empty document means "all defaults".

@@ -26,10 +26,18 @@ type SessionManager interface {
 	SetPolicies(p *warp.Policies)
 	AgentPolicies() *warp.Policies
 	SetAgentPolicies(p *warp.Policies)
-	// SetPlansDir registers the session-scoped safe plans directory
-	// (<session-dir>/plans/) where agent write/edit/remove operations are
-	// auto-allowed and remain writable even in restricted workspaces.
-	SetPlansDir(dir string)
+	// SetSafeWriteDirs registers session-private directories (the session's
+	// plans and scratchpad directories) where safe file reads, writes, edits,
+	// and removals are auto-allowed across all modes — including restricted
+	// workspaces — while explicit deny rules still win. It never auto-allows
+	// shell command execution (ActionExec).
+	SetSafeWriteDirs(dirs ...string)
+	// SetSafeReadDirs registers session-private directories (for example a
+	// delegated subagent's read-only view of its parent's scratchpad and
+	// plans) where safe read-only file operations are auto-allowed across all
+	// modes — including restricted workspaces — while writes and deletions
+	// remain denied or prompted.
+	SetSafeReadDirs(dirs ...string)
 	// SetRuntimePolicy installs the live sandbox posture consulted while
 	// evaluating bash plans (autoAllowBash). A nil policy clears it, which
 	// disables autoAllowBash widening.
@@ -71,7 +79,6 @@ type sessionState struct {
 	mu          sync.RWMutex
 	manager     Manager
 	ws          workspace.View
-	plansDir    string
 	mode        api.PermissionMode
 	permissions api.Permissions
 	policies    *warp.Policies
@@ -80,10 +87,21 @@ type sessionState struct {
 	approvals   approvalLedger
 }
 
+// safeDirs carries the session-private directories whose safe file operations
+// auto-allow. It lives on each sessionManager (not the shared sessionState) so
+// a delegated subagent registering its own scratchpad never clobbers the
+// parent session's directories.
+type safeDirs struct {
+	mu    sync.RWMutex
+	write []string
+	read  []string
+}
+
 type sessionManager struct {
 	*sessionState
 	agentMu       sync.RWMutex
 	agentPolicies *warp.Policies
+	safe          safeDirs
 }
 
 var _ SessionManager = (*sessionManager)(nil)
@@ -172,37 +190,88 @@ func (s *sessionManager) SetAgentPolicies(p *warp.Policies) {
 	s.agentPolicies = p
 }
 
-// SetPlansDir registers the session-scoped safe plans directory where agent
-// write, edit, and remove operations are auto-allowed.
-func (s *sessionManager) SetPlansDir(dir string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	dir = strings.TrimSpace(dir)
-	if dir == "" {
-		s.plansDir = ""
-		return
-	}
-	s.plansDir = filepath.Clean(dir)
+// SetSafeWriteDirs registers session-private directories where safe file
+// reads, writes, edits, and removals are auto-allowed. Passing no directories
+// clears the set.
+func (s *sessionManager) SetSafeWriteDirs(dirs ...string) {
+	s.safe.mu.Lock()
+	defer s.safe.mu.Unlock()
+	s.safe.write = cleanSafeDirs(dirs)
 }
 
-func (s *sessionState) isPlanDirMutation(plan *tools.Plan) bool {
+// SetSafeReadDirs registers session-private directories where safe read-only
+// file operations are auto-allowed. Passing no directories clears the set.
+func (s *sessionManager) SetSafeReadDirs(dirs ...string) {
+	s.safe.mu.Lock()
+	defer s.safe.mu.Unlock()
+	s.safe.read = cleanSafeDirs(dirs)
+}
+
+func cleanSafeDirs(dirs []string) []string {
+	var out []string
+
+	for _, dir := range dirs {
+		if dir = strings.TrimSpace(dir); dir != "" {
+			out = append(out, filepath.Clean(dir))
+		}
+	}
+
+	return out
+}
+
+// isSafeWritePath reports whether plan's target is a safe file operation
+// (read, write, or delete — never shell execution) confined inside one of the
+// registered safe write directories.
+func (s *sessionManager) isSafeWritePath(plan *tools.Plan) bool {
 	if plan == nil || plan.Safety != api.SafetySafe || plan.Target == "" {
 		return false
 	}
 
-	if plan.Action != api.ActionWrite && plan.Action != api.ActionDelete {
-		return false
-	}
-	s.mu.RLock()
-	plansDir := s.plansDir
-	s.mu.RUnlock()
-
-	if plansDir == "" {
+	if plan.Action != api.ActionRead && plan.Action != api.ActionWrite && plan.Action != api.ActionDelete {
 		return false
 	}
 
-	return fsutils.IsInsideDir(filepath.Clean(plan.Target), plansDir)
+	s.safe.mu.RLock()
+	dirs := s.safe.write
+	s.safe.mu.RUnlock()
+
+	if len(dirs) == 0 {
+		return false
+	}
+
+	return isInsideAnySafeDir(filepath.Clean(plan.Target), dirs)
+}
+
+// isSafeReadPath reports whether plan's target is a safe read-only file
+// operation confined inside one of the registered safe read directories.
+func (s *sessionManager) isSafeReadPath(plan *tools.Plan) bool {
+	if plan == nil || plan.Safety != api.SafetySafe || plan.Target == "" {
+		return false
+	}
+
+	if plan.Action != api.ActionRead || !plan.ReadOnly {
+		return false
+	}
+
+	s.safe.mu.RLock()
+	dirs := s.safe.read
+	s.safe.mu.RUnlock()
+
+	if len(dirs) == 0 {
+		return false
+	}
+
+	return isInsideAnySafeDir(filepath.Clean(plan.Target), dirs)
+}
+
+func isInsideAnySafeDir(target string, dirs []string) bool {
+	for _, dir := range dirs {
+		if fsutils.IsInsideDir(target, dir) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // SetRuntimePolicy installs the live sandbox posture consulted while
@@ -476,9 +545,9 @@ func (s *sessionManager) Evaluate(plan *tools.Plan) (tools.AccessDecision, *api.
 	mode := s.Mode()
 
 	// Restricted (untrusted) workspaces deny all mutating or side-effecting
-	// actions regardless of mode, while keeping the session-scoped plans
-	// directory writable.
-	if ws != nil && ws.IsRestricted() && !plan.ReadOnly && !s.isPlanDirMutation(plan) {
+	// actions regardless of mode, while keeping the session-private safe
+	// write directories (plans, scratchpad) writable.
+	if ws != nil && ws.IsRestricted() && !plan.ReadOnly && !s.isSafeWritePath(plan) {
 		return tools.AccessDeny, nil, fmt.Errorf(
 			"%w: workspace is in restricted (read-only) mode because it is untrusted "+
 				"or its executable configuration changed; approve workspace trust to allow writes",
@@ -486,10 +555,13 @@ func (s *sessionManager) Evaluate(plan *tools.Plan) (tools.AccessDecision, *api.
 		)
 	}
 
-	// Agent write, edit, and remove operations inside <session-dir>/plans/ are
-	// session-scoped and safe, so they auto-allow without prompting (unless
-	// blocked above by policy or an explicit deny rule).
-	if s.isPlanDirMutation(plan) {
+	// Safe file operations inside the session's private safe directories
+	// (plans, scratchpad) are session-scoped, so they auto-allow without
+	// prompting (unless blocked above by policy or an explicit deny rule).
+	// Shell execution (ActionExec) is never auto-allowed by safe directories:
+	// a script living in the scratchpad still passes through shellguard and
+	// normal permission evaluation.
+	if s.isSafeWritePath(plan) || s.isSafeReadPath(plan) {
 		return tools.AccessAllow, nil, nil
 	}
 

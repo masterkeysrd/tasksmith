@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
@@ -1203,6 +1204,64 @@ func TestReadOnlyAllowsSessionWriteDirs(t *testing.T) {
 	data, err := sbx.FS().ReadFile(ctx, planFile)
 	if err != nil || string(data) != "# Plan\n" {
 		t.Fatalf("ReadFile in plansDir = %q, %v", data, err)
+	}
+}
+
+func TestSessionReadDirsReadableButNotWritable(t *testing.T) {
+	ctx := context.Background()
+	workDir := t.TempDir()
+	readDir := filepath.Join(t.TempDir(), "sessions", "parent", "scratchpad")
+
+	if err := os.MkdirAll(readDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	srcFile := filepath.Join(readDir, "notes.md")
+	if err := os.WriteFile(srcFile, []byte("parent notes\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, readOnly := range []bool{false, true} {
+		mode := fmt.Sprintf("readOnly=%v", readOnly)
+		t.Run(mode, func(t *testing.T) {
+			sbx, err := New(Config{
+				WorkDir:          workDir,
+				Mode:             ModeLocal,
+				ReadOnly:         readOnly,
+				SessionReadDirs:  []string{readDir},
+				SessionWriteDirs: []string{filepath.Join(t.TempDir(), "scratchpad")},
+			})
+			if err != nil {
+				t.Fatalf("New: %v", err)
+			}
+
+			defer func() { _ = sbx.Close() }()
+
+			data, err := sbx.FS().ReadFile(ctx, srcFile)
+			if err != nil || string(data) != "parent notes\n" {
+				t.Fatalf("ReadFile in session read dir = %q, %v", data, err)
+			}
+
+			if _, err := sbx.FS().Stat(ctx, srcFile); err != nil {
+				t.Fatalf("Stat in session read dir: %v", err)
+			}
+
+			if _, err := sbx.FS().OpenFile(ctx, srcFile, os.O_RDONLY, 0o644); err != nil {
+				t.Fatalf("OpenFile read in session read dir: %v", err)
+			}
+
+			if err := sbx.FS().WriteFile(ctx, srcFile, []byte("clobber"), 0o644); !errors.Is(err, ErrPathEscape) {
+				t.Fatalf("WriteFile in session read dir = %v, want ErrPathEscape", err)
+			}
+
+			if _, err := sbx.FS().OpenFile(ctx, srcFile, os.O_WRONLY, 0o644); !errors.Is(err, ErrPathEscape) {
+				t.Fatalf("OpenFile write in session read dir = %v, want ErrPathEscape", err)
+			}
+
+			if err := sbx.FS().Remove(ctx, srcFile); !errors.Is(err, ErrPathEscape) {
+				t.Fatalf("Remove in session read dir = %v, want ErrPathEscape", err)
+			}
+		})
 	}
 }
 

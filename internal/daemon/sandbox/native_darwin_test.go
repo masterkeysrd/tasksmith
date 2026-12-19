@@ -485,3 +485,56 @@ func TestSeatbeltManagedWorktreeRealExecution(t *testing.T) {
 		}
 	})
 }
+
+func TestSeatbeltSessionScratchpadAndReadDirs(t *testing.T) {
+	dataDir := "/fixture/.local/share/tasksmith"
+	scratchDir := dataDir + "/workspaces/h1/sessions/c1/scratchpad"
+	parentScratch := dataDir + "/workspaces/h1/sessions/p1/scratchpad"
+
+	rwProfile := buildSeatbeltProfile(seatbeltParams{
+		WorkDir:          "/fixture/project",
+		RealWorkDir:      "/fixture/project",
+		TempDir:          "/tmp/sbx-temp",
+		RealTempDir:      "/tmp/sbx-temp",
+		SessionWriteDirs: []string{scratchDir},
+		SessionReadDirs:  []string{parentScratch},
+		Filesystem: FilesystemPolicy{
+			DeniedWritePaths: []string{dataDir},
+			DeniedReadPaths:  []string{"/fixture"},
+		},
+	})
+
+	dataDenyIdx := strings.Index(rwProfile, `(deny file-write* (subpath "`+dataDir+`"))`)
+	scratchAllowIdx := strings.Index(rwProfile, `(allow file-write* (subpath "`+scratchDir+`"))`)
+
+	if dataDenyIdx < 0 || scratchAllowIdx < 0 || scratchAllowIdx <= dataDenyIdx {
+		t.Fatalf("expected scratchpad write reopen after dataDir deny:\n%s", rwProfile)
+	}
+
+	if strings.Contains(rwProfile, `(allow file-write* (subpath "`+parentScratch+`"))`) {
+		t.Fatalf("parent read-only scratchpad must never be writable:\n%s", rwProfile)
+	}
+
+	for _, dir := range []string{scratchDir, parentScratch} {
+		if !strings.Contains(rwProfile, `(allow file-read* (subpath "`+dir+`"))`) {
+			t.Fatalf("expected %q reopened for read:\n%s", dir, rwProfile)
+		}
+	}
+
+	roProfile := buildSeatbeltProfile(seatbeltParams{
+		WorkDir:          "/fixture/project",
+		RealWorkDir:      "/fixture/project",
+		TempDir:          "/tmp/sbx-temp",
+		RealTempDir:      "/tmp/sbx-temp",
+		ReadOnly:         true,
+		SessionWriteDirs: []string{scratchDir},
+		SessionReadDirs:  []string{parentScratch},
+		Filesystem: FilesystemPolicy{
+			DeniedWritePaths: []string{dataDir},
+		},
+	})
+
+	if strings.Contains(roProfile, `(allow file-write* (subpath "`+scratchDir+`"))`) {
+		t.Fatalf("ReadOnly profile must not grant child process write access to scratchpad:\n%s", roProfile)
+	}
+}

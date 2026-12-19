@@ -87,6 +87,9 @@ func wrapNativeCommand(
 		NetworkAllowlist: network.Allowlist && !network.Disabled,
 		ProxyPort:        proxyPort,
 		Filesystem:       policy,
+
+		SessionWriteDirs: s.sessionWriteDirs,
+		SessionReadDirs:  s.sessionReadDirs,
 	})
 	wrappedArgs := make([]string, 0, 4+len(args))
 	wrappedArgs = append(wrappedArgs, "-p", profile, "--", resolvedBin)
@@ -112,6 +115,11 @@ type seatbeltParams struct {
 	// ProxyPort is the loopback port of the active allowlist proxy.
 	ProxyPort  int
 	Filesystem FilesystemPolicy
+	// SessionWriteDirs and SessionReadDirs are the session-private directories
+	// outside WorkDir: writable when ReadOnly is false (read-only re-open when
+	// ReadOnly is true) and read-only in every posture respectively.
+	SessionWriteDirs []string
+	SessionReadDirs  []string
 }
 
 // buildSeatbeltProfile generates a macOS Seatbelt SBPL policy string.
@@ -166,11 +174,17 @@ func buildSeatbeltProfile(params seatbeltParams) string {
 	writeDenied := slices.Clone(params.Filesystem.DeniedWritePaths)
 	writeReopens := []string{params.TempDir, params.RealTempDir}
 
-	switch {
-	case params.ReadOnly:
+	if params.ReadOnly {
 		writeDenied = append(writeDenied, params.WorkDir, params.RealWorkDir)
-	case reopenWorkDir:
-		writeReopens = append(writeReopens, params.WorkDir, params.RealWorkDir)
+	} else {
+		if reopenWorkDir {
+			writeReopens = append(writeReopens, params.WorkDir, params.RealWorkDir)
+		}
+
+		// Session-private write directories (e.g. scratchpad/plans) live under
+		// XDG_DATA_HOME/tasksmith (which is in DeniedWritePaths), so re-open
+		// them through mergeWriteRules only when ReadOnly is false.
+		writeReopens = append(writeReopens, params.SessionWriteDirs...)
 	}
 
 	for _, rule := range mergeWriteRules(writeDenied, writeReopens) {
@@ -198,9 +212,14 @@ func buildSeatbeltProfile(params seatbeltParams) string {
 	// sandbox's own operational roots: without read access to the work or temp
 	// directory no command can run. Roots are re-opened at their own breadth, so
 	// a narrower denyRead (e.g. <workDir>/secrets) still wins inside them.
+	// Session-private read directories stay readable even under a broad
+	// DeniedReadPaths mask, re-opened at their own breadth.
+	sessionReadAllow := append(slices.Clone(params.Filesystem.AllowReadPaths), params.SessionReadDirs...)
+	sessionReadAllow = append(sessionReadAllow, params.SessionWriteDirs...)
+
 	readRules := mergeReadRules(
 		params.Filesystem.DeniedReadPaths,
-		params.Filesystem.AllowReadPaths,
+		sessionReadAllow,
 		operationalPolicyRoots(
 			params.WorkDir,
 			params.RealWorkDir,

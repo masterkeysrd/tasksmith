@@ -709,7 +709,8 @@ func (*stateSessionPermissions) Policies() *warp.Policies                    { r
 func (*stateSessionPermissions) SetPolicies(*warp.Policies)                  {}
 func (*stateSessionPermissions) AgentPolicies() *warp.Policies               { return nil }
 func (*stateSessionPermissions) SetAgentPolicies(*warp.Policies)             {}
-func (*stateSessionPermissions) SetPlansDir(string)                          {}
+func (*stateSessionPermissions) SetSafeWriteDirs(...string)                  {}
+func (*stateSessionPermissions) SetSafeReadDirs(...string)                   {}
 func (*stateSessionPermissions) SetRuntimePolicy(*permissions.RuntimePolicy) {}
 func (*stateSessionPermissions) RuntimePolicy() *permissions.RuntimePolicy   { return nil }
 func (*stateSessionPermissions) SetWorkspace(workspace.View)                 {}

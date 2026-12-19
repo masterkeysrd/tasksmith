@@ -70,6 +70,7 @@ type session struct {
 	tempDir          string
 	realTempDir      string
 	sessionWriteDirs []string
+	sessionReadDirs  []string
 	fsPolicy         atomic.Pointer[FilesystemPolicy]
 	envMu            sync.RWMutex
 	cfg              Config
@@ -143,12 +144,21 @@ func New(cfg Config) (Sandbox, error) {
 		}
 	}
 
+	var sessionReadDirs []string
+
+	for _, d := range cfg.SessionReadDirs {
+		if d = strings.TrimSpace(d); d != "" {
+			sessionReadDirs = append(sessionReadDirs, filepath.Clean(d))
+		}
+	}
+
 	s := &session{
 		id:               id,
 		mode:             mode,
 		workDir:          cleanWorkDir,
 		realWorkDir:      realWorkDir,
 		sessionWriteDirs: sessionWriteDirs,
+		sessionReadDirs:  sessionReadDirs,
 		cfg:              cfg,
 		root:             root,
 		watchers:         make(map[*sandboxWatcher]struct{}),
@@ -486,6 +496,9 @@ func (s *session) UnenforceablePaths() []UnenforceableRule {
 		RealTempDir: s.realTempDir,
 		ReadOnly:    s.ReadOnly(),
 		Filesystem:  s.Filesystem(),
+
+		SessionWriteDirs: s.sessionWriteDirs,
+		SessionReadDirs:  s.sessionReadDirs,
 	})
 
 	return warnings

@@ -16,7 +16,7 @@ including its tool, target, safety classification, and sandbox posture.
 | --- | --- |
 | Workspace and active-agent policies | An excluded or denied tool cannot be approved. An agent may narrow the workspace policy, never widen it. |
 | Session, project, and global deny rules | A match at **any** scope blocks the call without a prompt or model review. |
-| Trust and safety | Restricted workspaces block mutations. Safe mutations in the session's own plans directory are a special case after denials. |
+| Trust and safety | Restricted workspaces block mutations. Safe file changes in the session's private scratchpad or the top-level session's plans directory are exceptions after denials. |
 | Allow rules and session mode | An eligible matching grant or the mode's safe baseline runs the call. An ordinary allow cannot clear an unsafe classification. |
 | Remaining requests | TaskSmith asks. In `auto`, the one-shot reviewer can resolve a request before you see it. |
 

@@ -107,10 +107,20 @@ type Config struct {
 	Filesystem FilesystemPolicy `json:"filesystem,omitzero"`
 
 	// SessionWriteDirs lists session-private directories outside WorkDir (such
-	// as <session-dir>/plans/) that remain writable through the in-process FS
-	// capability even when ReadOnly is true. Child processes never inherit these
-	// paths when ReadOnly is active.
+	// as <session-dir>/plans/ and <session-dir>/scratchpad/) that remain
+	// writable through the in-process FS capability even when ReadOnly is true.
+	// When ReadOnly is not active, native OS sandbox profiles also grant child
+	// processes writable access to these paths; when ReadOnly is active, child
+	// processes never inherit them.
 	SessionWriteDirs []string `json:"-"`
+
+	// SessionReadDirs lists session-private directories outside WorkDir (such
+	// as a delegated subagent's read-only view of its parent's scratchpad and
+	// plans) that remain readable through the in-process FS capability in every
+	// mode, including ReadOnly, while mutations inside them are refused. Native
+	// OS sandbox profiles grant child processes read-only access to these paths
+	// regardless of ReadOnly.
+	SessionReadDirs []string `json:"-"`
 
 	// DefaultTimeout sets the fallback execution timeout for Proc.Exec when
 	// Command.Timeout is zero.

@@ -2526,7 +2526,7 @@ func TestPlansDirAutoAllowAndRestrictedWorkspace(t *testing.T) {
 
 	// 1. Normal workspace: plansDir writes auto-allow in every mode; repo writes prompt in default/plan/ask.
 	sess := attachTestSession(t, api.ModeDefault)
-	sess.SetPlansDir(plansDir)
+	sess.SetSafeWriteDirs(plansDir)
 
 	for _, mode := range []api.PermissionMode{
 		api.ModeDefault,
@@ -2578,7 +2578,7 @@ func TestPlansDirAutoAllowAndRestrictedWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	restrictedSess := mgr.Attach(api.ModeDefault, api.Permissions{}, nil)
-	restrictedSess.SetPlansDir(plansDir)
+	restrictedSess.SetSafeWriteDirs(plansDir)
 
 	if dec, _, _ := restrictedSess.Evaluate(safeRead); dec != tools.AccessAllow {
 		t.Fatalf("restricted safe read: expected AccessAllow, got %s", dec)
@@ -2604,6 +2604,207 @@ func TestPlansDirAutoAllowAndRestrictedWorkspace(t *testing.T) {
 
 	if dec, _, _ := restrictedSess.Evaluate(planRemove); dec != tools.AccessAllow {
 		t.Fatalf("restricted plansDir remove: expected AccessAllow, got %s", dec)
+	}
+}
+
+// TestSafeDirsAutoAllowAndSubagentIsolation verifies that safe write and read
+// directories auto-allow only safe file operations, never shell execution, and
+// that a subagent's session manager never clobbers the parent's directories.
+func TestSafeDirsAutoAllowAndSubagentIsolation(t *testing.T) {
+	testutils.SetupXDG(t, "tasksmith-perm-safedirs-test")
+
+	parentScratch := filepath.Join(t.TempDir(), "sessions", "parent", "scratchpad")
+	parentPlans := filepath.Join(t.TempDir(), "sessions", "parent", "plans")
+	childScratch := filepath.Join(t.TempDir(), "sessions", "child", "scratchpad")
+
+	parentScratchWrite := &tools.Plan{
+		ToolName: "write",
+		Action:   api.ActionWrite,
+		Safety:   api.SafetySafe,
+		Target:   filepath.Join(parentScratch, "notes.md"),
+	}
+	parentPlansRemove := &tools.Plan{
+		ToolName: "remove",
+		Action:   api.ActionDelete,
+		Safety:   api.SafetySafe,
+		Target:   filepath.Join(parentPlans, "implementation.md"),
+	}
+	scratchExec := &tools.Plan{
+		ToolName: "bash",
+		Action:   api.ActionExec,
+		Safety:   api.SafetySafe,
+		Target:   "cat notes.md",
+	}
+
+	sess := attachTestSession(t, api.ModeDefault)
+	sess.SetSafeWriteDirs(parentScratch, parentPlans)
+
+	// The parent's own scratchpad and plans stay writable across modes.
+	for _, mode := range []api.PermissionMode{
+		api.ModeDefault,
+		api.ModePlan,
+		api.ModeAsk,
+		api.ModeAcceptEdits,
+		api.ModeAuto,
+	} {
+		sess.SetMode(mode)
+
+		if dec, _, _ := sess.Evaluate(parentScratchWrite); dec != tools.AccessAllow {
+			t.Fatalf("mode %s: expected parent scratchpad write auto-allowed, got %s", mode, dec)
+		}
+	}
+
+	// A bash command merely running inside the scratchpad is never
+	// auto-allowed by safe directories: it still prompts in default mode.
+	sess.SetMode(api.ModeDefault)
+
+	if dec, _, _ := sess.Evaluate(scratchExec); dec != tools.AccessAsk {
+		t.Fatalf("scratchpad bash exec: expected AccessAsk, got %s", dec)
+	}
+
+	// The subagent view registers only its own scratchpad as writable and the
+	// parent's directories as read-only; the parent's safe dirs are untouched.
+	child := sess.ForSubagent()
+	child.SetSafeWriteDirs(childScratch)
+	child.SetSafeReadDirs(parentScratch, parentPlans)
+
+	childWrite := &tools.Plan{
+		ToolName: "write",
+		Action:   api.ActionWrite,
+		Safety:   api.SafetySafe,
+		Target:   filepath.Join(childScratch, "notes.md"),
+	}
+	parentScratchRead := &tools.Plan{
+		ToolName: "view",
+		Action:   api.ActionRead,
+		Safety:   api.SafetySafe,
+		Target:   filepath.Join(parentScratch, "notes.md"),
+		ReadOnly: true,
+	}
+	parentPlansRead := &tools.Plan{
+		ToolName: "view",
+		Action:   api.ActionRead,
+		Safety:   api.SafetySafe,
+		Target:   filepath.Join(parentPlans, "implementation.md"),
+		ReadOnly: true,
+	}
+
+	if dec, _, _ := child.Evaluate(childWrite); dec != tools.AccessAllow {
+		t.Fatalf("child own scratchpad write: expected AccessAllow, got %s", dec)
+	}
+
+	if dec, _, _ := child.Evaluate(parentScratchRead); dec != tools.AccessAllow {
+		t.Fatalf("child parent scratchpad read: expected AccessAllow, got %s", dec)
+	}
+
+	if dec, _, _ := child.Evaluate(parentPlansRead); dec != tools.AccessAllow {
+		t.Fatalf("child parent plans read: expected AccessAllow, got %s", dec)
+	}
+
+	if dec, _, _ := child.Evaluate(parentScratchWrite); dec != tools.AccessAsk {
+		t.Fatalf("child parent scratchpad write: expected AccessAsk, got %s", dec)
+	}
+
+	if dec, _, _ := child.Evaluate(parentPlansRemove); dec != tools.AccessAsk {
+		t.Fatalf("child parent plans remove: expected AccessAsk, got %s", dec)
+	}
+
+	// The parent session still auto-allows its own directories: the child's
+	// registration never clobbered them.
+	if dec, _, _ := sess.Evaluate(parentScratchWrite); dec != tools.AccessAllow {
+		t.Fatalf("parent own scratchpad write after subagent registration: expected AccessAllow, got %s", dec)
+	}
+
+	// Explicit deny rules still win over safe-directory auto-allow.
+	if err := child.AddDeny("write(*)"); err != nil {
+		t.Fatal(err)
+	}
+
+	if dec, _, _ := child.Evaluate(childWrite); dec != tools.AccessDeny {
+		t.Fatalf("denied child scratchpad write: expected AccessDeny, got %s", dec)
+	}
+}
+
+// TestSafeReadDirsRestrictedWorkspace verifies that safe read directories keep
+// parent artifacts readable in a restricted (untrusted) workspace while writes
+// and deletions inside them remain denied.
+func TestSafeReadDirsRestrictedWorkspace(t *testing.T) {
+	testutils.SetupXDG(t, "tasksmith-perm-saferead-restricted-test")
+
+	parentScratch := filepath.Join(t.TempDir(), "sessions", "parent", "scratchpad")
+	parentPlans := filepath.Join(t.TempDir(), "sessions", "parent", "plans")
+	childScratch := filepath.Join(t.TempDir(), "sessions", "child", "scratchpad")
+
+	parentScratchRead := &tools.Plan{
+		ToolName: "view",
+		Action:   api.ActionRead,
+		Safety:   api.SafetySafe,
+		Target:   filepath.Join(parentScratch, "notes.md"),
+		ReadOnly: true,
+	}
+	parentPlansRead := &tools.Plan{
+		ToolName: "view",
+		Action:   api.ActionRead,
+		Safety:   api.SafetySafe,
+		Target:   filepath.Join(parentPlans, "implementation.md"),
+		ReadOnly: true,
+	}
+	parentScratchWrite := &tools.Plan{
+		ToolName: "write",
+		Action:   api.ActionWrite,
+		Safety:   api.SafetySafe,
+		Target:   filepath.Join(parentScratch, "notes.md"),
+	}
+	childWrite := &tools.Plan{
+		ToolName: "write",
+		Action:   api.ActionWrite,
+		Safety:   api.SafetySafe,
+		Target:   filepath.Join(childScratch, "notes.md"),
+	}
+	repoWrite := &tools.Plan{
+		ToolName: "write",
+		Action:   api.ActionWrite,
+		Safety:   api.SafetySafe,
+		Target:   "main.go",
+	}
+
+	wsRestricted, err := workspace.Open(
+		context.Background(), t.TempDir(), workspace.WithRestrictedMode(true),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mgr, err := permissions.New(permissions.Config{
+		Workspace:  wsRestricted,
+		GlobalPath: filepath.Join(t.TempDir(), "global.json"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sess := mgr.Attach(api.ModeDefault, api.Permissions{}, nil)
+	sess.SetSafeWriteDirs(childScratch)
+	sess.SetSafeReadDirs(parentScratch, parentPlans)
+
+	if dec, _, _ := sess.Evaluate(parentScratchRead); dec != tools.AccessAllow {
+		t.Fatalf("restricted parent scratchpad read: expected AccessAllow, got %s", dec)
+	}
+
+	if dec, _, _ := sess.Evaluate(parentPlansRead); dec != tools.AccessAllow {
+		t.Fatalf("restricted parent plans read: expected AccessAllow, got %s", dec)
+	}
+
+	if dec, _, _ := sess.Evaluate(childWrite); dec != tools.AccessAllow {
+		t.Fatalf("restricted own scratchpad write: expected AccessAllow, got %s", dec)
+	}
+
+	if dec, _, _ := sess.Evaluate(parentScratchWrite); dec != tools.AccessDeny {
+		t.Fatalf("restricted parent scratchpad write: expected AccessDeny, got %s", dec)
+	}
+
+	if dec, _, _ := sess.Evaluate(repoWrite); dec != tools.AccessDeny {
+		t.Fatalf("restricted repo write: expected AccessDeny, got %s", dec)
 	}
 }
 

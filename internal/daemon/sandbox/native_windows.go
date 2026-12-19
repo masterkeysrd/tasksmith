@@ -398,6 +398,9 @@ func (w *winNativeState) prepareCommand(
 		Filesystem:     policy,
 		ResolvedBinDir: filepath.Dir(resolvedBin),
 		RelayBinDir:    relayBinDir,
+
+		SessionWriteDirs: s.sessionWriteDirs,
+		SessionReadDirs:  s.sessionReadDirs,
 	})
 	if aclErr != nil {
 		return "", nil, nil, nil, aclErr
@@ -445,6 +448,11 @@ type winACLInput struct {
 	Filesystem     FilesystemPolicy
 	ResolvedBinDir string
 	RelayBinDir    string
+	// SessionWriteDirs and SessionReadDirs are the session-private directories
+	// outside WorkDir: read-write ACLs when ReadOnly is false (read-only when
+	// ReadOnly is true) and read-only ACLs in every posture respectively.
+	SessionWriteDirs []string
+	SessionReadDirs  []string
 }
 
 type winACESpec struct {
@@ -751,6 +759,32 @@ func (m *winACLManager) buildDesiredSpecs(input winACLInput) map[string]winACESp
 	}
 
 	for _, p := range withCanonicalVariants(input.Filesystem.AllowReadPaths) {
+		info, err := os.Stat(p)
+		if err != nil {
+			continue
+		}
+
+		setGrant(p, winFileAllowRXMask, info.IsDir(), false)
+	}
+
+	// Session-private directories: read-write ACLs when the session is not
+	// read-only (read-only when it is), plus read-only ACLs for the
+	// read-only session directories in every posture.
+	sessionWriteMask := uint32(winFileAllowRXMask)
+	if !input.ReadOnly {
+		sessionWriteMask = winFileAllowRWMask
+	}
+
+	for _, p := range withCanonicalVariants(input.SessionWriteDirs) {
+		info, err := os.Stat(p)
+		if err != nil {
+			continue
+		}
+
+		setGrant(p, sessionWriteMask, info.IsDir(), false)
+	}
+
+	for _, p := range withCanonicalVariants(input.SessionReadDirs) {
 		info, err := os.Stat(p)
 		if err != nil {
 			continue

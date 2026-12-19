@@ -731,3 +731,260 @@ func TestSystemPromptCapabilitiesAndUserInstructions(t *testing.T) {
 		t.Fatalf("title-generator must not receive capabilities or user instructions:\n%s", titlePrompt)
 	}
 }
+
+// TestScratchpadPromptBlock verifies the daemon-managed <scratchpad> block:
+// injected for sessions with filesystem or shell tools, listing the parent's
+// read-only directories for delegated subagents, and omitted for the
+// title-generator and tool-less agents.
+func TestScratchpadPromptBlock(t *testing.T) {
+	testutils.SetupXDG(t, "session-prompt-scratchpad")
+	dir := t.TempDir()
+
+	agentsDir := filepath.Join(dir, ".agents", "agents")
+	if err := os.MkdirAll(agentsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	customAgent := "---\n" +
+		"apiVersion: warp/v1alpha1\n" +
+		"kind: Agent\n" +
+		"metadata:\n" +
+		"  name: custom\n" +
+		"  description: Custom human-facing agent\n" +
+		"spec:\n" +
+		"  triggers:\n" +
+		"    - human\n" +
+		"---\n" +
+		"You are a custom standalone agent.\n"
+	if err := os.WriteFile(filepath.Join(agentsDir, "custom.agent.md"), []byte(customAgent), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// The tool-less agent declares no filesystem or shell tools and restricts
+	// the rest through its policy ceiling.
+	noToolsAgent := "---\n" +
+		"apiVersion: warp/v1alpha1\n" +
+		"kind: Agent\n" +
+		"metadata:\n" +
+		"  name: notool\n" +
+		"  description: Agent without filesystem or shell tools\n" +
+		"spec:\n" +
+		"  triggers:\n" +
+		"    - human\n" +
+		"  tools:\n" +
+		"    - tasks\n" +
+		"  policies:\n" +
+		"    tools:\n" +
+		"      include: [tasks]\n" +
+		"---\n" +
+		"You have no tools.\n"
+	if err := os.WriteFile(filepath.Join(agentsDir, "notool.agent.md"), []byte(noToolsAgent), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	wildcardAgent := "---\n" +
+		"apiVersion: warp/v1alpha1\n" +
+		"kind: Agent\n" +
+		"metadata:\n" +
+		"  name: wildcard\n" +
+		"  description: Wildcard tool agent\n" +
+		"spec:\n" +
+		"  triggers:\n" +
+		"    - human\n" +
+		"  tools:\n" +
+		"    - \"*\"\n" +
+		"---\n" +
+		"You have all tools.\n"
+	if err := os.WriteFile(filepath.Join(agentsDir, "wildcard.agent.md"), []byte(wildcardAgent), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	ws, err := workspace.Open(t.Context(), dir)
+	if err != nil {
+		t.Fatalf("workspace.Open: %v", err)
+	}
+
+	// 1. Top-level sessions with filesystem or shell tools (explicit or
+	// wildcard) name their own scratchpad directory.
+	for _, agentName := range []string{workspace.AgentNameMain, "wildcard"} {
+		prompt := captureSystemPrompt(t, ws, agentName, nil, false)
+
+		if !strings.Contains(prompt, "<scratchpad>\n") {
+			t.Fatalf("agent %q missing <scratchpad> block:\n%s", agentName, prompt)
+		}
+
+		if !strings.Contains(prompt, "$TASKSMITH_SCRATCHPAD") {
+			t.Errorf("agent %q scratchpad block missing $TASKSMITH_SCRATCHPAD:\n%s", agentName, prompt)
+		}
+
+		if strings.Contains(prompt, "Parent scratchpad") {
+			t.Errorf("top-level agent %q must not list parent directories:\n%s", agentName, prompt)
+		}
+	}
+
+	// 2. Delegated subagents also list the parent's read-only directories.
+	parentCfg := sessionConfig(t)
+	parentCfg.DB = childSessionDB(t)
+	parentCfg.WorkDir = dir
+	parentCfg.Workspace = ws
+	parentCfg.Catalog = testCatalog(t, ws, warp.ProviderModel{ID: "chat-model"})
+	parentCfg.Session.Model = "local/chat-model"
+	parentCfg.Session.Agent = workspace.AgentNameMain
+	parentCfg.Gateway = func() session.Gateway { return childGateway{} }
+	parentCfg.Harness = scriptedHarness{
+		stream: func(context.Context, harness.Input) iter.Seq2[any, error] {
+			return func(func(any, error) bool) {}
+		},
+	}
+	parent := openSession(t, parentCfg)
+
+	subPrompt := captureSystemPrompt(t, ws, workspace.AgentNameMain, parent, false)
+
+	if !strings.Contains(subPrompt, "<scratchpad>\n") {
+		t.Fatalf("subagent missing <scratchpad> block:\n%s", subPrompt)
+	}
+
+	if !strings.Contains(subPrompt, "- Parent scratchpad: ") ||
+		!strings.Contains(subPrompt, "- Parent plans: ") {
+		t.Errorf("subagent scratchpad block missing parent directories:\n%s", subPrompt)
+	}
+
+	if !strings.Contains(subPrompt, parent.ScratchpadDir()) {
+		t.Errorf("subagent scratchpad block missing parent scratchpad path %q:\n%s",
+			parent.ScratchpadDir(), subPrompt)
+	}
+
+	if !strings.Contains(subPrompt, parent.PlansDir()) {
+		t.Errorf("subagent scratchpad block missing parent plans path %q:\n%s",
+			parent.PlansDir(), subPrompt)
+	}
+
+	// 3. The title-generator and tool-less agents never receive the block.
+	titlePrompt := captureSystemPrompt(t, ws, workspace.AgentNameTitleGenerator, nil, true)
+	if strings.Contains(titlePrompt, "<scratchpad>\n") {
+		t.Fatalf("title-generator must not receive <scratchpad>:\n%s", titlePrompt)
+	}
+
+	noToolsPrompt := captureSystemPrompt(t, ws, "notool", nil, false)
+	if strings.Contains(noToolsPrompt, "<scratchpad>\n") {
+		t.Fatalf("tool-less agent must not receive <scratchpad>:\n%s", noToolsPrompt)
+	}
+
+	customPrompt := captureSystemPrompt(t, ws, "custom", nil, false)
+	if strings.Contains(customPrompt, "<scratchpad>\n") {
+		t.Fatalf("agent without filesystem or shell tools must not receive <scratchpad>:\n%s", customPrompt)
+	}
+}
+
+// TestScratchpadSessionEndToEnd exercises the scratchpad wiring end to end:
+// TASKSMITH_SCRATCHPAD reaches the sandbox environment, the session's own
+// scratchpad is lazily created on write and readable back, and a delegated
+// subagent writes its own scratchpad while reading the parent's scratchpad
+// and plans read-only.
+func TestScratchpadSessionEndToEnd(t *testing.T) {
+	testutils.SetupXDG(t, "session-scratchpad-e2e")
+	ws := newStateWorkspace()
+
+	cfg := sessionConfig(t)
+	cfg.DB = childSessionDB(t)
+	cfg.Root = t.TempDir()
+	cfg.WorkDir = ws.CWD()
+	cfg.Workspace = ws
+	cfg.Catalog = testCatalog(t, ws, warp.ProviderModel{ID: "chat-model"})
+	cfg.Session.Model = "local/chat-model"
+	cfg.Session.Agent = workspace.AgentNameMain
+	cfg.Session.Sandbox = api.SandboxLocal
+	cfg.Gateway = func() session.Gateway { return promptCaptureGateway{provider: &promptCaptureProvider{}} }
+	cfg.WorkDir = t.TempDir()
+	cfg.Sandbox = nil
+	cfg.Harness = nil
+
+	parent := openSession(t, cfg)
+	defer func() { _ = parent.Close() }()
+
+	if got := parent.ScratchpadDir(); got != filepath.Join(cfg.Root, "scratchpad") {
+		t.Fatalf("ScratchpadDir() = %q, want %q", got, filepath.Join(cfg.Root, "scratchpad"))
+	}
+
+	if got := parent.Sandbox.Env()["TASKSMITH_SCRATCHPAD"]; got != parent.ScratchpadDir() {
+		t.Errorf("sandbox env TASKSMITH_SCRATCHPAD = %q, want %q", got, parent.ScratchpadDir())
+	}
+
+	if _, err := os.Stat(parent.ScratchpadDir()); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("scratchpad must not be pre-created: stat err = %v", err)
+	}
+
+	if err := parent.Sandbox.FS().MkdirAll(t.Context(), parent.ScratchpadDir(), 0o755); err != nil {
+		t.Fatalf("mkdir scratchpad: %v", err)
+	}
+
+	note := filepath.Join(parent.ScratchpadDir(), "notes.txt")
+	if err := parent.Sandbox.FS().WriteFile(t.Context(), note, []byte("parent note"), 0o644); err != nil {
+		t.Fatalf("write scratchpad note: %v", err)
+	}
+
+	data, err := parent.Sandbox.FS().ReadFile(t.Context(), note)
+	if err != nil {
+		t.Fatalf("read scratchpad note: %v", err)
+	}
+
+	if string(data) != "parent note" {
+		t.Errorf("scratchpad note = %q, want %q", data, "parent note")
+	}
+
+	plan := filepath.Join(parent.PlansDir(), "plan.md")
+	if err := parent.Sandbox.FS().MkdirAll(t.Context(), parent.PlansDir(), 0o755); err != nil {
+		t.Fatalf("mkdir plans: %v", err)
+	}
+
+	if err := parent.Sandbox.FS().WriteFile(t.Context(), plan, []byte("parent plan"), 0o644); err != nil {
+		t.Fatalf("write parent plan: %v", err)
+	}
+
+	subCfg := sessionConfig(t)
+	subCfg.DB = childSessionDB(t)
+	subCfg.Root = t.TempDir()
+	subCfg.WorkDir = t.TempDir()
+	subCfg.Sandbox = nil
+	subCfg.Harness = nil
+	subCfg.Workspace = ws
+	subCfg.Catalog = testCatalog(t, ws, warp.ProviderModel{ID: "chat-model"})
+	subCfg.Session.Model = "local/chat-model"
+	subCfg.Session.Agent = workspace.AgentNameMain
+	subCfg.Session.Sandbox = api.SandboxLocal
+
+	subCfg.Parent = parent
+	subCfg.Gateway = func() session.Gateway { return childGateway{} }
+	subCfg.Session.Sandbox = api.SandboxLocal
+
+	child := openSession(t, subCfg)
+
+	if got := child.Sandbox.Env()["TASKSMITH_SCRATCHPAD"]; got != child.ScratchpadDir() {
+		t.Errorf("child TASKSMITH_SCRATCHPAD = %q, want %q", got, child.ScratchpadDir())
+	}
+
+	own := filepath.Join(child.ScratchpadDir(), "draft.txt")
+	if err := child.Sandbox.FS().MkdirAll(t.Context(), child.ScratchpadDir(), 0o755); err != nil {
+		t.Fatalf("child mkdir scratchpad: %v", err)
+	}
+
+	if err := child.Sandbox.FS().WriteFile(t.Context(), own, []byte("child draft"), 0o644); err != nil {
+		t.Fatalf("child write own scratchpad: %v", err)
+	}
+
+	if _, err := child.Sandbox.FS().ReadFile(t.Context(), note); err != nil {
+		t.Errorf("child read parent scratchpad note: %v", err)
+	}
+
+	if _, err := child.Sandbox.FS().ReadFile(t.Context(), plan); err != nil {
+		t.Errorf("child read parent plan: %v", err)
+	}
+
+	if err := child.Sandbox.FS().WriteFile(t.Context(), note, []byte("tampered"), 0o644); err == nil {
+		t.Error("child must not write parent scratchpad")
+	}
+
+	if err := child.Sandbox.FS().WriteFile(t.Context(), plan, []byte("tampered"), 0o644); err == nil {
+		t.Error("child must not write parent plans")
+	}
+}

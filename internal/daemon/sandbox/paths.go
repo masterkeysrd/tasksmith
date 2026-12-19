@@ -200,6 +200,11 @@ type mountPlanInput struct {
 	RealTempDir string
 	ReadOnly    bool
 	Filesystem  FilesystemPolicy
+	// SessionWriteDirs and SessionReadDirs are the session-private directories
+	// outside WorkDir: writable binds when ReadOnly is false (read-only binds
+	// when ReadOnly is true) and read-only re-opens in every posture.
+	SessionWriteDirs []string
+	SessionReadDirs  []string
 }
 
 // planMountSteps assembles the full ordered Bubblewrap mount plan: a single
@@ -231,6 +236,7 @@ func planMountSteps(params mountPlanInput) ([]mountStep, []UnenforceableRule) {
 	add(mountDenyRead, params.Filesystem.DeniedReadPaths...)
 	add(mountDenyWrite, params.Filesystem.DeniedWritePaths...)
 	add(mountAllowRead, params.Filesystem.AllowReadPaths...)
+	add(mountAllowRead, params.SessionReadDirs...)
 
 	deniedWriteVariants := withCanonicalVariants(params.Filesystem.DeniedWritePaths)
 
@@ -278,6 +284,15 @@ func planMountSteps(params mountPlanInput) ([]mountStep, []UnenforceableRule) {
 		} else {
 			add(mountAllowRead, params.Filesystem.ExtraWritePaths...)
 		}
+	}
+
+	// Session-private write directories follow the ReadOnly posture: writable
+	// binds normally (even when WorkDir itself stays write-denied), read-only
+	// re-opens when the session or the command is read-only.
+	if !params.ReadOnly {
+		add(mountWritable, params.SessionWriteDirs...)
+	} else {
+		add(mountAllowRead, params.SessionWriteDirs...)
 	}
 
 	// Canonicalize every entry to both its logical and resolved variant so a

@@ -58,7 +58,7 @@ configuration to the repository; keep credentials out of version control.
 | Load repository `.env` layers | Worktree hub, root, and project layers can apply | These layers are skipped for both daemon and child environments |
 | Use personal provider credentials | Available to the daemon | Personal configuration and the host environment remain distinct from repository `.env` |
 | Change repository files | Subject to permission and sandbox policy | Non-read-only actions are denied, not merely prompted |
-| Write a session plan | Safe plan-directory mutations have a dedicated exception | Same exception for the session's own plans, not a repository `plans/` directory |
+| Write a session plan or scratchpad note | Safe file operations in private session directories have a dedicated exception | Same exception for the session's private directories, not for directories in the repository |
 | Run commands without the native wrapper | Only if host execution is enabled and permitted | Host exceptions are disabled, including trusted command exclusions |
 
 If you resume a restricted session, or a reload or daemon restart puts the workspace

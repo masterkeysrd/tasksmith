@@ -59,7 +59,7 @@ These defaults apply after policy checks, in a trusted workspace without matchin
 | `ask` | Safe read-only plans | Prompt |
 | `auto` | Safe non-delete plans; non-unsafe plans with an explicit allow rule | Send for review, not unconditional approval |
 
-- Explicit denies prevail. Restricted workspaces deny mutations except session plan files. Writes, edits and removals in `<session-dir>/plans/` are normally allowed in all five modes.
+- Explicit denies prevail. Safe file operations in a session's own `<session-dir>/scratchpad/` or a top-level session's `<session-dir>/plans/` can run without prompting in all five modes, including in restricted workspaces. This exception does not auto-approve shell execution.
 - Safe shell reads can run without a prompt. `autoAllowBash` can also allow a safe command inside a native sandbox in `default` or `accept_edits`; it does not authorize a host retry.
 - Outside-workspace and sensitive paths are assessed separately. See [permissions](../guides/permissions.md) for rules, policy ceilings and grants.
 
