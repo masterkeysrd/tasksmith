@@ -110,10 +110,16 @@ var QuestionPrompt = kx.FC("QuestionPrompt", func(props QuestionPromptProps) kx.
 	inputRef := kx.UseRef[dom.Element](nil)
 	f := form()
 	req := props.Request
+	inputActive := f.editing && !f.canceling && !f.submitting
 	trail.UseFocus(inputRef, trail.FocusOptions{
 		AutoFocus: true,
-		IsActive:  f.editing && !f.canceling && !f.submitting,
+		IsActive:  inputActive,
 	})
+	kx.UseEffect(func() {
+		if inputActive && inputRef.Current != nil {
+			inputRef.Current.Focus()
+		}
+	}, inputActive, f.step)
 
 	if len(req.Questions) == 0 {
 		return nil

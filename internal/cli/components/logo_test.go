@@ -78,7 +78,7 @@ func TestAnimatedMascotRespondsToPromptInput(t *testing.T) {
 		ui.Input(ui.InputProps{ID: "prompt"}),
 	)), 80, 24)
 	doc := app.App().Document()
-	doc.Focus(doc.GetElementByID("prompt"))
+	doc.GetElementByID("prompt").Focus()
 	waitFor := func(face string) {
 		t.Helper()
 		app.WaitFor(func(text string) bool {
