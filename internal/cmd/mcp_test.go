@@ -48,8 +48,8 @@ func TestMCPList(t *testing.T) {
 	}
 
 	if !strings.Contains(out, "browser ") ||
-		!strings.Contains(out, "mobile ") ||
-		strings.Contains(out, "computer ") {
+		!strings.Contains(out, "computer ") ||
+		!strings.Contains(out, "mobile ") {
 		t.Fatalf("unexpected built-ins: %q", out)
 	}
 
@@ -71,6 +71,13 @@ func TestMCPBrowserHelp(t *testing.T) {
 
 func TestMCPMobileHelp(t *testing.T) {
 	out, err := runMCP(t, "serve", "mobile", "--help")
+	if err != nil || out != "" {
+		t.Fatalf("stdout = %q, error = %v", out, err)
+	}
+}
+
+func TestMCPComputerHelp(t *testing.T) {
+	out, err := runMCP(t, "serve", "computer", "--help")
 	if err != nil || out != "" {
 		t.Fatalf("stdout = %q, error = %v", out, err)
 	}

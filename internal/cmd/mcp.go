@@ -6,6 +6,7 @@ import (
 
 	"github.com/masterkeysrd/tasksmith/internal/mcpserver"
 	_ "github.com/masterkeysrd/tasksmith/internal/mcpserver/builtins"
+	"github.com/masterkeysrd/tasksmith/internal/mcpserver/computer"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/spf13/cobra"
 )
@@ -27,6 +28,15 @@ func newMCPCmd() *cobra.Command {
 		DisableFlagParsing: true,
 		Args:               cobra.MinimumNArgs(1),
 		RunE:               serveMCP,
+	}, &cobra.Command{
+		Use:                "capture [flags...]",
+		Short:              "Capture a screenshot in a short-lived helper process",
+		Hidden:             true,
+		DisableFlagParsing: true,
+		SilenceUsage:       true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return computer.RunCapture(args, cmd.OutOrStdout())
+		},
 	})
 
 	return cmd

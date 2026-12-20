@@ -3,14 +3,14 @@ apiVersion: warp/v1alpha1
 kind: Skill
 metadata:
   name: builtin-mcps
-  displayName: Built-in MCP Servers (Browser & Mobile)
-  description: Enable and drive TaskSmith's built-in zero-dependency MCP servers—browser (Chrome/Chromium/Edge over CDP) and mobile (iOS Simulator & Android Emulator)—with no Playwright, idb, Appium, or Maestro required.
+  displayName: Built-in MCP Servers (Browser, Computer & Mobile)
+  description: Enable and drive TaskSmith's built-in zero-dependency MCP servers—browser (Chrome/Chromium/Edge over CDP), computer (host desktop via osdrive), and mobile (iOS Simulator & Android Emulator)—with no Playwright, idb, Appium, or Maestro required.
 spec:
-  useWhen: "The user asks to test, inspect, verify, or automate a web app in a browser or a mobile app in an iOS Simulator or Android Emulator, or asks to enable TaskSmith's built-in browser or mobile MCP servers—load first whenever browser__* or mobile__* tools are not active yet."
-  keywords: [browser, chrome, chromium, cdp, web ui, mobile, ios simulator, android emulator, simulator, emulator, simctl, adb, builtin mcp, tasksmith mcp]
+  useWhen: "The user asks to test, inspect, verify, or automate a web app in a browser, a desktop app/window, or a mobile app in an iOS Simulator or Android Emulator, or asks to enable TaskSmith's built-in browser, computer, or mobile MCP servers—load first whenever browser__*, computer__*, or mobile__* tools are not active yet."
+  keywords: [browser, chrome, chromium, cdp, web ui, computer, desktop, screenshot, accessibility, osdrive, mobile, ios simulator, android emulator, simulator, emulator, simctl, adb, builtin mcp, tasksmith mcp]
 ---
 
-# Built-in MCP Servers (`browser` & `mobile`)
+# Built-in MCP Servers (`browser`, `computer` & `mobile`)
 
 TaskSmith bundles opt-in stdio MCP servers directly inside the `tasksmith` binary (`tasksmith mcp list`). They are **off by default**, require **no external automation frameworks or drivers**, and run outside the `bash` sandbox.
 
@@ -74,5 +74,28 @@ metadata:
 spec:
   type: stdio
   command: [tasksmith, mcp, serve, mobile]
+---
+```
+
+---
+
+## `computer` (`tasksmith mcp serve computer` → `computer__*`)
+
+Observes and controls the host desktop via `kite/x/osdrive` (CGO-free on macOS, Windows, and Linux X11; Wayland is unsupported). Screenshots run in a short-lived self-exec helper (`tasksmith mcp capture`) serialized by a cross-process lock to avoid macOS single-capturer stalls.
+
+- **13 tools:** `status`, `list_windows`, `read_window` (macOS accessibility tree with `[eN]` refs; returns `ErrUnsupported` on Windows/X11), `screenshot` (downscaled PNG/JPEG with bounds/scale metadata), `zoom` (native-resolution crop in image-space), `focus_window`, `click`, `move`, `drag`, `type`, `key`, `scroll`, `wait`.
+- **Flags** (append as separate `spec.command` items after `computer`): `--display <id>` (default primary), `--max-width <px>` (default `1280`).
+- **Safety:** acquires a single-session host lock before the first mutating action, guards every input event with the target PID (`ProcessGuard`), and marks input tools destructive/open-world.
+
+```yaml
+---
+apiVersion: warp/v1alpha1
+kind: MCP
+metadata:
+  name: computer
+  description: Observe and control the host desktop.
+spec:
+  type: stdio
+  command: [tasksmith, mcp, serve, computer]
 ---
 ```
