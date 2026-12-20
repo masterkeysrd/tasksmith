@@ -20,7 +20,7 @@ Keys act on the view that has focus. For command arguments and view fields, see 
 | `Backspace` *(on empty Bash prompt)* | Composer | Exits direct Bash command mode and returns to standard prompt. |
 | `Ctrl+Y` | Composer | Approves the pending tool authorization request for the first waiting subagent once without leaving the composer. |
 | `Ctrl+G` | Composer | Opens the live subagent chat view for the waiting subagent in the slot. |
-| `Ctrl+V` / `Alt+V` | Composer | Paste an image from the OS clipboard as an `[Image #N]` attachment; it uploads when the prompt is sent. |
+| `Ctrl+V` / `Cmd+V` / `Shift+Insert` | Composer | Paste an image from the OS clipboard as an `[Image #N]` attachment; it uploads when the prompt is sent. |
 
 ## Autocomplete & History
 

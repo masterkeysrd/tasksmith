@@ -88,7 +88,7 @@ isn't the same as an attachment.
 | A screenshot or PDF | Mention a PNG, JPEG, WebP, GIF, or PDF by path. SVG stays text. |
 | Audio | Mention a WAV, MP3, M4A, OGG, or FLAC file and ask what you need from it. |
 
-For a clipboard image, press `Ctrl+V` or `Alt+V`. A staged `[Image #1]` pill in the draft
+For a clipboard image, press `Ctrl+V` (`Cmd+V` on macOS, or `Shift+Insert`). A staged `[Image #1]` pill in the draft
 means it will be attached on send; delete the token to detach it. Supported media is snapshotted
 under `<session-dir>/media/<sha256>`, so the attachment is tied to the session's copy.
 

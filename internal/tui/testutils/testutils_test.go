@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/masterkeysrd/kite/core/clipboard"
 	"github.com/masterkeysrd/kite/core/event"
 	"github.com/masterkeysrd/kite/core/key"
 	kx "github.com/masterkeysrd/kite/kitex"
@@ -16,6 +17,7 @@ import (
 	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/kite/wind"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
+	"github.com/masterkeysrd/tasksmith/test/testutil"
 )
 
 type LabelProps struct{ Text string }
@@ -63,11 +65,31 @@ func TestEnvReRendersSameContainer(t *testing.T) {
 }
 
 func TestEnvWithClipboard(t *testing.T) {
-	cb := &struct{ term.Clipboard }{}
+	cb := clipboard.NewMemory(clipboard.AllFormats)
+	cb.Seed(map[string][]byte{"text/plain": []byte("seeded")})
+
 	env := testutils.NewEnv(t, 40, 5, testutils.WithClipboard(cb))
 
-	if term.TerminalFrom(env.Document()).Clipboard() != cb {
-		t.Fatal("terminal did not expose the supplied clipboard")
+	var (
+		done   bool
+		got    string
+		gotErr error
+	)
+
+	term.TerminalFrom(env.Document()).Clipboard().ReadText().Then(
+		func(s string) { done, got = true, s },
+		func(err error) { done, gotErr = true, err },
+	)
+
+	if !testutil.WaitUntil(2*time.Second, func() bool {
+		env.Flush()
+		return done
+	}) {
+		t.Fatal("timed out waiting for clipboard ReadText")
+	}
+
+	if gotErr != nil || got != "seeded" {
+		t.Fatalf("clipboard ReadText() = (%q, %v), want (\"seeded\", nil)", got, gotErr)
 	}
 }
 

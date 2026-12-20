@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/masterkeysrd/kite/core/clipboard"
 	"github.com/masterkeysrd/kite/core/dom"
 	"github.com/masterkeysrd/kite/core/dom/domtest"
 	"github.com/masterkeysrd/kite/core/key"
@@ -51,11 +52,11 @@ type Env struct {
 	queryClient *wind.Client
 }
 
-type envOptions struct{ clipboard term.Clipboard }
+type envOptions struct{ clipboard clipboard.Provider }
 
 type EnvOption func(*envOptions)
 
-func WithClipboard(cb term.Clipboard) EnvOption {
+func WithClipboard(cb clipboard.Provider) EnvOption {
 	return func(opts *envOptions) { opts.clipboard = cb }
 }
 

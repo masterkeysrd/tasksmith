@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/masterkeysrd/kite/core/clipboard"
 	"github.com/masterkeysrd/kite/core/key"
 	"github.com/masterkeysrd/kite/kites"
 	"github.com/masterkeysrd/tasksmith/api"
@@ -510,8 +511,8 @@ func TestProviderAuthScreenSubmitsPastedURL(t *testing.T) {
 	stubAuthBrowser(t)
 	st.Transcript.Reset()
 
-	copied := &mcpOpenedURLs{}
-	env := testutils.NewEnv(t, 100, 30, testutils.WithClipboard(&mcpRecordingClipboard{recorded: copied}))
+	copied := clipboard.NewMemory(clipboard.AllFormats)
+	env := testutils.NewEnv(t, 100, 30, testutils.WithClipboard(copied))
 	env.Render(controller.Provider(st, ProviderAuthView.Props(ProviderAuthViewProps{
 		SlotID:   "slot-submit",
 		Provider: "antigravity",
@@ -523,8 +524,13 @@ func TestProviderAuthScreenSubmitsPastedURL(t *testing.T) {
 
 	env.Press(key.Key{Code: 'y', Mod: key.ModCtrl})
 
-	if urls := copied.all(); len(urls) != 1 || urls[0] != "https://authorize.example/x" {
-		t.Fatalf("copied URLs = %v", urls)
+	if _, ok := waitForRender(t, env.Environment, "Copied authorization URL to clipboard."); !ok {
+		t.Fatalf("expected copy confirmation:\n%s", env.DumpText())
+	}
+
+	items := copied.RawItems()
+	if len(items) != 1 || string(items[0]["text/plain"]) != "https://authorize.example/x" {
+		t.Fatalf("copied items = %v", items)
 	}
 	env.Type("code=abc")
 	env.Press(key.Key{Code: key.KeyEnter})

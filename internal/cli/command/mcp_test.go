@@ -9,17 +9,15 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/masterkeysrd/kite/core/clipboard"
 	"github.com/masterkeysrd/kite/core/key"
-	"github.com/masterkeysrd/kite/core/promise"
 	"github.com/masterkeysrd/kite/kites"
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/element"
 	"github.com/masterkeysrd/kite/term/termtest"
 	"github.com/masterkeysrd/kite/term/ui"
@@ -3887,16 +3885,6 @@ func TestMCPStaticAuthInstructionNamesTheCredential(t *testing.T) {
 	}
 }
 
-type mcpRecordingClipboard struct {
-	term.Clipboard
-	recorded *mcpOpenedURLs
-}
-
-func (c *mcpRecordingClipboard) WriteText(_ context.Context, text string) *promise.Void {
-	c.recorded.add(text)
-	return promise.Resolved(promise.None{})
-}
-
 // waitForTranscript pumps the render loop until the conversation timeline shows
 // every needle. Timeline writes happen in a render effect, so a test that only
 // sleeps would keep reading a transcript that has had no chance to update.
@@ -4030,13 +4018,13 @@ func TestMCPAuthScreenCopyPutsTheURLOnTheClipboard(t *testing.T) {
 	newMCPFixture(t, st, mcpTestServers())
 	mcpStubAuthFlow(t)
 
-	copied := &mcpOpenedURLs{}
+	copied := clipboard.NewMemory(clipboard.AllFormats)
 
 	env := mcpMountBrowser(t, st, MCPBrowserProps{
 		SlotID:            "slot-auth-copy",
 		AuthStore:         newMCPAuthStore(),
 		InitialAuthServer: "sentry",
-	}, testutils.WithClipboard(&mcpRecordingClipboard{recorded: copied}))
+	}, testutils.WithClipboard(copied))
 	defer env.SendKey(key.Key{Code: key.KeyEscape})
 
 	if _, ok := waitForRender(t, env, "https://example.com/authorize?server=sentry"); !ok {
@@ -4050,8 +4038,9 @@ func TestMCPAuthScreenCopyPutsTheURLOnTheClipboard(t *testing.T) {
 		t.Fatalf("expected the copy confirmation, got:\n%s", out)
 	}
 
-	if !slices.Contains(copied.all(), "https://example.com/authorize?server=sentry") {
-		t.Errorf("copied URLs = %v, want the authorization URL", copied.all())
+	items := copied.RawItems()
+	if len(items) != 1 || string(items[0]["text/plain"]) != "https://example.com/authorize?server=sentry" {
+		t.Errorf("copied items = %v, want the authorization URL", items)
 	}
 }
 
@@ -4061,13 +4050,13 @@ func TestMCPAuthScreenTypesCIntoEmptyField(t *testing.T) {
 	newMCPFixture(t, st, mcpTestServers())
 	mcpStubAuthFlow(t)
 
-	copied := &mcpOpenedURLs{}
+	copied := clipboard.NewMemory(clipboard.AllFormats)
 
 	env := mcpMountBrowser(t, st, MCPBrowserProps{
 		SlotID:            "slot-auth-copy-key",
 		AuthStore:         newMCPAuthStore(),
 		InitialAuthServer: "sentry",
-	}, testutils.WithClipboard(&mcpRecordingClipboard{recorded: copied}))
+	}, testutils.WithClipboard(copied))
 	defer env.SendKey(key.Key{Code: key.KeyEscape})
 
 	if _, ok := waitForRender(t, env, "https://example.com/authorize?server=sentry"); !ok {
@@ -4076,8 +4065,8 @@ func TestMCPAuthScreenTypesCIntoEmptyField(t *testing.T) {
 
 	env.SendKey(key.Key{Code: 'c', Text: "c"})
 
-	if out, ok := waitForRender(t, env, "URL > c"); !ok || len(copied.all()) != 0 {
-		t.Fatalf("typing c should edit the field without copying: %v\n%s", copied.all(), out)
+	if out, ok := waitForRender(t, env, "URL > c"); !ok || len(copied.RawItems()) != 0 {
+		t.Fatalf("typing c should edit the field without copying: %v\n%s", copied.RawItems(), out)
 	}
 }
 

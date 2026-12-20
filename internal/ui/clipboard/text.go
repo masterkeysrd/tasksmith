@@ -9,7 +9,7 @@ import (
 )
 
 // WriteText returns the clipboard write result, or nil if no write was dispatched.
-func WriteText(ctx context.Context, t term.Terminal, text string) *promise.Void {
+func WriteText(_ context.Context, t term.Terminal, text string) *promise.Void {
 	if t == nil || strings.TrimSpace(text) == "" {
 		return nil
 	}
@@ -19,5 +19,5 @@ func WriteText(ctx context.Context, t term.Terminal, text string) *promise.Void 
 		return nil
 	}
 
-	return cb.WriteText(ctx, text)
+	return cb.WriteText(text)
 }

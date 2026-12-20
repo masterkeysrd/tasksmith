@@ -13,7 +13,6 @@ import (
 
 	"github.com/masterkeysrd/kite/core/clipboard"
 	"github.com/masterkeysrd/kite/core/key"
-	"github.com/masterkeysrd/kite/core/promise"
 	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/backend"
 	"github.com/masterkeysrd/kite/trail"
@@ -32,53 +31,56 @@ type stubImageClipboard struct {
 	text   string
 }
 
-func (s *stubImageClipboard) ListFormats(context.Context) *promise.Promise[[]string] {
-	cur := int(s.idx.Add(1)) - 1
-	if cur >= 0 && cur < len(s.images) {
-		if s.text != "" {
-			return promise.Resolved([]string{"image/png", "text/plain"})
-		}
+func (s *stubImageClipboard) ChangeCount() uint64 {
+	return uint64(s.idx.Load())
+}
 
-		return promise.Resolved([]string{"image/png"})
+func (s *stubImageClipboard) Snapshot(context.Context) (uint64, []clipboard.ProviderItem, error) {
+	cur := int(s.idx.Add(1)) - 1
+
+	var types []clipboard.Representation
+	if cur >= 0 && cur < len(s.images) {
+		types = append(types, clipboard.Representation{MIME: "image/png"})
 	}
 
 	if s.text != "" {
-		return promise.Resolved([]string{"text/plain"})
+		types = append(types, clipboard.Representation{MIME: "text/plain"})
 	}
 
-	return promise.Resolved([]string(nil))
+	if len(types) == 0 {
+		return uint64(cur + 1), nil, nil
+	}
+
+	return uint64(cur + 1), []clipboard.ProviderItem{{Types: types}}, nil
 }
 
-func (s *stubImageClipboard) ReadText(context.Context) *promise.Promise[string] {
-	return promise.Resolved(s.text)
-}
-
-func (s *stubImageClipboard) WriteText(context.Context, string) *promise.Void {
-	return promise.Resolved(promise.None{})
-}
-
-func (s *stubImageClipboard) Write(context.Context, clipboard.Item) *promise.Promise[[]string] {
-	return promise.Resolved([]string(nil))
-}
-
-func (s *stubImageClipboard) Read(_ context.Context, mime string) *promise.Promise[[]byte] {
+func (s *stubImageClipboard) ReadRepresentation(
+	_ context.Context,
+	_ int,
+	mime string,
+	_ bool,
+) ([]byte, error) {
 	if mime == "text/plain" {
-		return promise.Resolved([]byte(s.text))
+		return []byte(s.text), nil
 	}
 
 	if !strings.HasPrefix(mime, "image/") {
-		return promise.Resolved([]byte(nil))
+		return nil, nil
 	}
 
 	cur := int(s.idx.Load()) - 1
 	if cur < 0 || cur >= len(s.images) {
-		return promise.Resolved([]byte(nil))
+		return nil, nil
 	}
 
-	return promise.Resolved(s.images[cur])
+	return s.images[cur], nil
 }
 
-var _ term.Clipboard = (*stubImageClipboard)(nil)
+func (s *stubImageClipboard) Write(context.Context, []clipboard.WriteItem) error { return nil }
+
+func (s *stubImageClipboard) Clear(context.Context) error { return nil }
+
+var _ clipboard.Provider = (*stubImageClipboard)(nil)
 
 func TestComposerClipboardImagePasteAndPill(t *testing.T) {
 	st := testStore(t)
@@ -128,9 +130,9 @@ func TestComposerClipboardImagePasteAndPill(t *testing.T) {
 		t.Fatalf("expected text/plain not to be pasted alongside image, got:\n%s", surf)
 	}
 
-	// Alt+V pastes a second image as [Image #2] pill, still suppressing text/plain.
+	// Second Ctrl+V pastes a second image as [Image #2] pill, still suppressing text/plain.
 	typeText(inst, "and ")
-	pressKey(inst, 'v', key.ModAlt)
+	pressKey(inst, 'v', key.ModCtrl)
 
 	surf = waitForSurface("[Image #2]")
 	if strings.Contains(surf, "tail-text") {
@@ -160,35 +162,47 @@ func TestComposerClipboardImagePasteAndPill(t *testing.T) {
 }
 
 type staticMapClipboard struct {
-	items map[string][]byte
+	items  map[string][]byte
+	change atomic.Uint64
 }
 
-func (s *staticMapClipboard) ListFormats(context.Context) *promise.Promise[[]string] {
-	var out []string
-	for k := range s.items {
-		out = append(out, k)
+func (s *staticMapClipboard) ChangeCount() uint64 {
+	return s.change.Load()
+}
+
+func (s *staticMapClipboard) Snapshot(context.Context) (uint64, []clipboard.ProviderItem, error) {
+	if len(s.items) == 0 {
+		return s.change.Load(), nil, nil
 	}
 
-	return promise.Resolved(out)
+	types := make([]clipboard.Representation, 0, len(s.items))
+	for k := range s.items {
+		types = append(types, clipboard.Representation{MIME: k})
+	}
+
+	return s.change.Load(), []clipboard.ProviderItem{{Types: types}}, nil
 }
 
-func (s *staticMapClipboard) ReadText(context.Context) *promise.Promise[string] {
-	return promise.Resolved(string(s.items["text/plain"]))
+func (s *staticMapClipboard) ReadRepresentation(
+	_ context.Context,
+	_ int,
+	mime string,
+	_ bool,
+) ([]byte, error) {
+	return s.items[mime], nil
 }
 
-func (s *staticMapClipboard) WriteText(context.Context, string) *promise.Void {
-	return promise.Resolved(promise.None{})
+func (s *staticMapClipboard) Write(context.Context, []clipboard.WriteItem) error {
+	s.change.Add(1)
+	return nil
 }
 
-func (s *staticMapClipboard) Write(context.Context, clipboard.Item) *promise.Promise[[]string] {
-	return promise.Resolved([]string(nil))
+func (s *staticMapClipboard) Clear(context.Context) error {
+	s.change.Add(1)
+	return nil
 }
 
-func (s *staticMapClipboard) Read(_ context.Context, mime string) *promise.Promise[[]byte] {
-	return promise.Resolved(s.items[mime])
-}
-
-var _ term.Clipboard = (*staticMapClipboard)(nil)
+var _ clipboard.Provider = (*staticMapClipboard)(nil)
 
 func TestComposerClipboardFileCopyAndDrop(t *testing.T) {
 	st := testStore(t)

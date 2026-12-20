@@ -166,14 +166,6 @@ var Composer = kx.FC("Composer", func(props ComposerProps) kx.Node {
 			setAttachments(slices.DeleteFunc(slices.Clone(current), missing))
 		}
 	}, st, visible, saved)
-	mounted := kx.UseRef(true)
-	kx.UseEffectCleanup(func() func() {
-		mounted.Current = true
-
-		return func() {
-			mounted.Current = false
-		}
-	})
 	kx.UseEffectCleanup(func() func() {
 		return func() {
 			for ref, sha := range ownedMedia.Current {
@@ -648,18 +640,14 @@ var Composer = kx.FC("Composer", func(props ComposerProps) kx.Node {
 			return
 		}
 
-		clipboard.ResolvePaste(ce, func(candidates []clipboard.ImageCandidate, fallback string) {
-			if !mounted.Current {
-				return
-			}
+		candidates := clipboard.ResolvePaste(ce)
+		if len(candidates) == 0 {
+			return
+		}
 
-			if len(candidates) > 0 {
-				attachCandidates(candidates)
-				return
-			}
-
-			insertDraftText(fallback)
-		})
+		ce.PreventDefault()
+		ce.StopPropagation()
+		attachCandidates(candidates)
 	}
 
 	frame := sheet.Focused

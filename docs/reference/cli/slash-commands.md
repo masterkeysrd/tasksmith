@@ -121,7 +121,7 @@ Token prefixes typed anywhere in a prompt render as inline pill badges:
 | Syntax | Rendering | Functional today |
 | :--- | :--- | :--- |
 | `@<token>` / `@file:<path>` | Pill with file/folder icon | **Yes** — triggers `@` autocomplete, inserts shortest unique workspace suffix (or explicit path), expands text files or directories into `<system_reminders>` (with optional `#L<start>[-L<end>]` line ranges), and attaches supported images/PDFs/audio/video into `<session-dir>/media/<sha256>`. |
-| `[Image #N]` (via `Ctrl+V` / `Alt+V`) | Pill with image icon | **Yes** — pastes an image from the OS clipboard into the composer, staging it as an inline `[Image #N]` pill and uploading it to `<session-dir>/media/<sha256>` on send. |
+| `[Image #N]` (via `Ctrl+V` / `Cmd+V` / `Shift+Insert`) | Pill with image icon | **Yes** — pastes an image from the OS clipboard into the composer, staging it as an inline `[Image #N]` pill and uploading it to `<session-dir>/media/<sha256>` on send. |
 | `@rule:<name>` | Pill with shield icon | **Yes** — loads the rule, with `@rule:` autocomplete. |
 | `@sym:<name>` | Pill with symbol-kind icon | Display only. |
 | `@skill:<name>` | Pill with plugin icon | **Yes** — loads the skill into `<system_reminders>` and activates its deferred tools, with `@skill:` autocomplete (skills with arguments can also be invoked as `/skill <args>`). |

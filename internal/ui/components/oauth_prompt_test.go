@@ -1,36 +1,21 @@
 package components_test
 
 import (
-	"context"
 	"errors"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/masterkeysrd/kite/core/clipboard"
 	"github.com/masterkeysrd/kite/core/key"
-	"github.com/masterkeysrd/kite/core/promise"
-	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components"
+	"github.com/masterkeysrd/tasksmith/test/testutil"
 )
 
-type oauthClipboard struct {
-	term.Clipboard
-	err    error
-	writes []string
-}
-
-func (c *oauthClipboard) WriteText(_ context.Context, text string) *promise.Void {
-	c.writes = append(c.writes, text)
-	if c.err != nil {
-		return promise.RejectedPromise[promise.None](c.err)
-	}
-
-	return promise.Resolved(promise.None{})
-}
-
 func TestOAuthPromptCopySubmitAndClose(t *testing.T) {
-	clip := &oauthClipboard{}
+	clip := clipboard.NewMemory(clipboard.AllFormats)
 	env := testutils.NewEnv(t, 100, 30, testutils.WithClipboard(clip))
 	var copies, closes int
 	var submissions []string
@@ -48,10 +33,22 @@ func TestOAuthPromptCopySubmitAndClose(t *testing.T) {
 		}
 	}
 
-	out = env.Press(key.Key{Code: 'y', Mod: key.ModCtrl})
-	if copies != 1 || !slices.Equal(clip.writes, []string{props.AuthURL}) ||
-		!strings.Contains(out, "Copied authorization URL") {
-		t.Fatalf("copy hook=%d writes=%v:\n%s", copies, clip.writes, out)
+	env.Press(key.Key{Code: 'y', Mod: key.ModCtrl})
+
+	if !testutil.WaitUntil(2*time.Second, func() bool {
+		env.Flush()
+		out = env.DumpText()
+
+		return strings.Contains(out, "Copied authorization URL")
+	}) {
+		t.Fatalf("copy confirmation never rendered:\n%s", out)
+	}
+
+	items := clip.RawItems()
+	if copies != 1 ||
+		len(items) != 1 ||
+		string(items[0]["text/plain"]) != props.AuthURL {
+		t.Fatalf("copy hook=%d items=%v:\n%s", copies, items, out)
 	}
 	props.Status = "Retry the callback"
 
@@ -59,10 +56,19 @@ func TestOAuthPromptCopySubmitAndClose(t *testing.T) {
 	if strings.Contains(out, "Copied authorization URL") || !strings.Contains(out, props.Status) {
 		t.Fatalf("status did not refresh:\n%s", out)
 	}
-	clip.err = errors.New("clipboard offline")
+	clip.Fail(clipboard.OpWrite, "", errors.New("clipboard offline"))
 	env.Press(key.Key{Code: 'y', Mod: key.ModCtrl})
-	env.ExpectScreen().ToContainText("Failed to copy authorization URL: clipboard offline").
-		ToNotContainText("Copied authorization URL")
+
+	if !testutil.WaitUntil(2*time.Second, func() bool {
+		env.Flush()
+		out = env.DumpText()
+
+		return strings.Contains(out, "Failed to copy authorization URL: clipboard offline")
+	}) {
+		t.Fatalf("copy failure never rendered:\n%s", out)
+	}
+
+	env.ExpectScreen().ToNotContainText("Copied authorization URL")
 
 	if copies != 1 {
 		t.Fatalf("rejected copy invoked success hook: %d calls", copies)
@@ -84,7 +90,7 @@ func TestOAuthPromptCopySubmitAndClose(t *testing.T) {
 }
 
 func TestOAuthPromptBrowserOnly(t *testing.T) {
-	clip := &oauthClipboard{}
+	clip := clipboard.NewMemory(clipboard.AllFormats)
 	env := testutils.NewEnv(t, 100, 30, testutils.WithClipboard(clip))
 	closed := false
 	props := components.OAuthPromptProps{
@@ -109,7 +115,7 @@ func TestOAuthPromptBrowserOnly(t *testing.T) {
 	env.Press(key.Key{Code: key.KeyEnter})
 	env.Press(key.Key{Code: key.KeyEscape})
 
-	if len(clip.writes) != 0 || !closed {
-		t.Fatalf("writes=%v closed=%t", clip.writes, closed)
+	if len(clip.RawItems()) != 0 || !closed {
+		t.Fatalf("items=%v closed=%t", clip.RawItems(), closed)
 	}
 }
