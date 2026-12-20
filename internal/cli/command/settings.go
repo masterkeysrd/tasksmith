@@ -63,7 +63,7 @@ var SettingsBrowser = kx.FC("SettingsBrowser", func(props SlotProps) kx.Node {
 		setErrMsg("")
 		st.App.Update(kites.Bind((*state.AppState).SetTipsEnabled, resp.Effective.CLI.TipsEnabled()))
 		st.App.Update(kites.Bind((*state.AppState).SetBellMode, resp.Effective.CLI.BellMode()))
-		state.ApplyIconMode(st.App, resp.Effective.CLI.IconsMode())
+		components.ApplyIconMode(st.App, resp.Effective.CLI.IconsMode())
 
 		shellPref := resp.Defaults.ShellDefault
 		if resp.Effective.Shell != nil &&
@@ -99,7 +99,7 @@ var SettingsBrowser = kx.FC("SettingsBrowser", func(props SlotProps) kx.Node {
 
 		st.App.Update(kites.Bind((*state.AppState).SetTipsEnabled, settingsQuery.Data.Effective.CLI.TipsEnabled()))
 		st.App.Update(kites.Bind((*state.AppState).SetBellMode, settingsQuery.Data.Effective.CLI.BellMode()))
-		state.ApplyIconMode(st.App, settingsQuery.Data.Effective.CLI.IconsMode())
+		components.ApplyIconMode(st.App, settingsQuery.Data.Effective.CLI.IconsMode())
 	},
 		st,
 		c == nil,

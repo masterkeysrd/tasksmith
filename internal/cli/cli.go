@@ -14,6 +14,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
 	"github.com/masterkeysrd/tasksmith/internal/cli/command"
+	"github.com/masterkeysrd/tasksmith/internal/cli/components"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -89,6 +90,7 @@ func runWithStore(ctx context.Context, opts Options, st *controller.Controller) 
 	sl := uistate.NewStatusLine()
 	uistate.LoadStatusLine(sl)
 	uistate.LoadCLISettings(st.App)
+	components.ApplyIconMode(st.App, st.App.Get().IconMode)
 
 	if opts.Client.CWD() == "" && opts.Workspace != "" {
 		opts.Client = opts.Client.WithCWD(opts.Workspace)

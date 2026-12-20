@@ -11,7 +11,6 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/fsutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
-	"github.com/masterkeysrd/tasksmith/internal/ui/components/icon"
 )
 
 const cliSettingsFileName = "settings.json"
@@ -48,14 +47,15 @@ func loadCLISettingsDoc() *api.CLISettings {
 }
 
 // LoadCLISettings reads user CLI preferences from
-// $XDG_CONFIG_HOME/tasksmith/settings.json into appStore and applies the
-// resolved icon mode to the icon registry. Missing files, missing keys, or
-// unreadable files keep built-in defaults.
+// $XDG_CONFIG_HOME/tasksmith/settings.json into appStore. Missing files,
+// missing keys, or unreadable files keep built-in defaults.
 func LoadCLISettings(appStore *kites.Store[AppState]) {
 	cliCfg := loadCLISettingsDoc()
 	appStore.Update(kites.Bind((*AppState).SetTipsEnabled, cliCfg.TipsEnabled()))
 	appStore.Update(kites.Bind((*AppState).SetBellMode, cliCfg.BellMode()))
-	ApplyIconMode(appStore, cliCfg.IconsMode())
+	appStore.Update(func(s *AppState) {
+		s.IconMode = cliCfg.IconsMode()
+	})
 }
 
 // LoadTipsEnabled reads cli.tips from $XDG_CONFIG_HOME/tasksmith/settings.json,
@@ -74,32 +74,6 @@ func LoadIconsMode() string {
 // defaulting to "unfocused" when the file or field is absent or cannot be parsed.
 func LoadBellMode() string {
 	return loadCLISettingsDoc().BellMode()
-}
-
-// ApplyIconMode resolves configured ("auto", "nerd", "unicode", or "ascii"),
-// applies the resolved mode to the global icon registry, and syncs AppState
-// (setting UsingIconFallback only when configured is "auto" and detection
-// resolved to "unicode").
-func ApplyIconMode(appStore *kites.Store[AppState], configured string) {
-	mode := icon.Mode(strings.ToLower(strings.TrimSpace(configured)))
-	if !api.IconMode(mode).Valid() {
-		mode = icon.ModeAuto
-	}
-
-	resolved := mode
-	if mode == icon.ModeAuto {
-		resolved = icon.DetectMode()
-	}
-
-	icon.SetMode(resolved)
-
-	usingFallback := mode == icon.ModeAuto && resolved == icon.ModeUnicode
-
-	if appStore != nil {
-		appStore.Update(func(s *AppState) {
-			s.SetIconState(string(mode), string(resolved), usingFallback)
-		})
-	}
 }
 
 // SaveTipsEnabled persists cli.tips to $XDG_CONFIG_HOME/tasksmith/settings.json

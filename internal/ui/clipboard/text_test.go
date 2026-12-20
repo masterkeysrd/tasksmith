@@ -14,12 +14,11 @@ import (
 	"github.com/masterkeysrd/tasksmith/test/testutil"
 )
 
-type stubTerminal struct {
-	term.Terminal
-	cb term.Clipboard
+type stubHost struct {
+	cb kiteclipboard.Clipboard
 }
 
-func (s stubTerminal) Clipboard() term.Clipboard { return s.cb }
+func (s stubHost) Clipboard() kiteclipboard.Clipboard { return s.cb }
 
 func awaitVoid(t *testing.T, env *termtest.Environment, p *promise.Void) error {
 	t.Helper()
@@ -48,7 +47,7 @@ func TestWriteText(t *testing.T) {
 	ctx := t.Context()
 
 	if clipboard.WriteText(ctx, nil, "hello") != nil ||
-		clipboard.WriteText(ctx, stubTerminal{}, "hello") != nil {
+		clipboard.WriteText(ctx, stubHost{}, "hello") != nil {
 		t.Fatal("unexpected clipboard write without a provider")
 	}
 

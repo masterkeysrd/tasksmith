@@ -12,11 +12,11 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
 	"github.com/masterkeysrd/kite/kites"
-	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 )
 
@@ -224,9 +224,9 @@ type BrandMarkColor struct {
 
 func BrandMarkColors() BrandMarkColor {
 	return BrandMarkColor{
-		Top:    style.RGB(42, 195, 222),
-		Center: style.RGB(26, 188, 156),
-		Base:   style.RGB(255, 95, 95),
+		Top:    color.RGBA{R: 42, G: 195, B: 222, A: 255},
+		Center: color.RGBA{R: 26, G: 188, B: 156, A: 255},
+		Base:   color.RGBA{R: 255, G: 95, B: 95, A: 255},
 	}
 }
 
@@ -645,25 +645,49 @@ func (s *Scheme) resolveColor(val string) (color.Color, error) {
 }
 
 func parseColor(hex string) (color.Color, error) {
-	parsed := hex
-
 	digits := strings.TrimPrefix(hex, "#")
-	if len(digits) == 4 {
+	if !strings.HasPrefix(hex, "#") {
+		return nil, fmt.Errorf("invalid hex color: %q", hex)
+	}
+
+	if len(digits) == 3 || len(digits) == 4 {
 		var expanded strings.Builder
 		for _, digit := range digits {
 			expanded.WriteRune(digit)
 			expanded.WriteRune(digit)
 		}
 
-		parsed = expanded.String()
+		digits = expanded.String()
 	}
 
-	c, err := style.ParseHex(parsed)
-	if err != nil {
+	switch len(digits) {
+	case 6:
+		v, err := strconv.ParseUint(digits, 16, 32)
+		if err != nil {
+			return nil, fmt.Errorf("invalid hex color: %q", hex)
+		}
+
+		return color.RGBA{
+			R: uint8(v >> 16),
+			G: uint8(v >> 8),
+			B: uint8(v),
+			A: 255,
+		}, nil
+	case 8:
+		v, err := strconv.ParseUint(digits, 16, 32)
+		if err != nil {
+			return nil, fmt.Errorf("invalid hex color: %q", hex)
+		}
+
+		return color.NRGBA{
+			R: uint8(v >> 24),
+			G: uint8(v >> 16),
+			B: uint8(v >> 8),
+			A: uint8(v),
+		}, nil
+	default:
 		return nil, fmt.Errorf("invalid hex color: %q", hex)
 	}
-
-	return c, nil
 }
 
 type state struct {
