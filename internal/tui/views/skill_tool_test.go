@@ -162,7 +162,7 @@ func TestLoadSkillToolInTranscript(t *testing.T) {
 		Parts: []state.MessagePart{{ID: "skill", Type: state.PartTool, Tool: tool}},
 	}}
 
-	got := render(renderTranscriptItem(item, 0))
+	got := render(RenderTranscriptItem(item, 0))
 	if !strings.Contains(got, "● Loaded Skill postgres-migrations") || strings.Contains(got, "hidden") {
 		t.Fatalf("unexpected transcript output: %q", got)
 	}

@@ -101,13 +101,13 @@ var Transcript = kx.FC("Transcript", func(_ kx.NoProps) kx.Node {
 			children = append(children, Header.Props(HeaderProps{HeaderData: liveHeader, AnimateMascot: true}))
 
 			for i, item := range items {
-				if n := renderTranscriptItem(item, i); n != nil {
+				if n := RenderTranscriptItem(item, i); n != nil {
 					children = append(children, n)
 				}
 			}
 		} else {
 			if len(items) > 0 {
-				children = []kx.Node{trail.Static(items, renderTranscriptItem)}
+				children = []kx.Node{trail.Static(items, RenderTranscriptItem)}
 			}
 		}
 	}
@@ -120,7 +120,9 @@ var Transcript = kx.FC("Transcript", func(_ kx.NoProps) kx.Node {
 	}, children...)
 })
 
-func renderTranscriptItem(item state.TranscriptItem, _ int) kx.Node {
+// RenderTranscriptItem renders one finalized transcript item for either inline
+// scrollback or fullscreen scrolling layouts.
+func RenderTranscriptItem(item state.TranscriptItem, _ int) kx.Node {
 	switch item.Kind {
 	case state.TranscriptKindHeader:
 		if d, ok := item.Data.(state.HeaderData); ok {

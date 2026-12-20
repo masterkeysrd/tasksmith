@@ -10,6 +10,8 @@ import (
 	"github.com/masterkeysrd/kite/platform/clipboard"
 	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/backend"
+	"github.com/masterkeysrd/kite/term/backend/uv"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
@@ -47,6 +49,10 @@ type Options struct {
 	// UpdateNotice is an optional cached update hint rendered in the startup
 	// header banner.
 	UpdateNotice string
+
+	// Fullscreen runs the REPL in alt-screen mode with a scrollable transcript
+	// viewport instead of inline scrollback flushing.
+	Fullscreen bool
 
 	// CheckUpdate optionally refreshes release availability asynchronously
 	// after startup, returning a formatted summary when a newer release exists.
@@ -139,17 +145,23 @@ func runWithStore(ctx context.Context, opts Options, st *controller.Controller) 
 		})
 	}
 
-	trailOpts := []trail.Option{
-		trail.WithCtrlCExit(false),
-		trail.WithAppOptions(term.Options{Clipboard: clipboard.New()}),
-	}
-	if opts.Backend != nil {
-		trailOpts = append(trailOpts, trail.WithBackend(opts.Backend))
-	}
+	if opts.Fullscreen {
+		if err := runFullscreen(ctx, opts, st, sl); err != nil {
+			return RunResult{}, err
+		}
+	} else {
+		trailOpts := []trail.Option{
+			trail.WithCtrlCExit(false),
+			trail.WithAppOptions(term.Options{Clipboard: clipboard.New()}),
+		}
+		if opts.Backend != nil {
+			trailOpts = append(trailOpts, trail.WithBackend(opts.Backend))
+		}
 
-	root := App.Props(AppProps{Controller: st, StatusLine: sl})
-	if err := trail.Run(ctx, root, trailOpts...); err != nil && !errors.Is(err, context.Canceled) {
-		return RunResult{}, err
+		root := App.Props(AppProps{Controller: st, StatusLine: sl})
+		if err := trail.Run(ctx, root, trailOpts...); err != nil && !errors.Is(err, context.Canceled) {
+			return RunResult{}, err
+		}
 	}
 
 	return RunResult{
@@ -158,4 +170,44 @@ func runWithStore(ctx context.Context, opts Options, st *controller.Controller) 
 		Quota:      st.Session.Get().Quota,
 		QuotaError: st.Session.Get().QuotaError,
 	}, nil
+}
+
+func runFullscreen(
+	ctx context.Context,
+	opts Options,
+	st *controller.Controller,
+	sl *kites.Store[uistate.StatusLineState],
+) error {
+	b := opts.Backend
+	if b == nil {
+		var err error
+
+		b, err = uv.New()
+		if err != nil {
+			return err
+		}
+	}
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	eng := term.New(b, term.WithOptions(term.Options{
+		Clipboard: clipboard.New(),
+	}))
+
+	root := ui.CreateRoot(eng.Document().Body())
+	defer root.Unmount()
+
+	root.Render(App.Props(AppProps{
+		Controller: st,
+		StatusLine: sl,
+		Fullscreen: true,
+		OnExit:     cancel,
+	}))
+
+	if err := eng.Run(runCtx); err != nil && !errors.Is(err, context.Canceled) {
+		return err
+	}
+
+	return nil
 }

@@ -30,6 +30,8 @@ const CtrlCTimeout = 2 * time.Second
 type AppProps struct {
 	Controller *controller.Controller
 	StatusLine *kites.Store[state.StatusLineState]
+	Fullscreen bool
+	OnExit     func()
 }
 
 // App is the root REPL UI component, wrapped in a wind.Provider.
@@ -52,22 +54,40 @@ var App = kx.FC("App", func(props AppProps) kx.Node {
 
 	return state.StatusLineCtx.Provider(sl,
 		controller.Provider(props.Controller,
-			wind.Provider(wind.ProviderProps{Client: queryClient}, AppContent()),
+			wind.Provider(wind.ProviderProps{Client: queryClient}, AppContent.Props(shellProps{
+				Fullscreen: props.Fullscreen,
+				OnExit:     props.OnExit,
+			})),
 			components.TerminalStatus(),
 		),
 	)
 })
 
-var AppContent = kx.FC("AppContent", func(_ kx.NoProps) kx.Node {
+type shellProps struct {
+	Fullscreen bool
+	OnExit     func()
+}
+
+var AppContent = kx.FC("AppContent", func(props shellProps) kx.Node {
 	st := controller.Use()
 	app := trail.UseApp()
+	exitApp := func() {
+		if props.OnExit != nil {
+			props.OnExit()
+			return
+		}
+
+		if app != nil {
+			app.Exit(nil)
+		}
+	}
 	exitRequested := state.UseApp(func(s state.AppState) bool {
 		return s.ExitRequested
 	})
 
 	kx.UseLayoutEffect(func() {
-		if exitRequested && app != nil {
-			app.Exit(nil)
+		if exitRequested {
+			exitApp()
 		}
 	}, exitRequested)
 
@@ -76,12 +96,20 @@ var AppContent = kx.FC("AppContent", func(_ kx.NoProps) kx.Node {
 	})
 
 	if onboardingReq != nil {
+		onboardingStyle := style.S().
+			FlexDirection(style.FlexColumn).
+			Width(style.Pct(100))
+		if props.Fullscreen {
+			onboardingStyle = onboardingStyle.
+				Display(style.DisplayFlex).
+				Height(style.Pct(100)).
+				OverflowY(style.OverflowAuto)
+		}
+
 		return ui.Box(
 			ui.BoxProps{
-				Key: "onboarding-" + strconv.FormatUint(onboardingReq.ID, 10),
-				Style: style.S().
-					FlexDirection(style.FlexColumn).
-					Width(style.Pct(100)),
+				Key:   "onboarding-" + strconv.FormatUint(onboardingReq.ID, 10),
+				Style: onboardingStyle,
 			},
 			components.OnboardingWizard.Props(components.OnboardingWizardProps{
 				Request: *onboardingReq,
@@ -106,20 +134,28 @@ var AppContent = kx.FC("AppContent", func(_ kx.NoProps) kx.Node {
 						return
 					}
 
-					if app != nil {
-						app.Exit(nil)
-					}
+					exitApp()
 				},
 			}),
 		)
 	}
 
-	return ReplShell()
+	return ReplShell.Props(props)
 })
 
-var ReplShell = kx.FC("ReplShell", func(_ kx.NoProps) kx.Node {
+var ReplShell = kx.FC("ReplShell", func(props shellProps) kx.Node {
 	st := controller.Use()
 	app := trail.UseApp()
+	exitApp := func() {
+		if props.OnExit != nil {
+			props.OnExit()
+			return
+		}
+
+		if app != nil {
+			app.Exit(nil)
+		}
+	}
 	ctrlCPending := state.UseApp(state.AppState.IsCtrlCPending)
 	mode := state.UseSession(state.SessionState.SelectMode)
 
@@ -150,7 +186,7 @@ var ReplShell = kx.FC("ReplShell", func(_ kx.NoProps) kx.Node {
 	trail.UseInput(func(_ string, k event.KeyEvent) {
 		if isCtrlC(k) {
 			if st.App.Get().CtrlCPending {
-				app.Exit(nil)
+				exitApp()
 			} else {
 				st.App.Update(kites.Bind((*state.AppState).SetCtrlCPending, true))
 			}
@@ -165,12 +201,26 @@ var ReplShell = kx.FC("ReplShell", func(_ kx.NoProps) kx.Node {
 		}
 	}, CtrlCTimeout, st, ctrlCPending)
 
-	return ui.Box.Style(
-		style.S().
-			FlexDirection(style.FlexColumn).
-			Width(style.Pct(100)),
+	rootStyle := style.S().
+		FlexDirection(style.FlexColumn).
+		Width(style.Pct(100))
+	if props.Fullscreen {
+		rootStyle = rootStyle.
+			Display(style.DisplayFlex).
+			Height(style.Pct(100))
+	}
+
+	transcriptNode := kx.Fragment(
 		components.Transcript(),
 		components.ActiveStream(),
+	)
+	if props.Fullscreen {
+		transcriptNode = components.ScrollTranscript()
+	}
+
+	return ui.Box.Style(
+		rootStyle,
+		transcriptNode,
 		components.Queue(),
 		components.SubagentAlert(),
 		components.DaemonAlert(),

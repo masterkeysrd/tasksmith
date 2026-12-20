@@ -156,7 +156,7 @@ func TestToolSearchToolInTranscript(t *testing.T) {
 		Parts: []state.MessagePart{{ID: "search", Type: state.PartTool, Tool: tool}},
 	}}
 
-	got := render(renderTranscriptItem(item, 0))
+	got := render(RenderTranscriptItem(item, 0))
 	if !strings.Contains(got, `● Searched tools "search the web" (1 tool: web_fetch)`) {
 		t.Fatalf("unexpected transcript output: %q", got)
 	}

@@ -26,6 +26,7 @@ type replOptions struct {
 	model        string
 	title        string
 	sandboxMode  string
+	fullscreen   bool
 	pprof        bool
 	backend      backend.Backend
 }
@@ -61,6 +62,10 @@ func bindREPLFlags(cmd *cobra.Command, opts *replOptions) {
 		&opts.sandboxMode, "sandbox", "",
 		"Sandbox isolation backend for new sessions: \"native\" (OS kernel sandboxes) "+
 			"or \"local\" (in-process confinement)",
+	)
+	cmd.Flags().BoolVar(
+		&opts.fullscreen, "fullscreen", false,
+		"Run the terminal UI in alt-screen fullscreen mode with a scrollable transcript",
 	)
 	cmd.Flags().BoolVar(
 		&opts.pprof, "pprof", false,
@@ -183,6 +188,7 @@ func runREPL(cmd *cobra.Command, rootOpts *rootOptions, opts *replOptions) error
 		Title:          strings.TrimSpace(opts.title),
 		Backend:        opts.backend,
 		Sandbox:        sandboxMode,
+		Fullscreen:     opts.fullscreen,
 		StartupNotices: notices,
 		UpdateNotice:   updateNotice,
 		CheckUpdate:    checkUpdate,

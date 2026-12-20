@@ -156,7 +156,7 @@ func TestLoadRuleToolInTranscript(t *testing.T) {
 		Parts: []state.MessagePart{{ID: "rule", Type: state.PartTool, Tool: tool}},
 	}}
 
-	got := render(renderTranscriptItem(item, 0))
+	got := render(RenderTranscriptItem(item, 0))
 	if !strings.Contains(got, "● Loaded Rule go-error-handling") || strings.Contains(got, "hidden") {
 		t.Fatalf("unexpected transcript output: %q", got)
 	}
