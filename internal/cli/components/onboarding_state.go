@@ -133,8 +133,8 @@ func (s onboardingActions) SetOnboardingScope(scope string) {
 	s.Update(kites.Bind((*OnboardingState).SetOnboardingScope, scope))
 }
 
-func (state *OnboardingState) SetOnboardingScope(scope string) {
-	state.Scope = scope
+func (s *OnboardingState) SetOnboardingScope(scope string) {
+	s.Scope = scope
 }
 
 // SetOnboardingProvider selects a provider for the draft.
@@ -142,41 +142,41 @@ func (s onboardingActions) SetOnboardingProvider(provider string) {
 	s.Update(kites.Bind((*OnboardingState).SetOnboardingProvider, provider))
 }
 
-func (state *OnboardingState) SetOnboardingProvider(provider string) {
-	state.VerifyError = ""
-	state.Verifying = false
-	state.OAuthStatus = "idle"
-	state.OAuthAuthURL = ""
-	state.OAuthError = ""
+func (s *OnboardingState) SetOnboardingProvider(provider string) {
+	s.VerifyError = ""
+	s.Verifying = false
+	s.OAuthStatus = "idle"
+	s.OAuthAuthURL = ""
+	s.OAuthError = ""
 
 	if provider == "custom" {
-		state.CustomProvider = true
-		state.SelectedProvider = ""
-		state.ProviderType = "openai"
-		state.AuthType = ""
-		state.AuthEnv = ""
-		state.Endpoint = ""
-		state.APIKey = ""
+		s.CustomProvider = true
+		s.SelectedProvider = ""
+		s.ProviderType = "openai"
+		s.AuthType = ""
+		s.AuthEnv = ""
+		s.Endpoint = ""
+		s.APIKey = ""
 
 		return
 	}
 
-	changed := state.CustomProvider || state.SelectedProvider != provider
-	state.CustomProvider = false
-	state.SelectedProvider = provider
-	state.ProviderType = ""
+	changed := s.CustomProvider || s.SelectedProvider != provider
+	s.CustomProvider = false
+	s.SelectedProvider = provider
+	s.ProviderType = ""
 
 	if changed {
-		state.APIKey = ""
-		state.Endpoint = ""
+		s.APIKey = ""
+		s.Endpoint = ""
 	}
 
-	if summary := state.ProviderSummary(provider); summary != nil {
-		state.AuthType = summary.AuthType
-		state.AuthEnv = summary.AuthEnv
+	if summary := s.ProviderSummary(provider); summary != nil {
+		s.AuthType = summary.AuthType
+		s.AuthEnv = summary.AuthEnv
 	} else {
-		state.AuthType = ""
-		state.AuthEnv = ""
+		s.AuthType = ""
+		s.AuthEnv = ""
 	}
 }
 
@@ -220,8 +220,8 @@ func (s onboardingActions) SetOnboardingMode(mode api.PermissionMode) {
 	s.Update(kites.Bind((*OnboardingState).SetOnboardingMode, mode))
 }
 
-func (state *OnboardingState) SetOnboardingMode(mode api.PermissionMode) {
-	state.DefaultMode = mode
+func (s *OnboardingState) SetOnboardingMode(mode api.PermissionMode) {
+	s.DefaultMode = mode
 }
 
 // SetOnboardingAttribution updates whether git commit and PR attribution is enabled.
@@ -229,8 +229,8 @@ func (s onboardingActions) SetOnboardingAttribution(enabled bool) {
 	s.Update(kites.Bind((*OnboardingState).SetOnboardingAttribution, enabled))
 }
 
-func (state *OnboardingState) SetOnboardingAttribution(enabled bool) {
-	state.AttributionEnabled = enabled
+func (s *OnboardingState) SetOnboardingAttribution(enabled bool) {
+	s.AttributionEnabled = enabled
 }
 
 // ToggleOnboardingTool toggles a tool between enabled and disabled.
@@ -238,13 +238,13 @@ func (s onboardingActions) ToggleOnboardingTool(tool string) {
 	s.Update(kites.Bind((*OnboardingState).ToggleOnboardingTool, tool))
 }
 
-func (state *OnboardingState) ToggleOnboardingTool(tool string) {
-	state.DisabledTools = maps.Clone(state.DisabledTools)
+func (s *OnboardingState) ToggleOnboardingTool(tool string) {
+	s.DisabledTools = maps.Clone(s.DisabledTools)
 
-	if state.DisabledTools[tool] {
-		delete(state.DisabledTools, tool)
+	if s.DisabledTools[tool] {
+		delete(s.DisabledTools, tool)
 	} else {
-		state.DisabledTools[tool] = true
+		s.DisabledTools[tool] = true
 	}
 }
 
@@ -253,13 +253,13 @@ func (s onboardingActions) ToggleOnboardingMCP(mcp string) {
 	s.Update(kites.Bind((*OnboardingState).ToggleOnboardingMCP, mcp))
 }
 
-func (state *OnboardingState) ToggleOnboardingMCP(mcp string) {
-	state.DisabledMCPs = maps.Clone(state.DisabledMCPs)
+func (s *OnboardingState) ToggleOnboardingMCP(mcp string) {
+	s.DisabledMCPs = maps.Clone(s.DisabledMCPs)
 
-	if state.DisabledMCPs[mcp] {
-		delete(state.DisabledMCPs, mcp)
+	if s.DisabledMCPs[mcp] {
+		delete(s.DisabledMCPs, mcp)
 	} else {
-		state.DisabledMCPs[mcp] = true
+		s.DisabledMCPs[mcp] = true
 	}
 }
 
@@ -270,14 +270,14 @@ func (s onboardingActions) GoToStep(targetStep OnboardingStep) {
 	s.Update(kites.Bind((*OnboardingState).GoToStep, targetStep))
 }
 
-func (state *OnboardingState) GoToStep(targetStep OnboardingStep) {
-	if targetStep == StepTools && state.Scope == "user" {
+func (s *OnboardingState) GoToStep(targetStep OnboardingStep) {
+	if targetStep == StepTools && s.Scope == "user" {
 		targetStep = StepAttribution
 	}
 
-	if state.Step != targetStep {
-		state.History = append(slices.Clone(state.History), state.Step)
-		state.Step = targetStep
+	if s.Step != targetStep {
+		s.History = append(slices.Clone(s.History), s.Step)
+		s.Step = targetStep
 	}
 }
 
@@ -296,18 +296,18 @@ func (s onboardingActions) GoBack() bool {
 }
 
 // GoBack pops the previous step from History immutably, returning false when at the first step.
-func (state *OnboardingState) GoBack() bool {
-	if len(state.History) == 0 {
+func (s *OnboardingState) GoBack() bool {
+	if len(s.History) == 0 {
 		return false
 	}
 
-	last := len(state.History) - 1
-	state.Step = state.History[last]
+	last := len(s.History) - 1
+	s.Step = s.History[last]
 
 	if last == 0 {
-		state.History = nil
+		s.History = nil
 	} else {
-		state.History = slices.Clone(state.History[:last])
+		s.History = slices.Clone(s.History[:last])
 	}
 
 	return true
