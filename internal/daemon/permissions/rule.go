@@ -10,6 +10,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/shellguard"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/tools"
+	"github.com/masterkeysrd/warp"
 )
 
 // ParseRule parses a permission rule string in "tool(pattern)" format into its
@@ -423,6 +424,51 @@ func deriveCommandGrantRules(toolName, target string) []string {
 	return []string{FormatRule(toolName, cmd+" *")}
 }
 
+// allowedByExplicitMCP reports whether rules contain an allow rule scoped
+// specifically to this MCP tool or its server ("<server>__tool" or
+// "<server>__*"). Unlike global "*(*)", an explicit MCP grant honors the user's
+// decision even when an MCP annotation marks the tool destructive/unsafe.
+func (m *planMatcher) allowedByExplicitMCP(rules []string) bool {
+	if m.plan == nil {
+		return false
+	}
+
+	server, ok := mcpServerName(m.plan.ToolName, m.plan.Target)
+	if !ok {
+		return false
+	}
+
+	serverWildcard := server + "__*"
+
+	for _, rule := range rules {
+		toolName, pattern, err := ParseRule(rule)
+		if err != nil || (toolName != m.plan.ToolName && toolName != serverWildcard) {
+			continue
+		}
+
+		if isWildcardPattern(pattern) || matchTarget(pattern, m.plan.Target) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// mcpServerName extracts the MCP server prefix when toolName and target follow
+// the materialized "<server>__<tool>" / "<server>/<tool>" contract.
+func mcpServerName(toolName, target string) (string, bool) {
+	server, _, ok := warp.ParseMCPToolName(toolName)
+	if !ok || IsUnsandboxedToolName(toolName) {
+		return "", false
+	}
+
+	if target != "" && !strings.HasPrefix(target, server+"/") {
+		return "", false
+	}
+
+	return server, true
+}
+
 // DeriveGrantRules generates candidate "tool(pattern)" permission rules
 // suitable for PermissionRequest.GrantPatterns based on action and target.
 func DeriveGrantRules(toolName string, action api.ActionType, target string) []string {
@@ -430,6 +476,24 @@ func DeriveGrantRules(toolName string, action api.ActionType, target string) []s
 
 	if isShellTool(toolName) {
 		return deriveShellGrantRules(toolName, target)
+	}
+
+	if server, ok := mcpServerName(toolName, target); ok {
+		serverRule := FormatRule(server+"__*", "*")
+
+		if target == "" {
+			return deduplicateRules([]string{FormatRule(toolName, "*"), serverRule})
+		}
+
+		if action == api.ActionExec {
+			return deduplicateRules(append(deriveCommandGrantRules(toolName, target), serverRule))
+		}
+
+		if strings.ContainsAny(target, "()") {
+			return deduplicateRules([]string{FormatRule(toolName, "*"), serverRule})
+		}
+
+		return deduplicateRules([]string{FormatRule(toolName, target), serverRule})
 	}
 
 	if target == "" {

@@ -3160,3 +3160,108 @@ func TestPowerShellPlanMatchingAndGrantDerivation(t *testing.T) {
 		t.Fatalf("GrantPatterns = %#v, want %#v", req.GrantPatterns, wantGrants)
 	}
 }
+
+func TestMCPServerGrantRulesAndEvaluation(t *testing.T) {
+	t.Run("DeriveGrantRules offers tool and server-wide rules for MCP tools", func(t *testing.T) {
+		execRules := permissions.DeriveGrantRules("computer__click", api.ActionExec, "computer/click")
+
+		wantExec := []string{"computer__click(computer/click *)", "computer__*(*)"}
+		if !slices.Equal(execRules, wantExec) {
+			t.Fatalf("exec MCP rules = %#v, want %#v", execRules, wantExec)
+		}
+
+		readRules := permissions.DeriveGrantRules("computer__screenshot", api.ActionRead, "computer/screenshot")
+
+		wantRead := []string{"computer__screenshot(computer/screenshot)", "computer__*(*)"}
+		if !slices.Equal(readRules, wantRead) {
+			t.Fatalf("read MCP rules = %#v, want %#v", readRules, wantRead)
+		}
+
+		netRules := permissions.DeriveGrantRules("browser__navigate", api.ActionNet, "browser/navigate")
+
+		wantNet := []string{"browser__navigate(browser/navigate)", "browser__*(*)"}
+		if !slices.Equal(netRules, wantNet) {
+			t.Fatalf("net MCP rules = %#v, want %#v", netRules, wantNet)
+		}
+
+		// Non-matching target prefix does not emit a server wildcard.
+		mismatch := permissions.DeriveGrantRules("computer__click", api.ActionExec, "other/click")
+		if slices.Contains(mismatch, "computer__*(*)") {
+			t.Fatalf("mismatched target must not emit server rule: %#v", mismatch)
+		}
+	})
+
+	t.Run("explicit server grant allows destructive MCP tools without weakening global wildcard", func(t *testing.T) {
+		sess := attachTestSession(t, api.ModeDefault)
+
+		clickPlan := &tools.Plan{
+			ToolName: "computer__click",
+			Action:   api.ActionExec,
+			Safety:   api.SafetyUnsafe,
+			Target:   "computer/click",
+		}
+		typePlan := &tools.Plan{
+			ToolName: "computer__type",
+			Action:   api.ActionExec,
+			Safety:   api.SafetyUnsafe,
+			Target:   "computer/type",
+		}
+		dragPlan := &tools.Plan{
+			ToolName: "computer__drag",
+			Action:   api.ActionExec,
+			Safety:   api.SafetyUnsafe,
+			Target:   "computer/drag",
+		}
+		otherServerPlan := &tools.Plan{
+			ToolName: "computer_other__click",
+			Action:   api.ActionExec,
+			Safety:   api.SafetyUnsafe,
+			Target:   "computer_other/click",
+		}
+
+		// Global *(*) must still prompt on SafetyUnsafe MCP tools.
+		if err := sess.AddAllow("*(*)"); err != nil {
+			t.Fatal(err)
+		}
+
+		dec, req, err := sess.Evaluate(clickPlan)
+		if err != nil || dec != tools.AccessAsk || req == nil {
+			t.Fatalf("expected global wildcard to still prompt on SafetyUnsafe MCP, got (%s, %v)", dec, err)
+		}
+
+		if !slices.Contains(req.GrantPatterns, "computer__*(*)") {
+			t.Fatalf("expected server-wide grant option in %#v", req.GrantPatterns)
+		}
+
+		if err := sess.Clear(); err != nil {
+			t.Fatal(err)
+		}
+
+		// Choosing computer__*(*) allows click and type on computer, not other servers.
+		if err := sess.ApplyDecision(req, api.PermissionDecision{
+			Kind:         api.DecisionAllowSession,
+			GrantPattern: "computer__*(*)",
+		}); err != nil {
+			t.Fatalf("ApplyDecision: %v", err)
+		}
+
+		for _, plan := range []*tools.Plan{clickPlan, typePlan} {
+			if dec, _, err := sess.Evaluate(plan); err != nil || dec != tools.AccessAllow {
+				t.Fatalf("Evaluate(%s) = (%s, %v), want AccessAllow", plan.ToolName, dec, err)
+			}
+		}
+
+		if dec, _, err := sess.Evaluate(otherServerPlan); err != nil || dec != tools.AccessAsk {
+			t.Fatalf("Evaluate(other server) = (%s, %v), want AccessAsk", dec, err)
+		}
+
+		// Explicit deny still overrides the server-wide allow.
+		if err := sess.AddDeny("computer__drag(*)"); err != nil {
+			t.Fatal(err)
+		}
+
+		if dec, _, err := sess.Evaluate(dragPlan); err != nil || dec != tools.AccessDeny {
+			t.Fatalf("Evaluate(denied drag) = (%s, %v), want AccessDeny", dec, err)
+		}
+	})
+}

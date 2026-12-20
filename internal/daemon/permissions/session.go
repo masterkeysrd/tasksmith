@@ -541,6 +541,9 @@ func (s *sessionManager) Evaluate(plan *tools.Plan) (tools.AccessDecision, *api.
 	hasMatchingAllow := func() bool {
 		return matcher.allowedBy(allowRules)
 	}
+	hasExplicitMCPAllow := func() bool {
+		return matcher.allowedByExplicitMCP(allowRules)
+	}
 
 	mode := s.Mode()
 
@@ -597,7 +600,8 @@ func (s *sessionManager) Evaluate(plan *tools.Plan) (tools.AccessDecision, *api.
 			// unmatched outside-workspace, and non-reversible delete plans mint
 			// an AccessAsk for the calibrated reviewer.
 			if (plan.Safety == api.SafetySafe && (plan.Action != api.ActionDelete || plan.Reversible)) ||
-				(plan.Safety != api.SafetyUnsafe && hasMatchingAllow()) {
+				(plan.Safety != api.SafetyUnsafe && hasMatchingAllow()) ||
+				hasExplicitMCPAllow() {
 				return tools.AccessAllow, nil, nil
 			}
 
@@ -636,7 +640,7 @@ func (s *sessionManager) Evaluate(plan *tools.Plan) (tools.AccessDecision, *api.
 				}
 			}
 
-			if plan.Safety != api.SafetyUnsafe && hasMatchingAllow() {
+			if (plan.Safety != api.SafetyUnsafe && hasMatchingAllow()) || hasExplicitMCPAllow() {
 				return tools.AccessAllow, nil, nil
 			}
 		}
