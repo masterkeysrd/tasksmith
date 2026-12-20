@@ -11,7 +11,7 @@ import (
 	"github.com/masterkeysrd/kite/kites"
 	kx "github.com/masterkeysrd/kite/kitex"
 	"github.com/masterkeysrd/kite/term/backend"
-	"github.com/masterkeysrd/kite/term/backend/mock"
+	"github.com/masterkeysrd/kite/term/backend/headless"
 	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
@@ -42,7 +42,7 @@ func TestTranscriptRendersHeaderAndRemountsOnReset(t *testing.T) {
 	})
 	st.FreezeTranscript()
 
-	b := mock.New(80, 24)
+	b := headless.New(80, 24)
 	inst := mountTranscript(t, controller.Provider(st, Transcript()), b)
 
 	// Wait for header to be committed to InsertedAbove static scrollback
@@ -119,7 +119,7 @@ func TestTranscriptRendersOneNoticeForTrimmedItems(t *testing.T) {
 		{ID: "new-1", Kind: state.TranscriptKindNotice, Data: state.NoticeData{Text: "latest notice"}},
 	}))
 
-	b := mock.New(100, 24)
+	b := headless.New(100, 24)
 	inst := mountTranscript(t, controller.Provider(st, Transcript()), b)
 	inst.Frame()
 
@@ -144,7 +144,7 @@ func TestTranscriptPlaceholderKinds(t *testing.T) {
 	st.AppendError("err title", "err msg")
 	st.AppendCommandOutput("/cmd", "output")
 
-	b := mock.New(80, 24)
+	b := headless.New(80, 24)
 	inst := mountTranscript(t, controller.Provider(st, Transcript()), b)
 
 	inst.Frame()
@@ -166,7 +166,7 @@ func TestTranscriptClearReprintHeader(t *testing.T) {
 	st.FreezeTranscript()
 	st.AppendWarning("old message that should be cleared")
 
-	b := mock.New(80, 24)
+	b := headless.New(80, 24)
 	inst := mountTranscript(t, controller.Provider(st, Transcript()), b)
 
 	// Wait for initial header and notice to be committed to scrollback
@@ -207,7 +207,7 @@ func TestTranscriptLiveDraftAndFreezeOnSubmit(t *testing.T) {
 		Thinking: "low",
 	}))
 
-	b := mock.New(80, 24)
+	b := headless.New(80, 24)
 	inst := mountTranscript(t, controller.Provider(st, Transcript()), b)
 
 	// 1. Initial render: Header is live on surface, scrollback (InsertedAbove) is empty
@@ -294,7 +294,7 @@ func (c *fakeResizeClock) snapshot() []*fakeResizeTimer {
 }
 
 func TestTranscriptResize(t *testing.T) {
-	checkFrame := func(t *testing.T, inst *trail.Instance, b *mock.Backend, ready func() bool) {
+	checkFrame := func(t *testing.T, inst *trail.Instance, b *headless.Backend, ready func() bool) {
 		t.Helper()
 		inst.Frame()
 
@@ -337,7 +337,7 @@ func TestTranscriptResize(t *testing.T) {
 			if tc.empty {
 				st.Transcript.Update(kites.Bind((*state.TranscriptState).ResetItems, nil))
 			}
-			b := mock.New(80, 24)
+			b := headless.New(80, 24)
 			inst := mountTranscript(t, controller.Provider(st, Transcript()), b)
 
 			checkFrame(t, inst, b, func() bool {
@@ -348,7 +348,7 @@ func TestTranscriptResize(t *testing.T) {
 				size := geom.CellSize{Width: w, Height: 25 + i}
 				frames := b.FrameCount()
 				b.Resize(size)
-				inst.Engine().ProcessRawEvent(&backend.RawResizeEvent{Width: w, Height: size.Height})
+				inst.App().ProcessRawEvent(&backend.RawResizeEvent{Width: w, Height: size.Height})
 				checkFrame(t, inst, b, func() bool {
 					return b.FrameCount() > frames && b.LastFrame().Surface.Width == w
 				})
@@ -432,7 +432,7 @@ func TestTranscriptResize(t *testing.T) {
 			return Transcript()
 		})
 
-		b := mock.New(80, 24)
+		b := headless.New(80, 24)
 		inst := mountTranscript(t, controller.Provider(st, host()), b)
 
 		checkFrame(t, inst, b, func() bool {
@@ -441,7 +441,7 @@ func TestTranscriptResize(t *testing.T) {
 
 		frames := b.FrameCount()
 		b.Resize(geom.CellSize{Width: 60, Height: 24})
-		inst.Engine().ProcessRawEvent(&backend.RawResizeEvent{Width: 60, Height: 24})
+		inst.App().ProcessRawEvent(&backend.RawResizeEvent{Width: 60, Height: 24})
 		checkFrame(t, inst, b, func() bool {
 			return b.FrameCount() > frames && b.LastFrame().Surface.Width == 60
 		})
@@ -453,7 +453,7 @@ func TestTranscriptResize(t *testing.T) {
 		}
 
 		// Unmount Transcript while keeping the engine running.
-		inst.Engine().Post(func() { setShow(false) })
+		inst.App().Post(func() { setShow(false) })
 		checkFrame(t, inst, b, func() bool {
 			return strings.Contains(testutils.SurfaceText(b), "unmounted")
 		})
@@ -481,7 +481,7 @@ func TestTranscriptSessionSwitch(t *testing.T) {
 		Thinking: "high",
 	}))
 
-	b := mock.New(80, 24)
+	b := headless.New(80, 24)
 	inst := mountTranscript(t, controller.Provider(st, Transcript()), b)
 
 	// Switch session: snapshot header and enter frozen mode

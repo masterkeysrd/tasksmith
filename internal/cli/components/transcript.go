@@ -53,7 +53,7 @@ var Transcript = kx.FC("Transcript", func(_ kx.NoProps) kx.Node {
 
 		if app != nil {
 			app.Clear()
-			app.Engine().Post(func() { setCleared(generation) })
+			app.App().Post(func() { setCleared(generation) })
 		} else {
 			setCleared(generation)
 		}
@@ -68,7 +68,7 @@ var Transcript = kx.FC("Transcript", func(_ kx.NoProps) kx.Node {
 		if width <= 0 || width == lastWidth.Current || app == nil {
 			return nil
 		}
-		eng := app.Engine()
+		eng := app.App()
 		targetWidth := width
 		targetEpoch := epoch
 		cancelled := false

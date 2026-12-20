@@ -115,7 +115,7 @@ func TestStepCursor(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			next, handled := components.StepCursor(tt.cur, tt.count, *event.NewKeyEvent(event.EventKeyPress, tt.k))
+			next, handled := components.StepCursor(tt.cur, tt.count, *event.NewKeyEvent(event.EventKeyDown, tt.k))
 			if next != tt.wantNext || handled != tt.wantHandled {
 				t.Errorf("StepCursor(%d, %d, %+v) = (%d, %v), want (%d, %v)",
 					tt.cur, tt.count, tt.k, next, handled, tt.wantNext, tt.wantHandled)

@@ -26,7 +26,7 @@ import (
 	kx "github.com/masterkeysrd/kite/kitex"
 	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/backend"
-	"github.com/masterkeysrd/kite/term/backend/mock"
+	"github.com/masterkeysrd/kite/term/backend/headless"
 	"github.com/masterkeysrd/kite/term/termtest"
 	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/kite/trail"
@@ -77,7 +77,7 @@ func NewEnv(t *testing.T, width, height int, opts ...EnvOption) *Env {
 	var env *termtest.Environment
 
 	if cb := cfg.clipboard; cb != nil {
-		b := mock.New(width, height)
+		b := headless.New(width, height)
 		eng := term.New(
 			b,
 			term.WithOptions(term.Options{
@@ -152,7 +152,7 @@ func (e *Env) Type(text string) string {
 func (e *Env) KeyPress(keyOrChar string, mods ...key.Mod) string {
 	e.t.Helper()
 	// Qualified because this method's name shadows the embedded one.
-	e.Environment.KeyPress(keyOrChar, mods...)
+	e.Environment.Press(keyOrChar, mods...)
 	e.Flush()
 
 	return e.Text()
@@ -211,7 +211,7 @@ func Render(t *testing.T, node kx.Node, width, height int) string {
 type App struct {
 	t *testing.T
 	*trail.Instance
-	Backend *mock.Backend
+	Backend *headless.Backend
 	stop    func()
 }
 
@@ -219,7 +219,7 @@ type App struct {
 // unmounts with the test.
 func NewApp(t *testing.T, node kx.Node, width, height int) *App {
 	t.Helper()
-	b := mock.New(width, height)
+	b := headless.New(width, height)
 	queryClient := wind.NewClient()
 	t.Cleanup(queryClient.Close)
 
@@ -254,7 +254,7 @@ func (a *App) Press(k key.Key) string {
 
 	event := &backend.RawKeyEvent{Key: k}
 	if a.Instance != nil {
-		a.Instance.Engine().ProcessRawEvent(event)
+		a.Instance.App().ProcessRawEvent(event)
 		return a.Text()
 	}
 	// A running loop consumes events from the backend's queue.
@@ -284,7 +284,7 @@ func (a *App) Type(text string) string {
 // or [App.WaitUntil] before asserting.
 func StartApp(t *testing.T, node kx.Node, width, height int) *App {
 	t.Helper()
-	b := mock.New(width, height)
+	b := headless.New(width, height)
 	queryClient := wind.NewClient()
 	t.Cleanup(queryClient.Close)
 
@@ -380,7 +380,7 @@ func (a *App) WaitFor(cond func(string) bool) string {
 
 // SurfaceText renders a mock frame as text with trailing spaces stripped and
 // blank lines omitted, which is what most assertions want to read.
-func SurfaceText(b *mock.Backend) string {
+func SurfaceText(b *headless.Backend) string {
 	frame := b.LastFrame().Surface
 	if frame == nil {
 		return ""
@@ -400,7 +400,7 @@ func SurfaceText(b *mock.Backend) string {
 
 // SurfaceTextKeepBlanks is [SurfaceText] but preserves blank lines, for assertions
 // that depend on vertical spacing.
-func SurfaceTextKeepBlanks(b *mock.Backend) string {
+func SurfaceTextKeepBlanks(b *headless.Backend) string {
 	frame := b.LastFrame().Surface
 	if frame == nil {
 		return ""
@@ -415,7 +415,7 @@ func SurfaceTextKeepBlanks(b *mock.Backend) string {
 }
 
 // SurfaceLines returns a mock frame as non-blank lines.
-func SurfaceLines(b *mock.Backend) []string {
+func SurfaceLines(b *headless.Backend) []string {
 	text := strings.TrimSuffix(SurfaceText(b), "\n")
 	if text == "" {
 		return nil
@@ -442,7 +442,7 @@ func surfaceLine(frame *backend.Buffer, y int) string {
 // ScrollbackText renders buffers committed above the live viewport, oldest
 // first. It goes through the backend accessors rather than reading exported
 // fields, so it stays race-free while an engine goroutine appends scrollback.
-func ScrollbackText(b *mock.Backend) string {
+func ScrollbackText(b *headless.Backend) string {
 	var sb strings.Builder
 
 	for _, buf := range b.InsertedAboveSinceClear() {
@@ -462,12 +462,12 @@ func ScrollbackText(b *mock.Backend) string {
 
 // AllText returns committed scrollback followed by the last rendered frame,
 // which is the full text a user would see in the terminal.
-func AllText(b *mock.Backend) string {
+func AllText(b *headless.Backend) string {
 	return ScrollbackText(b) + SurfaceText(b)
 }
 
 // ClearCount reports how many times Clear ran.
-func ClearCount(b *mock.Backend) int {
+func ClearCount(b *headless.Backend) int {
 	_, _, _, clear := b.Counts()
 	return clear
 }

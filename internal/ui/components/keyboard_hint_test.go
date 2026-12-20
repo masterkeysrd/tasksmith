@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term/backend/mock"
+	"github.com/masterkeysrd/kite/term/backend/headless"
 	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components"
@@ -13,7 +13,7 @@ import (
 
 func TestKeyboardHint(t *testing.T) {
 	// Empty bindings should render nil
-	bEmpty := mock.New(80, 5)
+	bEmpty := headless.New(80, 5)
 	TestEmpty := kx.FC("TestEmpty", func(_ kx.NoProps) kx.Node {
 		return components.KeyboardHint.Props(components.KeyboardHintProps{Bindings: nil})
 	})
@@ -36,7 +36,7 @@ func TestKeyboardHint(t *testing.T) {
 		{Key: "enter", Label: "Confirm"},
 	}
 
-	b := mock.New(80, 5)
+	b := headless.New(80, 5)
 	TestApp := kx.FC("TestApp", func(_ kx.NoProps) kx.Node {
 		return components.KeyboardHint.Props(components.KeyboardHintProps{Bindings: bindings})
 	})

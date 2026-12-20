@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/masterkeysrd/kite/core/clipboard"
 	"github.com/masterkeysrd/kite/core/key"
 	"github.com/masterkeysrd/kite/core/promise"
 	"github.com/masterkeysrd/kite/term"
@@ -56,8 +57,8 @@ func (s *stubImageClipboard) WriteText(context.Context, string) *promise.Void {
 	return promise.Resolved(promise.None{})
 }
 
-func (s *stubImageClipboard) Write(context.Context, string, []byte) *promise.Void {
-	return promise.Resolved(promise.None{})
+func (s *stubImageClipboard) Write(context.Context, clipboard.Item) *promise.Promise[[]string] {
+	return promise.Resolved([]string(nil))
 }
 
 func (s *stubImageClipboard) Read(_ context.Context, mime string) *promise.Promise[[]byte] {
@@ -99,7 +100,7 @@ func TestComposerClipboardImagePasteAndPill(t *testing.T) {
 			submittedText = text
 			submittedAtts = atts
 		},
-	}, trail.WithEngineOptions(term.Options{Clipboard: cbStub}))
+	}, trail.WithAppOptions(term.Options{Clipboard: cbStub}))
 
 	// Ctrl+V with both image/png and text/plain on the clipboard pastes only [Image #1].
 	pressKey(inst, 'v', key.ModCtrl)
@@ -179,8 +180,8 @@ func (s *staticMapClipboard) WriteText(context.Context, string) *promise.Void {
 	return promise.Resolved(promise.None{})
 }
 
-func (s *staticMapClipboard) Write(context.Context, string, []byte) *promise.Void {
-	return promise.Resolved(promise.None{})
+func (s *staticMapClipboard) Write(context.Context, clipboard.Item) *promise.Promise[[]string] {
+	return promise.Resolved([]string(nil))
 }
 
 func (s *staticMapClipboard) Read(_ context.Context, mime string) *promise.Promise[[]byte] {
@@ -222,7 +223,7 @@ func TestComposerClipboardFileCopyAndDrop(t *testing.T) {
 			submittedText = text
 			submittedAtts = atts
 		},
-	}, trail.WithEngineOptions(term.Options{Clipboard: cb}))
+	}, trail.WithAppOptions(term.Options{Clipboard: cb}))
 
 	waitForSurface := func(substr string) string {
 		var surf string
@@ -277,9 +278,9 @@ func TestComposerClipboardFileCopyAndDrop(t *testing.T) {
 		t.Fatalf("must not paste filename text alongside image:\n%s", surf)
 	}
 
-	// 3. Drag-and-drop (RawBracketedPaste) of a shell-escaped image path on disk.
+	// 3. Drag-and-drop (RawPasteEvent) of a shell-escaped image path on disk.
 	escapedDrop := strings.ReplaceAll(dropPath, " ", `\ `) + " "
-	inst.Engine().ProcessRawEvent(&backend.RawBracketedPaste{Text: escapedDrop})
+	inst.App().ProcessRawEvent(&backend.RawPasteEvent{Text: escapedDrop})
 
 	surf = waitForSurface("[Image #2]")
 	if strings.Contains(surf, "my drop.png") {
@@ -291,7 +292,7 @@ func TestComposerClipboardFileCopyAndDrop(t *testing.T) {
 	cb.items = map[string][]byte{
 		"image/png": finderIconBytes,
 	}
-	inst.Engine().ProcessRawEvent(&backend.RawBracketedPaste{Text: notesPath})
+	inst.App().ProcessRawEvent(&backend.RawPasteEvent{Text: notesPath})
 
 	surf = waitForSurface(notesPath)
 	if strings.Contains(surf, "[Image #3]") {

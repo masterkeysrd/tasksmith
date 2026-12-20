@@ -12,7 +12,7 @@ import (
 	"github.com/masterkeysrd/kite/core/key"
 	"github.com/masterkeysrd/kite/kites"
 	"github.com/masterkeysrd/kite/term/backend"
-	"github.com/masterkeysrd/kite/term/backend/mock"
+	"github.com/masterkeysrd/kite/term/backend/headless"
 	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
@@ -101,7 +101,7 @@ func TestSetupRestrictedModePreservesHasAgentsMD(t *testing.T) {
 }
 
 func TestSetupEscClosesOnboardingWithoutExitingApp(t *testing.T) {
-	b := mock.New(100, 40)
+	b := headless.New(100, 40)
 
 	c, err := client.New("/tmp/mock.sock")
 	if err != nil {
@@ -176,7 +176,7 @@ func TestSetupEscClosesOnboardingWithoutExitingApp(t *testing.T) {
 }
 
 func TestStartupOnboardingEscExitsApp(t *testing.T) {
-	b := mock.New(100, 40)
+	b := headless.New(100, 40)
 
 	c, err := client.New("/tmp/mock.sock")
 	if err != nil {
@@ -261,7 +261,7 @@ func TestBuiltinSkillAutocomplete(t *testing.T) {
 			{Name: "tasksmith-customizations", Namespace: "system", Description: "Built-in customization guidance"},
 		},
 	))
-	b := mock.New(100, 24)
+	b := headless.New(100, 24)
 
 	inst, err := trail.New(App.Props(AppProps{Controller: st}), trail.WithBackend(b))
 	if err != nil {
@@ -271,7 +271,7 @@ func TestBuiltinSkillAutocomplete(t *testing.T) {
 	inst.Frame()
 
 	for _, r := range "/" {
-		inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: r, Text: string(r)})
+		inst.App().ProcessRawEvent(&backend.RawKeyEvent{Code: r, Text: string(r)})
 		inst.Frame()
 	}
 	deadline := time.Now().Add(2 * time.Second)
@@ -396,7 +396,7 @@ func TestOptionsValidate(t *testing.T) {
 }
 
 func TestRunCtrlCDoublePressExits(t *testing.T) {
-	b := mock.New(80, 24)
+	b := headless.New(80, 24)
 
 	c, err := client.New("/tmp/mock.sock")
 	if err != nil {
@@ -452,7 +452,7 @@ func TestRunCtrlCDoublePressExits(t *testing.T) {
 }
 
 func TestRunCtrlCDisarmedByOtherKey(t *testing.T) {
-	b := mock.New(80, 24)
+	b := headless.New(80, 24)
 
 	c, err := client.New("/tmp/mock.sock")
 	if err != nil {
@@ -525,7 +525,7 @@ func TestRunCtrlCDisarmedByOtherKey(t *testing.T) {
 }
 
 func TestRunContextCanceled(t *testing.T) {
-	b := mock.New(80, 24)
+	b := headless.New(80, 24)
 
 	c, err := client.New("/tmp/mock.sock")
 	if err != nil {
@@ -555,7 +555,7 @@ func TestRunContextCanceled(t *testing.T) {
 }
 
 func TestRunWithCWD(t *testing.T) {
-	b := mock.New(80, 24)
+	b := headless.New(80, 24)
 
 	c, err := client.New("/tmp/mock.sock")
 	if err != nil {
@@ -586,7 +586,7 @@ func TestRunWithCWD(t *testing.T) {
 }
 
 func TestRunStartupHeader(t *testing.T) {
-	b := mock.New(80, 24)
+	b := headless.New(80, 24)
 
 	c, err := client.New("/tmp/mock.sock")
 	if err != nil {
@@ -620,7 +620,7 @@ func TestRunStartupHeader(t *testing.T) {
 }
 
 func TestRunStartupNoticesRenderAsWarnings(t *testing.T) {
-	b := mock.New(200, 24)
+	b := headless.New(200, 24)
 
 	c, err := client.New("/tmp/mock.sock")
 	if err != nil {
@@ -651,7 +651,7 @@ func TestRunStartupNoticesRenderAsWarnings(t *testing.T) {
 }
 
 func TestRunShiftTabCyclesPermissionMode(t *testing.T) {
-	b := mock.New(80, 24)
+	b := headless.New(80, 24)
 
 	c, err := client.New("/tmp/mock.sock")
 	if err != nil {
@@ -699,7 +699,7 @@ func TestRunShiftTabCyclesPermissionMode(t *testing.T) {
 }
 
 func TestRunSubmitPromptAndActiveStream(t *testing.T) {
-	b := mock.New(80, 24)
+	b := headless.New(80, 24)
 	c, st := startTestUnixDaemon(t)
 
 	opts := Options{
@@ -785,7 +785,7 @@ func TestRunSubmitPromptAndActiveStream(t *testing.T) {
 }
 
 func TestRunSlashCommandModeAndExit(t *testing.T) {
-	b := mock.New(80, 24)
+	b := headless.New(80, 24)
 
 	c, err := client.New("/tmp/mock.sock")
 	if err != nil {
@@ -833,7 +833,7 @@ func TestRunSlashCommandModeAndExit(t *testing.T) {
 }
 
 func TestAppSlashCommandHelpAndEscapeRestoresComposerFocus(t *testing.T) {
-	b := mock.New(80, 24)
+	b := headless.New(80, 24)
 
 	c, err := client.New("/tmp/mock.sock")
 	if err != nil {
@@ -933,7 +933,7 @@ func TestAppSlashCommandHelpAndEscapeRestoresComposerFocus(t *testing.T) {
 }
 
 func TestRunResumeSessionHeaderIsItem0(t *testing.T) {
-	b := mock.New(80, 24)
+	b := headless.New(80, 24)
 	c, st := startTestUnixDaemon(t)
 
 	sess, err := c.CreateSession(t.Context(), api.CreateSessionRequest{
@@ -1002,7 +1002,7 @@ func TestRunResumeSessionHeaderIsItem0(t *testing.T) {
 }
 
 func TestRunClearReprintHeader(t *testing.T) {
-	b := mock.New(80, 24)
+	b := headless.New(80, 24)
 	c, _ := startTestUnixDaemon(t)
 
 	opts := Options{

@@ -7,13 +7,17 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
+	"github.com/masterkeysrd/kite/core/event"
 	coremime "github.com/masterkeysrd/tasksmith/internal/core/mime"
 )
 
 // MaxImageBytes is the maximum byte size accepted for pasted or dropped images.
 const MaxImageBytes = 20 << 20
+
+var preferredImageMIMEs = []string{"image/png", "image/jpeg", "image/webp", "image/gif"}
 
 // ImageCandidate describes an image resolved from a paste or file drop event.
 type ImageCandidate struct {
@@ -21,6 +25,94 @@ type ImageCandidate struct {
 	Data        []byte
 	DisplayName string
 	TooLarge    int64
+}
+
+// ResolvePaste intercepts a paste event that may carry images using kite's
+// lazy clipboard API and invokes onDone with resolved image candidates or
+// fallbackText when default paste was prevented before an async read finished.
+func ResolvePaste(ce *event.ClipboardEvent, onDone func(candidates []ImageCandidate, fallbackText string)) bool {
+	text := ce.Text()
+	if paths := parseDroppedLocalPaths(text); len(paths) > 0 {
+		candidates := readLocalImageCandidates(paths)
+		if len(candidates) == 0 {
+			return false
+		}
+
+		ce.PreventDefault()
+		ce.StopPropagation()
+		onDone(candidates, "")
+
+		return true
+	}
+
+	target := firstPreferredFormat(ce.Formats())
+	if target == "" {
+		return false
+	}
+
+	ce.PreventDefault()
+	ce.StopPropagation()
+
+	ce.Read(target).Then(
+		func(data []byte) {
+			if target == "text/uri-list" {
+				if candidates := readLocalImageCandidates(parseURIListPaths(string(data))); len(candidates) > 0 {
+					onDone(candidates, "")
+					return
+				}
+			} else if cand, ok := imageCandidateFromData(data); ok {
+				onDone([]ImageCandidate{cand}, "")
+				return
+			}
+
+			onDone(nil, text)
+		},
+		func(error) {
+			onDone(nil, text)
+		},
+	)
+
+	return true
+}
+
+func firstPreferredFormat(formats []string) string {
+	if slices.Contains(formats, "text/uri-list") {
+		return "text/uri-list"
+	}
+
+	for _, pref := range preferredImageMIMEs {
+		if slices.Contains(formats, pref) {
+			return pref
+		}
+	}
+
+	for _, f := range formats {
+		if strings.HasPrefix(f, "image/") {
+			return f
+		}
+	}
+
+	return ""
+}
+
+func imageCandidateFromData(data []byte) (ImageCandidate, bool) {
+	if len(data) == 0 {
+		return ImageCandidate{}, false
+	}
+
+	detected, kind, ok := coremime.Detect("", data)
+	if !ok || kind != coremime.KindImage {
+		return ImageCandidate{}, false
+	}
+
+	if int64(len(data)) > MaxImageBytes {
+		return ImageCandidate{TooLarge: int64(len(data))}, true
+	}
+
+	return ImageCandidate{
+		MIMEType: detected,
+		Data:     data,
+	}, true
 }
 
 // ResolvePastedImages extracts image candidates from a clipboard event's MIME
@@ -34,23 +126,12 @@ func ResolvePastedImages(items map[string][]byte, text string) []ImageCandidate 
 	}
 
 	if rawURIs := items["text/uri-list"]; len(rawURIs) > 0 {
-		paths := parseURIListPaths(string(rawURIs))
-		if len(paths) == 0 {
-			return nil
-		}
-
-		return readLocalImageCandidates(paths)
+		return readLocalImageCandidates(parseURIListPaths(string(rawURIs)))
 	}
 
-	if mimeType, data, ok := firstClipboardImage(items); ok {
-		if int64(len(data)) > MaxImageBytes {
-			return []ImageCandidate{{TooLarge: int64(len(data))}}
-		}
-
-		return []ImageCandidate{{
-			MIMEType: mimeType,
-			Data:     data,
-		}}
+	if _, data, ok := firstClipboardImage(items); ok {
+		cand, _ := imageCandidateFromData(data)
+		return []ImageCandidate{cand}
 	}
 
 	return nil

@@ -7,7 +7,7 @@ import (
 	"github.com/masterkeysrd/kite/core/key"
 	kx "github.com/masterkeysrd/kite/kitex"
 	"github.com/masterkeysrd/kite/term/backend"
-	"github.com/masterkeysrd/kite/term/backend/mock"
+	"github.com/masterkeysrd/kite/term/backend/headless"
 	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
@@ -18,7 +18,7 @@ func TestPermissionConfigEditorScreen1Scope(t *testing.T) {
 	st := testStore(t)
 
 	var closed bool
-	b := mock.New(100, 24)
+	b := headless.New(100, 24)
 	app := kx.FC("TestApp", func(_ kx.NoProps) kx.Node {
 		return PermissionConfigEditor.Props(PermissionConfigEditorProps{
 			Permissions: api.PermissionsResponse{
@@ -62,7 +62,7 @@ func TestPermissionConfigEditorScreen1Scope(t *testing.T) {
 	}
 
 	// Press Down -> Global selected, description updates
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyDown})
+	inst.App().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyDown})
 	inst.Frame()
 
 	out = testutils.SurfaceText(b)
@@ -75,7 +75,7 @@ func TestPermissionConfigEditorScreen1Scope(t *testing.T) {
 	}
 
 	// Press Up -> Project selected again
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyUp})
+	inst.App().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyUp})
 	inst.Frame()
 
 	out = testutils.SurfaceText(b)
@@ -84,7 +84,7 @@ func TestPermissionConfigEditorScreen1Scope(t *testing.T) {
 	}
 
 	// Press Esc -> triggers OnClose
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyEscape})
+	inst.App().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyEscape})
 	inst.Frame()
 
 	if !closed {
@@ -99,7 +99,7 @@ func TestPermissionConfigEditorScreen2RulesAndTabs(t *testing.T) {
 	var removedScope api.PermissionScope
 	var removedEffect api.PermissionEffect
 
-	b := mock.New(100, 24)
+	b := headless.New(100, 24)
 	app := kx.FC("TestApp", func(_ kx.NoProps) kx.Node {
 		return PermissionConfigEditor.Props(PermissionConfigEditorProps{
 			Permissions: api.PermissionsResponse{
@@ -124,7 +124,7 @@ func TestPermissionConfigEditorScreen2RulesAndTabs(t *testing.T) {
 	inst.Frame()
 
 	// Enter from Screen 1 into Screen 2 (Project scope)
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyEnter})
+	inst.App().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyEnter})
 	inst.Frame()
 
 	out := testutils.SurfaceText(b)
@@ -147,7 +147,7 @@ func TestPermissionConfigEditorScreen2RulesAndTabs(t *testing.T) {
 	}
 
 	// Switch tabs with Right -> denylist
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyRight})
+	inst.App().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyRight})
 	inst.Frame()
 
 	out = testutils.SurfaceText(b)
@@ -156,7 +156,7 @@ func TestPermissionConfigEditorScreen2RulesAndTabs(t *testing.T) {
 	}
 
 	// Switch tabs back with Left -> allowlist
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyLeft})
+	inst.App().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyLeft})
 	inst.Frame()
 
 	out = testutils.SurfaceText(b)
@@ -165,7 +165,7 @@ func TestPermissionConfigEditorScreen2RulesAndTabs(t *testing.T) {
 	}
 
 	// Delete rule using 'd' on first rule
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: 'd', Text: "d"})
+	inst.App().ProcessRawEvent(&backend.RawKeyEvent{Code: 'd', Text: "d"})
 	inst.Frame()
 
 	if removedScope != api.ScopeProject || removedEffect != api.EffectAllow || removedRule != "bash(go *)" {
@@ -178,7 +178,7 @@ func TestPermissionConfigEditorScreen2RulesAndTabs(t *testing.T) {
 	}
 
 	// Esc returns to Screen 1
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyEscape})
+	inst.App().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyEscape})
 	inst.Frame()
 
 	out = testutils.SurfaceText(b)
@@ -198,7 +198,7 @@ func TestPermissionConfigEditorScreen3AddAndEditRule(t *testing.T) {
 	var editedEffect api.PermissionEffect
 	var editedOldRule, editedNewRule string
 
-	b := mock.New(100, 24)
+	b := headless.New(100, 24)
 	app := kx.FC("TestApp", func(_ kx.NoProps) kx.Node {
 		return PermissionConfigEditor.Props(PermissionConfigEditorProps{
 			Permissions: api.PermissionsResponse{
@@ -228,11 +228,11 @@ func TestPermissionConfigEditorScreen3AddAndEditRule(t *testing.T) {
 	inst.Frame()
 
 	// Enter to Screen 2
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyEnter})
+	inst.App().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyEnter})
 	inst.Frame()
 
 	// Press 'a' to enter Screen 3 Add Mode
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: 'a', Text: "a"})
+	inst.App().ProcessRawEvent(&backend.RawKeyEvent{Code: 'a', Text: "a"})
 	inst.Frame()
 
 	out := testutils.SurfaceText(b)
@@ -254,7 +254,7 @@ func TestPermissionConfigEditorScreen3AddAndEditRule(t *testing.T) {
 	}
 
 	// Press Enter without text -> validation error
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyEnter})
+	inst.App().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyEnter})
 	inst.Frame()
 
 	out = testutils.SurfaceText(b)
@@ -264,10 +264,10 @@ func TestPermissionConfigEditorScreen3AddAndEditRule(t *testing.T) {
 
 	// Type an invalid rule
 	for _, r := range "badrule" {
-		inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: r, Text: string(r)})
+		inst.App().ProcessRawEvent(&backend.RawKeyEvent{Code: r, Text: string(r)})
 	}
 	inst.Frame()
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyEnter})
+	inst.App().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyEnter})
 	inst.Frame()
 
 	out = testutils.SurfaceText(b)
@@ -277,7 +277,7 @@ func TestPermissionConfigEditorScreen3AddAndEditRule(t *testing.T) {
 
 	// Clear and type a valid rule: "bash(test 12ade *)"
 	// First Esc to cancel back to Screen 2
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyEscape})
+	inst.App().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyEscape})
 	inst.Frame()
 
 	out = testutils.SurfaceText(b)
@@ -286,14 +286,14 @@ func TestPermissionConfigEditorScreen3AddAndEditRule(t *testing.T) {
 	}
 
 	// Re-open Add Mode with 'a'
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: 'a', Text: "a"})
+	inst.App().ProcessRawEvent(&backend.RawKeyEvent{Code: 'a', Text: "a"})
 	inst.Frame()
 
 	for _, r := range "bash(test 12ade *)" {
-		inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: r, Text: string(r)})
+		inst.App().ProcessRawEvent(&backend.RawKeyEvent{Code: r, Text: string(r)})
 	}
 	inst.Frame()
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyEnter})
+	inst.App().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyEnter})
 	inst.Frame()
 
 	if addedScope != api.ScopeProject || addedEffect != api.EffectAllow || addedRule != "bash(test 12ade *)" {
@@ -306,7 +306,7 @@ func TestPermissionConfigEditorScreen3AddAndEditRule(t *testing.T) {
 	}
 
 	// Press 'e' on the existing rule "bash(go *)" to enter Edit Mode
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: 'e', Text: "e"})
+	inst.App().ProcessRawEvent(&backend.RawKeyEvent{Code: 'e', Text: "e"})
 	inst.Frame()
 
 	out = testutils.SurfaceText(b)
@@ -319,7 +319,7 @@ func TestPermissionConfigEditorScreen3AddAndEditRule(t *testing.T) {
 	}
 
 	// Esc back to Screen 2
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyEscape})
+	inst.App().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyEscape})
 	inst.Frame()
 
 	out = testutils.SurfaceText(b)

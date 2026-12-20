@@ -8,7 +8,7 @@ import (
 
 	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/backend"
-	"github.com/masterkeysrd/kite/term/backend/mock"
+	"github.com/masterkeysrd/kite/term/backend/headless"
 	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
@@ -19,9 +19,9 @@ import (
 // statusBackend starts TerminalStatus on a mock backend whose capabilities
 // advertise title, progress bar, and program status support, since the engine
 // silently drops every one of those writes when the caps say otherwise.
-func statusBackend(t *testing.T, st *controller.Controller) (*mock.Backend, *trail.Instance) {
+func statusBackend(t *testing.T, st *controller.Controller) (*headless.Backend, *trail.Instance) {
 	t.Helper()
-	b := mock.NewWithCaps(80, 12, backend.Caps{
+	b := headless.NewWithCaps(80, 12, backend.Caps{
 		Title:         true,
 		ProgressBar:   true,
 		ProgramStatus: true,
@@ -43,7 +43,7 @@ func statusBackend(t *testing.T, st *controller.Controller) (*mock.Backend, *tra
 // land through macrotasks, which Frame drains, so pumping frames is how the
 // test gives effects time to run.
 func waitForStatus(
-	b *mock.Backend,
+	b *headless.Backend,
 	inst *trail.Instance,
 	cond func(*term.ProgramStatus) bool,
 ) *term.ProgramStatus {
@@ -355,7 +355,7 @@ func TestTerminalStatusUnsupportedTerminalsSeeNoWrites(t *testing.T) {
 
 	uistate.SetHeaderMeta(st.App, "1.2.3", "/w")
 
-	b := mock.New(80, 12)
+	b := headless.New(80, 12)
 
 	inst, err := trail.New(controller.Provider(st, TerminalStatus()), trail.WithBackend(b))
 	if err != nil {
@@ -384,7 +384,7 @@ func TestTerminalStatusReportsAfterSupportProbe(t *testing.T) {
 
 	// A terminal that has not answered the Program Status probe yet: the
 	// engine drops OSC 7501 writes until the confirmation event arrives.
-	b := mock.NewWithCaps(80, 12, backend.Caps{Title: true, ProgressBar: true})
+	b := headless.NewWithCaps(80, 12, backend.Caps{Title: true, ProgressBar: true})
 
 	inst, err := trail.New(controller.Provider(st, TerminalStatus()), trail.WithBackend(b))
 	if err != nil {
@@ -397,7 +397,7 @@ func TestTerminalStatusReportsAfterSupportProbe(t *testing.T) {
 		t.Fatalf("no program status should be written before support is confirmed, got %+v", ps)
 	}
 
-	inst.Engine().ProcessRawEvent(&backend.RawProgramStatusSupportEvent{})
+	inst.App().ProcessRawEvent(&backend.RawProgramStatusSupportEvent{})
 	ps := waitForStatus(b, inst, func(ps *term.ProgramStatus) bool { return ps != nil })
 
 	if ps == nil || ps.State != term.ProgramStateIdle {
@@ -417,7 +417,7 @@ func TestTerminalStatusClearsOnEngineStop(t *testing.T) {
 		t.Fatalf("expected a title before exit")
 	}
 
-	inst.Engine().Stop()
+	inst.App().Stop()
 
 	if got := b.Title(); got != "" {
 		t.Errorf("expected the title to be cleared on exit, got %q", got)

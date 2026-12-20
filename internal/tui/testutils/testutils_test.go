@@ -10,7 +10,7 @@ import (
 	kx "github.com/masterkeysrd/kite/kitex"
 	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/backend"
-	"github.com/masterkeysrd/kite/term/backend/mock"
+	"github.com/masterkeysrd/kite/term/backend/headless"
 	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/kite/trail"
@@ -72,7 +72,7 @@ func TestEnvWithClipboard(t *testing.T) {
 }
 
 func TestScrollbackTextSinceClear(t *testing.T) {
-	b := mock.New(10, 5)
+	b := headless.New(10, 5)
 	b.InsertAbove(drawFrame(t, "before").LastFrame().Surface)
 
 	if got := testutils.ScrollbackText(b); got != "before\n" {
@@ -181,7 +181,7 @@ func TestAppWaitForPumpsFramesOnNewApp(t *testing.T) {
 
 // drawFrame writes rows into a mock backend as one completed frame, so the surface
 // readers can be tested without depending on how the layout engine positions nodes.
-func drawFrame(t *testing.T, rows ...string) *mock.Backend {
+func drawFrame(t *testing.T, rows ...string) *headless.Backend {
 	t.Helper()
 	height := len(rows)
 
@@ -191,7 +191,7 @@ func drawFrame(t *testing.T, rows ...string) *mock.Backend {
 			width = len(r)
 		}
 	}
-	b := mock.New(width, height)
+	b := headless.New(width, height)
 	surface := b.BeginFrame()
 
 	for y, row := range rows {
@@ -208,7 +208,7 @@ func drawFrame(t *testing.T, rows ...string) *mock.Backend {
 }
 
 func TestSurfaceTextOnEmptyBackend(t *testing.T) {
-	b := mock.New(10, 5)
+	b := headless.New(10, 5)
 	if got := testutils.SurfaceText(b); got != "" {
 		t.Fatalf("testutils.SurfaceText with no frames = %q, want empty", got)
 	}

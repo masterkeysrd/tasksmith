@@ -11,7 +11,7 @@ import (
 	"github.com/masterkeysrd/kite/kites"
 	kx "github.com/masterkeysrd/kite/kitex"
 	"github.com/masterkeysrd/kite/term/backend"
-	"github.com/masterkeysrd/kite/term/backend/mock"
+	"github.com/masterkeysrd/kite/term/backend/headless"
 	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
@@ -80,7 +80,7 @@ func TestTasksBrowserKillCompletedTaskNotice(t *testing.T) {
 		StartedAt: time.Now(),
 	}))
 
-	b := mock.New(100, 24)
+	b := headless.New(100, 24)
 	app := TasksBrowser.Props(SlotProps{SlotID: "slot-1"})
 
 	inst, err := trail.New(controller.Provider(st, app), trail.WithBackend(b))
@@ -96,7 +96,7 @@ func TestTasksBrowserKillCompletedTaskNotice(t *testing.T) {
 	}
 
 	// Press 'a' to toggle show all (to see completed tasks)
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: 'a', Text: "a"})
+	inst.App().ProcessRawEvent(&backend.RawKeyEvent{Code: 'a', Text: "a"})
 	inst.Frame()
 
 	out = testutils.SurfaceTextKeepBlanks(b)
@@ -106,7 +106,7 @@ func TestTasksBrowserKillCompletedTaskNotice(t *testing.T) {
 
 	// Selected task is t-1 (first item: make build, completed).
 	// Press 'x' on completed task.
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: 'x', Text: "x"})
+	inst.App().ProcessRawEvent(&backend.RawKeyEvent{Code: 'x', Text: "x"})
 	inst.Frame()
 
 	out = testutils.SurfaceTextKeepBlanks(b)
@@ -115,7 +115,7 @@ func TestTasksBrowserKillCompletedTaskNotice(t *testing.T) {
 	}
 
 	// Press down to clear notice
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyDown})
+	inst.App().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyDown})
 	inst.Frame()
 
 	out = testutils.SurfaceTextKeepBlanks(b)
@@ -124,7 +124,7 @@ func TestTasksBrowserKillCompletedTaskNotice(t *testing.T) {
 	}
 
 	// Now on t-2 (running task), press 'x'
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: 'x', Text: "x"})
+	inst.App().ProcessRawEvent(&backend.RawKeyEvent{Code: 'x', Text: "x"})
 	inst.Frame()
 
 	out = testutils.SurfaceTextKeepBlanks(b)
@@ -154,7 +154,7 @@ func TestTaskOutputViewerKillCompletedNotice(t *testing.T) {
 	}
 
 	// Press 'x'
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: 'x', Text: "x"})
+	inst.App().ProcessRawEvent(&backend.RawKeyEvent{Code: 'x', Text: "x"})
 	inst.Frame()
 
 	out = testutils.SurfaceTextKeepBlanks(b)
@@ -163,7 +163,7 @@ func TestTaskOutputViewerKillCompletedNotice(t *testing.T) {
 	}
 
 	// Press any key (e.g. space) to clear
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeySpace, Text: " "})
+	inst.App().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeySpace, Text: " "})
 	inst.Frame()
 
 	out = testutils.SurfaceTextKeepBlanks(b)
@@ -223,7 +223,7 @@ func TestTasksBrowserViewerStaysOpenWhenTaskCompletes(t *testing.T) {
 
 	press := func(k key.Key) string {
 		t.Helper()
-		inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: k})
+		inst.App().ProcessRawEvent(&backend.RawKeyEvent{Key: k})
 		inst.Frame()
 
 		return testutils.SurfaceTextKeepBlanks(b)

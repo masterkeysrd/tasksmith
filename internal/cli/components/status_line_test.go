@@ -8,6 +8,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/masterkeysrd/kite/core/event"
+	"github.com/masterkeysrd/kite/core/mouse"
 	"github.com/masterkeysrd/kite/kites"
 	"github.com/masterkeysrd/kite/term/backend"
 	"github.com/masterkeysrd/kite/term/style"
@@ -206,8 +207,8 @@ func TestStatusLineBadgeOpensWarnings(t *testing.T) {
 		strings.Contains(text, routine) {
 		t.Fatalf("expected both warnings counted but only the security warning in the transcript:\n%s", text)
 	}
-	app.Engine().ProcessRawEvent(&backend.RawMouseEvent{X: 2, Y: 0, Button: event.ButtonLeft})
-	app.Engine().ProcessRawEvent(&backend.RawMouseEvent{X: 2, Y: 0, Button: event.ButtonLeft, Up: true})
+	app.App().ProcessRawEvent(&backend.RawMouseEvent{X: 2, Y: 0, Button: event.ButtonLeft, Action: mouse.ActionDown})
+	app.App().ProcessRawEvent(&backend.RawMouseEvent{X: 2, Y: 0, Button: event.ButtonLeft, Action: mouse.ActionUp})
 	app.WaitFor(func(text string) bool {
 		_, picker, found := strings.Cut(text, pickerTitle)
 		return found && strings.Contains(picker, routine) && strings.Contains(picker, security)

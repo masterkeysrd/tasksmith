@@ -11,7 +11,7 @@ import (
 
 	"github.com/masterkeysrd/kite/core/key"
 	"github.com/masterkeysrd/kite/term/backend"
-	"github.com/masterkeysrd/kite/term/backend/mock"
+	"github.com/masterkeysrd/kite/term/backend/headless"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli"
 	"github.com/masterkeysrd/tasksmith/internal/cmd"
@@ -62,7 +62,7 @@ func composerText(surface string) string {
 	return ""
 }
 
-func feedMockREPLInput(t *testing.T, ctx context.Context, b *mock.Backend, lines ...string) {
+func feedMockREPLInput(t *testing.T, ctx context.Context, b *headless.Backend, lines ...string) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
@@ -130,7 +130,7 @@ func TestREPLPromptAndSlashCommands(t *testing.T) {
 	// 1. Verify starting REPL and running slash commands without sending a prompt creates 0 sessions
 	ctx1, cancel1 := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel1()
-	b1 := mock.New(80, 24)
+	b1 := headless.New(80, 24)
 	feedMockREPLInput(t, ctx1, b1,
 		"/mode plan",
 		"/new claude-opus-4-6",
@@ -172,7 +172,7 @@ func TestREPLPromptAndSlashCommands(t *testing.T) {
 
 	ctx2, cancel2 := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel2()
-	b2 := mock.New(80, 24)
+	b2 := headless.New(80, 24)
 	feedMockREPLInput(t, ctx2, b2, "/exit")
 
 	res, err = d.TUI().Run(ctx2, cli.Options{
@@ -217,7 +217,7 @@ func TestREPLPromptAndSlashCommands(t *testing.T) {
 	ctx3, cancel3 := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel3()
 	var bufActive bytes.Buffer
-	b3 := mock.New(80, 24)
+	b3 := headless.New(80, 24)
 	feedMockREPLInput(t, ctx3, b3, "/exit")
 
 	cmdActive := cmd.NewRootCmdWithBackend(b3)
@@ -246,7 +246,7 @@ func TestREPLPromptAndSlashCommands(t *testing.T) {
 	ctx4, cancel4 := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel4()
 	var bufDraft bytes.Buffer
-	b4 := mock.New(80, 24)
+	b4 := headless.New(80, 24)
 	feedMockREPLInput(t, ctx4, b4, "/exit")
 
 	cmdDraft := cmd.NewRootCmdWithBackend(b4)
@@ -285,7 +285,7 @@ func TestREPLDirectCommandNotShownInQueueWhileRunning(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 
-	b := mock.New(100, 24)
+	b := headless.New(100, 24)
 
 	var seenExecuting bool
 	var seenQueuedWhileExecuting string

@@ -250,7 +250,7 @@ func firstCellIndex(line, needle string) int {
 
 func TestMarkdownTablePathsAndProse(t *testing.T) {
 	paths := []string{
-		"term/element/", "term/style/", "term/backend/mock/", "term/backend/uv/", "term/error_boundary_test.go",
+		"term/element/", "term/style/", "term/backend/headless/", "term/backend/uv/", "term/error_boundary_test.go",
 		"term/scheduler_lifecycle_test.go",
 	}
 	prose := strings.Repeat("The renderer should preserve readable paths alongside a long explanation. ", 4)

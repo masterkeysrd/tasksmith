@@ -7,7 +7,7 @@ import (
 
 	kx "github.com/masterkeysrd/kite/kitex"
 	"github.com/masterkeysrd/kite/term/backend"
-	"github.com/masterkeysrd/kite/term/backend/mock"
+	"github.com/masterkeysrd/kite/term/backend/headless"
 	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
@@ -98,7 +98,7 @@ func TestQuestionToolWidget(t *testing.T) {
 func TestQuestionToolColors(t *testing.T) {
 	st := testStore(t)
 
-	b := mock.New(80, 20)
+	b := headless.New(80, 20)
 	tool := state.ToolPart{Call: &api.ToolCall{Name: "ask_question"}, Question: &api.QuestionRecord{
 		Request:  api.QuestionRequest{Questions: []api.Question{{Type: "text", Question: "Why?"}}},
 		Response: api.QuestionResponse{Answers: []api.QuestionAnswer{{Question: "Why?", Text: "Because"}}},

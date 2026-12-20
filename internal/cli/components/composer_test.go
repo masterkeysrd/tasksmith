@@ -14,7 +14,7 @@ import (
 	kx "github.com/masterkeysrd/kite/kitex"
 	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/backend"
-	"github.com/masterkeysrd/kite/term/backend/mock"
+	"github.com/masterkeysrd/kite/term/backend/headless"
 	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/kite/wind"
 	"github.com/masterkeysrd/tasksmith/api"
@@ -32,9 +32,9 @@ func createComposerInstance(
 	st *controller.Controller,
 	props ComposerProps,
 	opts ...trail.Option,
-) (*trail.Instance, *mock.Backend) {
+) (*trail.Instance, *headless.Backend) {
 	t.Helper()
-	b := mock.New(80, 24)
+	b := headless.New(80, 24)
 	qc := wind.NewClient()
 	app := kx.FC("TestApp", func(_ kx.NoProps) kx.Node {
 		return wind.Provider(wind.ProviderProps{Client: qc}, Composer.Props(props))
@@ -52,13 +52,13 @@ func createComposerInstance(
 
 func typeText(inst *trail.Instance, text string) {
 	for _, r := range text {
-		inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: r, Text: string(r)})
+		inst.App().ProcessRawEvent(&backend.RawKeyEvent{Code: r, Text: string(r)})
 	}
 	inst.Frame()
 }
 
 func pressKey(inst *trail.Instance, code rune, mod key.Mod) {
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: code, Mod: mod})
+	inst.App().ProcessRawEvent(&backend.RawKeyEvent{Code: code, Mod: mod})
 	inst.Frame()
 }
 
@@ -368,7 +368,7 @@ func TestComposerDeletedImageDoesNotReattach(t *testing.T) {
 	coretestutils.SetupXDG(t, "tasksmith")
 
 	cb := &staticMapClipboard{items: map[string][]byte{"image/png": {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 1}}}
-	inst, b := createComposerInstance(t, st, ComposerProps{}, trail.WithEngineOptions(term.Options{Clipboard: cb}))
+	inst, b := createComposerInstance(t, st, ComposerProps{}, trail.WithAppOptions(term.Options{Clipboard: cb}))
 	pressKey(inst, 'v', key.ModCtrl)
 	deadline := time.Now().Add(time.Second)
 	for !strings.Contains(testutils.SurfaceText(b), "Image #1 ·") {
@@ -812,7 +812,7 @@ func waitForAutocomplete(t *testing.T, inst *trail.Instance, cond func() bool, m
 	}
 }
 
-func newAutocompleteComposer(t *testing.T, st *controller.Controller, b *mock.Backend) *trail.Instance {
+func newAutocompleteComposer(t *testing.T, st *controller.Controller, b *headless.Backend) *trail.Instance {
 	t.Helper()
 
 	engine := autocomplete.New()
@@ -847,7 +847,7 @@ func newAutocompleteComposer(t *testing.T, st *controller.Controller, b *mock.Ba
 func TestComposerAutocompleteShowsKeyboardHintAndCtrlN(t *testing.T) {
 	st := testStore(t)
 
-	b := mock.New(80, 24)
+	b := headless.New(80, 24)
 	inst := newAutocompleteComposer(t, st, b)
 
 	typeText(inst, "@")
@@ -873,7 +873,7 @@ func TestComposerAutocompleteShowsKeyboardHintAndCtrlN(t *testing.T) {
 func TestComposerAutocompleteCtrlPNavigatesUp(t *testing.T) {
 	st := testStore(t)
 
-	b := mock.New(80, 24)
+	b := headless.New(80, 24)
 	inst := newAutocompleteComposer(t, st, b)
 
 	typeText(inst, "@")
@@ -956,7 +956,7 @@ func TestComposerAutocompleteAttachmentTrackingAndHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	b := mock.New(80, 24)
+	b := headless.New(80, 24)
 	var submittedText string
 	var submittedAtts []api.Attachment
 
@@ -1047,7 +1047,7 @@ func TestComposerEnterSubmitsWhileAutocompleteLoading(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	b := mock.New(80, 24)
+	b := headless.New(80, 24)
 	var submittedText string
 	qc := wind.NewClient()
 	app := kx.FC("ComposerLoadingSubmitTest", func(_ kx.NoProps) kx.Node {

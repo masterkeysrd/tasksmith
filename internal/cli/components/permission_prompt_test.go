@@ -7,7 +7,7 @@ import (
 	"github.com/masterkeysrd/kite/core/key"
 	kx "github.com/masterkeysrd/kite/kitex"
 	"github.com/masterkeysrd/kite/term/backend"
-	"github.com/masterkeysrd/kite/term/backend/mock"
+	"github.com/masterkeysrd/kite/term/backend/headless"
 	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
@@ -30,7 +30,7 @@ func TestPermissionPromptRendering(t *testing.T) {
 		GrantPatterns: []string{"bash(git status *)", "bash(git *)"},
 	}
 
-	b := mock.New(80, 24)
+	b := headless.New(80, 24)
 	app := kx.FC("TestPromptApp", func(_ kx.NoProps) kx.Node {
 		return PermissionPrompt.Props(PermissionPromptProps{
 			Request: req,
@@ -94,7 +94,7 @@ func TestPermissionPromptTabScopeCycle(t *testing.T) {
 		GrantPatterns: []string{"bash(go *)"},
 	}
 
-	b := mock.New(80, 24)
+	b := headless.New(80, 24)
 	app := kx.FC("TestPromptApp", func(_ kx.NoProps) kx.Node {
 		return PermissionPrompt.Props(PermissionPromptProps{
 			Request: req,
@@ -115,7 +115,7 @@ func TestPermissionPromptTabScopeCycle(t *testing.T) {
 	}
 
 	// Press Tab -> project
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyTab})
+	inst.App().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyTab})
 	inst.Frame()
 
 	out = testutils.SurfaceText(b)
@@ -124,7 +124,7 @@ func TestPermissionPromptTabScopeCycle(t *testing.T) {
 	}
 
 	// Press Tab -> global
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyTab})
+	inst.App().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyTab})
 	inst.Frame()
 
 	out = testutils.SurfaceText(b)
@@ -133,7 +133,7 @@ func TestPermissionPromptTabScopeCycle(t *testing.T) {
 	}
 
 	// Press Tab -> session
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyTab})
+	inst.App().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyTab})
 	inst.Frame()
 
 	out = testutils.SurfaceText(b)
@@ -154,7 +154,7 @@ func TestPermissionPromptKeyShortcuts(t *testing.T) {
 
 	// 1. Press 'y' -> DecisionAllowOnce
 	var dec1 api.PermissionDecision
-	b := mock.New(80, 24)
+	b := headless.New(80, 24)
 	app1 := kx.FC("App1", func(_ kx.NoProps) kx.Node {
 		return PermissionPrompt.Props(PermissionPromptProps{
 			Request: req,
@@ -165,7 +165,7 @@ func TestPermissionPromptKeyShortcuts(t *testing.T) {
 	})
 	inst1, _ := trail.New(controller.Provider(st, app1()), trail.WithBackend(b))
 	inst1.Frame()
-	inst1.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: 'y', Text: "y"})
+	inst1.App().ProcessRawEvent(&backend.RawKeyEvent{Code: 'y', Text: "y"})
 
 	if dec1.Kind != api.DecisionAllowOnce {
 		t.Errorf("expected DecisionAllowOnce on 'y', got %v", dec1)
@@ -174,7 +174,7 @@ func TestPermissionPromptKeyShortcuts(t *testing.T) {
 
 	// 2. Cycle to project scope, press 'a' -> DecisionAllowSession with scope project
 	var dec2 api.PermissionDecision
-	b2 := mock.New(80, 24)
+	b2 := headless.New(80, 24)
 	app2 := kx.FC("App2", func(_ kx.NoProps) kx.Node {
 		return PermissionPrompt.Props(PermissionPromptProps{
 			Request: req,
@@ -186,15 +186,15 @@ func TestPermissionPromptKeyShortcuts(t *testing.T) {
 	inst2, _ := trail.New(controller.Provider(st, app2()), trail.WithBackend(b2))
 	inst2.Frame()
 	// Tab to project
-	inst2.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyTab})
+	inst2.App().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyTab})
 	inst2.Frame()
-	inst2.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: 'a', Text: "a"})
+	inst2.App().ProcessRawEvent(&backend.RawKeyEvent{Code: 'a', Text: "a"})
 	inst2.Frame()
 
 	if dec2.Kind != "" {
 		t.Fatal("shortcut granted a rule before inspection")
 	}
-	inst2.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyEnter})
+	inst2.App().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyEnter})
 
 	if dec2.Kind != api.DecisionAllowSession || dec2.GrantPattern != "bash(go *)" || dec2.Scope != api.ScopeProject {
 		t.Errorf("expected DecisionAllowSession with scope project on 'a', got %+v", dec2)
@@ -203,7 +203,7 @@ func TestPermissionPromptKeyShortcuts(t *testing.T) {
 
 	// 3. Press 'n' -> DecisionReject
 	var dec3 api.PermissionDecision
-	b3 := mock.New(80, 24)
+	b3 := headless.New(80, 24)
 	app3 := kx.FC("App3", func(_ kx.NoProps) kx.Node {
 		return PermissionPrompt.Props(PermissionPromptProps{
 			Request: req,
@@ -214,7 +214,7 @@ func TestPermissionPromptKeyShortcuts(t *testing.T) {
 	})
 	inst3, _ := trail.New(controller.Provider(st, app3()), trail.WithBackend(b3))
 	inst3.Frame()
-	inst3.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: 'n', Text: "n"})
+	inst3.App().ProcessRawEvent(&backend.RawKeyEvent{Code: 'n', Text: "n"})
 
 	if dec3.Kind != api.DecisionReject {
 		t.Errorf("expected DecisionReject on 'n', got %v", dec3)
@@ -296,7 +296,7 @@ func TestPermissionPromptNavigationAndEnter(t *testing.T) {
 
 	// 1. Navigate down to second pattern row and press Enter
 	var dec1 api.PermissionDecision
-	b := mock.New(80, 24)
+	b := headless.New(80, 24)
 	app1 := kx.FC("App1", func(_ kx.NoProps) kx.Node {
 		return PermissionPrompt.Props(PermissionPromptProps{
 			Request: req,
@@ -309,13 +309,13 @@ func TestPermissionPromptNavigationAndEnter(t *testing.T) {
 	inst1.Frame()
 
 	// Down from row 0 to row 1 (pattern 1)
-	inst1.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyDown})
+	inst1.App().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyDown})
 	inst1.Frame()
 	// Down from row 1 to row 2 (pattern 2: bash(git *))
-	inst1.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyDown})
+	inst1.App().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyDown})
 	inst1.Frame()
 	// Press Enter
-	inst1.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyEnter})
+	inst1.App().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyEnter})
 
 	if dec1.Kind != api.DecisionAllowSession || dec1.GrantPattern != "bash(git *)" || dec1.Scope != api.ScopeSession {
 		t.Errorf("expected pattern 2 selected via Enter, got %+v", dec1)
@@ -324,7 +324,7 @@ func TestPermissionPromptNavigationAndEnter(t *testing.T) {
 
 	// 2. Navigate down to Deny row and press Enter
 	var dec2 api.PermissionDecision
-	b2 := mock.New(80, 24)
+	b2 := headless.New(80, 24)
 	app2 := kx.FC("App2", func(_ kx.NoProps) kx.Node {
 		return PermissionPrompt.Props(PermissionPromptProps{
 			Request: req,
@@ -338,15 +338,15 @@ func TestPermissionPromptNavigationAndEnter(t *testing.T) {
 
 	// Down 3 times to Deny row (row 3)
 	for range 3 {
-		inst2.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyDown})
+		inst2.App().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyDown})
 		inst2.Frame()
 	}
 	// Up 1 time and Down 1 time to test Up navigation
-	inst2.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyUp})
+	inst2.App().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyUp})
 	inst2.Frame()
-	inst2.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyDown})
+	inst2.App().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyDown})
 	inst2.Frame()
-	inst2.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyEnter})
+	inst2.App().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyEnter})
 
 	if dec2.Kind != api.DecisionReject {
 		t.Errorf("expected DecisionReject on Deny row Enter, got %+v", dec2)
@@ -364,7 +364,7 @@ func TestPermissionPromptFeedbackMode(t *testing.T) {
 		GrantPatterns: []string{"bash(go *)"},
 	}
 
-	b := mock.New(80, 24)
+	b := headless.New(80, 24)
 	app := kx.FC("App", func(_ kx.NoProps) kx.Node {
 		return PermissionPrompt.Props(PermissionPromptProps{
 			Request: req,
@@ -379,7 +379,7 @@ func TestPermissionPromptFeedbackMode(t *testing.T) {
 	}
 
 	// Press 'r' -> opens feedback mode
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: 'r', Text: "r"})
+	inst.App().ProcessRawEvent(&backend.RawKeyEvent{Code: 'r', Text: "r"})
 	inst.Frame()
 
 	txt := testutils.SurfaceText(b)
@@ -392,7 +392,7 @@ func TestPermissionPromptFeedbackMode(t *testing.T) {
 	}
 
 	// Press Escape -> exits feedback mode
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyEscape})
+	inst.App().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyEscape})
 	inst.Frame()
 
 	txt = testutils.SurfaceText(b)
@@ -528,7 +528,7 @@ func TestPermissionPromptUnsandboxedBadge(t *testing.T) {
 		GrantPatterns: []string{"bash_unsandboxed(git commit *)"},
 	}
 
-	b := mock.New(100, 24)
+	b := headless.New(100, 24)
 	app := kx.FC("TestPromptApp", func(_ kx.NoProps) kx.Node {
 		return PermissionPrompt.Props(PermissionPromptProps{
 			Request: req,
@@ -549,7 +549,7 @@ func TestPermissionPromptUnsandboxedBadge(t *testing.T) {
 
 	// A sandboxed request must not show the badge.
 	req.Unsandboxed = false
-	b2 := mock.New(100, 24)
+	b2 := headless.New(100, 24)
 	app2 := kx.FC("TestPromptApp2", func(_ kx.NoProps) kx.Node {
 		return PermissionPrompt.Props(PermissionPromptProps{
 			Request: req,
@@ -710,7 +710,7 @@ func TestPermissionPromptMultilineTargetAndLongPattern(t *testing.T) {
 		GrantPatterns: []string{longPattern},
 	}
 
-	b := mock.New(120, 24)
+	b := headless.New(120, 24)
 	app := kx.FC("TestPromptApp", func(_ kx.NoProps) kx.Node {
 		return PermissionPrompt.Props(PermissionPromptProps{
 			Request: req,
@@ -887,7 +887,7 @@ func TestPermissionPromptCommandPreviewAndPartsHighlight(t *testing.T) {
 	st := testStore(t)
 	scheme := theme.Get()
 
-	assertTokenColor := func(t *testing.T, b *mock.Backend, rowMarker, token string, wantFg any) {
+	assertTokenColor := func(t *testing.T, b *headless.Backend, rowMarker, token string, wantFg any) {
 		t.Helper()
 
 		frame := b.LastFrame().Surface

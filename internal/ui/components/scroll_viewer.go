@@ -204,7 +204,7 @@ func UseScroll(opts ScrollOptions) ScrollState {
 			return 0
 		}
 
-		_, bottom := el.OwnerDocument().Layout().GetMaxScroll(el)
+		_, bottom := dom.LayoutOf(el).MaxScroll(el)
 
 		return int(bottom)
 	}

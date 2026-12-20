@@ -11,7 +11,7 @@ import (
 
 	"github.com/masterkeysrd/kite/core/key"
 	"github.com/masterkeysrd/kite/term/backend"
-	"github.com/masterkeysrd/kite/term/backend/mock"
+	"github.com/masterkeysrd/kite/term/backend/headless"
 	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/kite/wind"
@@ -309,7 +309,7 @@ func TestModelPickerOptionsWithoutCurrentModel(t *testing.T) {
 // painted when the test asks for them.
 type modelPickerFixture struct {
 	inst *trail.Instance
-	b    *mock.Backend
+	b    *headless.Backend
 }
 
 // mountModelPicker renders ModelPicker against a stub daemon. With no default
@@ -330,7 +330,7 @@ func mountModelPicker(
 	st.InitSession(t.Context(), c, controller.InitSessionOptions{})
 
 	app := ModelPicker.Props(SlotProps{SlotID: "slot-model"})
-	b := mock.New(100, 24)
+	b := headless.New(100, 24)
 
 	inst, err := trail.New(
 		controller.Provider(st, wind.Provider(wind.ProviderProps{Client: wind.NewClient()}, app)),
@@ -361,7 +361,7 @@ func (f *modelPickerFixture) awaitText(cond func(string) bool) string {
 // typeText delivers printable characters one at a time and returns the last frame.
 func (f *modelPickerFixture) typeText(s string) string {
 	for _, r := range s {
-		f.inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: r, Text: string(r)})
+		f.inst.App().ProcessRawEvent(&backend.RawKeyEvent{Code: r, Text: string(r)})
 	}
 
 	return f.awaitText(func(string) bool { return true })
@@ -421,14 +421,14 @@ func TestModelPickerStagesEffortUntilEnter(t *testing.T) {
 		return strings.Contains(s, "Reasoner ✓") && strings.Contains(s, "[medium]")
 	})
 
-	picker.inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyRight})
+	picker.inst.App().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyRight})
 
 	text := picker.awaitText(func(s string) bool { return strings.Contains(s, "[high]") })
 	if st.Session.Get().Config.Thinking != nil {
 		t.Fatalf("effort applied before enter:\n%s", text)
 	}
 
-	picker.inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyEnter})
+	picker.inst.App().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyEnter})
 
 	effort := st.Session.Get().Config.Thinking
 	if effort == nil || effort.Type != "effort" || effort.Effort != "high" {
@@ -678,7 +678,7 @@ func TestModelPickerSurfacesQuotaErrorDiagnostics(t *testing.T) {
 	st.InitSession(t.Context(), c, controller.InitSessionOptions{})
 
 	app := ModelPicker.Props(SlotProps{SlotID: "slot-model-quota-err"})
-	b := mock.New(100, 24)
+	b := headless.New(100, 24)
 
 	inst, err := trail.New(
 		controller.Provider(st, wind.Provider(wind.ProviderProps{Client: wind.NewClient()}, app)),

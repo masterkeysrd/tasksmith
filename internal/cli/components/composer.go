@@ -166,6 +166,14 @@ var Composer = kx.FC("Composer", func(props ComposerProps) kx.Node {
 			setAttachments(slices.DeleteFunc(slices.Clone(current), missing))
 		}
 	}, st, visible, saved)
+	mounted := kx.UseRef(true)
+	kx.UseEffectCleanup(func() func() {
+		mounted.Current = true
+
+		return func() {
+			mounted.Current = false
+		}
+	})
 	kx.UseEffectCleanup(func() func() {
 		return func() {
 			for ref, sha := range ownedMedia.Current {
@@ -553,20 +561,26 @@ var Composer = kx.FC("Composer", func(props ComposerProps) kx.Node {
 		}
 	}
 
-	handlePaste := func(ce *event.ClipboardEvent) {
-		if disabled ||
-			bashMode() ||
-			len(ce.Items) == 0 {
+	insertDraftText := func(text string) {
+		if text == "" {
 			return
 		}
 
-		candidates := clipboard.ResolvePastedImages(ce.Items, ce.Text())
-		if len(candidates) == 0 {
-			return
-		}
-		ce.PreventDefault()
-		ce.StopPropagation()
+		normalized := strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
+		live := readDraft()
 
+		start, end := live.Cursor, live.Cursor
+		if input, ok := inputRef.Current.(*element.TextAreaElement); ok && input.SelectedText() != "" {
+			start, end = input.SelectionRange()
+		}
+
+		replaceDraft(DraftEdit{
+			Value:  live.Value[:start] + normalized + live.Value[end:],
+			Cursor: start + len(normalized),
+		})
+	}
+
+	attachCandidates := func(candidates []clipboard.ImageCandidate) {
 		var valid []clipboard.ImageCandidate
 
 		for _, cand := range candidates {
@@ -623,19 +637,28 @@ var Composer = kx.FC("Composer", func(props ComposerProps) kx.Node {
 		if refs.Len() == 0 {
 			return
 		}
+
 		attachmentsRef.Current = nextAtts
 		setAttachments(nextAtts)
+		insertDraftText(refs.String())
+	}
 
-		live := readDraft()
-
-		start, end := live.Cursor, live.Cursor
-		if input, ok := inputRef.Current.(*element.TextAreaElement); ok && input.SelectedText() != "" {
-			start, end = input.SelectionRange()
+	handlePaste := func(ce *event.ClipboardEvent) {
+		if disabled || bashMode() {
+			return
 		}
-		insert := refs.String()
-		replaceDraft(DraftEdit{
-			Value:  live.Value[:start] + insert + live.Value[end:],
-			Cursor: start + len(insert),
+
+		clipboard.ResolvePaste(ce, func(candidates []clipboard.ImageCandidate, fallback string) {
+			if !mounted.Current {
+				return
+			}
+
+			if len(candidates) > 0 {
+				attachCandidates(candidates)
+				return
+			}
+
+			insertDraftText(fallback)
 		})
 	}
 

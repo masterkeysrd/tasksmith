@@ -77,7 +77,7 @@ func TestAnimatedMascotRespondsToPromptInput(t *testing.T) {
 		AnimatedMascot.Props(AnimatedMascotProps{IdleWait: 10 * time.Millisecond}),
 		ui.Input(ui.InputProps{ID: "prompt"}),
 	)), 80, 24)
-	doc := app.Engine().Document()
+	doc := app.App().Document()
 	doc.Focus(doc.GetElementByID("prompt"))
 	waitFor := func(face string) {
 		t.Helper()
@@ -100,7 +100,7 @@ func TestAnimatedMascotRespondsToPromptInput(t *testing.T) {
 	}
 
 	waitFor("▛█▜█")
-	app.Engine().ProcessRawEvent(&backend.RawBracketedPaste{Text: "pasted"})
+	app.App().ProcessRawEvent(&backend.RawPasteEvent{Text: "pasted"})
 
 	if text := app.Text(); !strings.Contains(text, "█▜▛█") || !strings.Contains(text, "apasted") {
 		t.Fatalf("paste did not reset the mascot and reach the prompt:\n%s", text)

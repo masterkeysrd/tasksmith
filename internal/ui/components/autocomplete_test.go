@@ -10,7 +10,7 @@ import (
 	"unicode/utf8"
 
 	kx "github.com/masterkeysrd/kite/kitex"
-	"github.com/masterkeysrd/kite/term/backend/mock"
+	"github.com/masterkeysrd/kite/term/backend/headless"
 	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/kite/wind"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
@@ -48,7 +48,7 @@ func mountAutocomplete(
 
 	inst, err := trail.New(
 		wind.Provider(wind.ProviderProps{Client: cache}, CompletionTest()),
-		trail.WithBackend(mock.New(80, 24)),
+		trail.WithBackend(headless.New(80, 24)),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -361,7 +361,7 @@ func TestAutocompletePresentation(t *testing.T) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			backend := mock.New(80, 24)
+			backend := headless.New(80, 24)
 			PresentationTest := kx.FC("PresentationTest", func(_ kx.NoProps) kx.Node {
 				return components.Autocomplete.Props(components.AutocompleteProps{
 					State: test.state,
@@ -450,7 +450,7 @@ func TestUseAutocompleteNoFlickerWhileRefining(t *testing.T) {
 	var renders atomic.Int32
 	var latest components.AutocompleteState
 	var update func(components.AutocompleteOptions)
-	backend := mock.New(80, 24)
+	backend := headless.New(80, 24)
 	NoFlickerTest := kx.FC("NoFlickerTest", func(_ kx.NoProps) kx.Node {
 		renders.Add(1)
 		opts, setOpts := kx.UseState(components.AutocompleteOptions{Engine: engine, Value: "h", Cursor: 1})
@@ -554,7 +554,7 @@ func TestAutocompleteFirstColumnUsesTerminalDefaultColor(t *testing.T) {
 		{Label: "/plan", Description: "Switch to plan mode"},
 	}}
 
-	backend := mock.New(80, 8)
+	backend := headless.New(80, 8)
 
 	inst, err := trail.New(components.Autocomplete.Props(components.AutocompleteProps{
 		State: components.AutocompleteState{IsOpen: true, Result: result},

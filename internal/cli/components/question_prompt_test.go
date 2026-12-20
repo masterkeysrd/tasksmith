@@ -11,7 +11,7 @@ import (
 	"github.com/masterkeysrd/kite/core/key"
 	kx "github.com/masterkeysrd/kite/kitex"
 	"github.com/masterkeysrd/kite/term/backend"
-	"github.com/masterkeysrd/kite/term/backend/mock"
+	"github.com/masterkeysrd/kite/term/backend/headless"
 	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
@@ -23,9 +23,9 @@ func createQuestionInstance(
 	t *testing.T,
 	st *controller.Controller,
 	props QuestionPromptProps,
-) (*trail.Instance, *mock.Backend) {
+) (*trail.Instance, *headless.Backend) {
 	t.Helper()
-	b := mock.New(100, 35)
+	b := headless.New(100, 35)
 	app := kx.FC("QuestionTest", func(_ kx.NoProps) kx.Node { return QuestionPrompt.Props(props) })
 
 	inst, err := trail.New(controller.Provider(st, app()), trail.WithBackend(b))
@@ -38,7 +38,7 @@ func createQuestionInstance(
 	return inst, b
 }
 
-func questionCell(t *testing.T, b *mock.Backend, text string) (backend.Cell, int) {
+func questionCell(t *testing.T, b *headless.Backend, text string) (backend.Cell, int) {
 	t.Helper()
 	frame := b.LastFrame().Surface
 	for y := 0; y < frame.Height; y++ {

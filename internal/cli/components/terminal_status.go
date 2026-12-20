@@ -135,14 +135,13 @@ var TerminalStatus = kx.FC("TerminalStatus", func(_ kx.NoProps) kx.Node {
 	// Terminals that answer the capability probe confirm Program Status
 	// support at runtime; re-report once so the first real record lands after
 	// the engine has enabled the capability.
-	doc := ui.UseDocument()
 	host := kx.UseHostResolver()
 	kx.UseEffectCleanup(func() func() {
-		d := doc()
-		if d == nil {
+		trm := getTerm()
+		if trm == nil {
 			return nil
 		}
-		sub := d.AddEventListener(term.EventProgramStatusSupport, func(event.Event) {
+		sub := trm.AddEventListener(term.EventProgramStatusSupport, func(event.Event) {
 			postMacroTask(host, reportStatus)
 		})
 
@@ -185,7 +184,7 @@ var TerminalStatus = kx.FC("TerminalStatus", func(_ kx.NoProps) kx.Node {
 		if trm == nil {
 			return nil
 		}
-		trm.OnClose(func() {
+		trm.AddEventListener(event.EventClose, func(event.Event) {
 			trm.SetTitle("")
 			trm.SetProgressBar(term.ProgressBarHide, 0)
 			trm.SetProgramStatus(nil)

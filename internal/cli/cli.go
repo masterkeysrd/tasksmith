@@ -139,7 +139,7 @@ func runWithStore(ctx context.Context, opts Options, st *controller.Controller) 
 
 	trailOpts := []trail.Option{
 		trail.WithCtrlCExit(false),
-		trail.WithEngineOptions(term.Options{Clipboard: clipboard.New()}),
+		trail.WithAppOptions(term.Options{Clipboard: clipboard.New()}),
 	}
 	if opts.Backend != nil {
 		trailOpts = append(trailOpts, trail.WithBackend(opts.Backend))
