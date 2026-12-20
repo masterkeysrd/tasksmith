@@ -42,6 +42,7 @@ const (
 	ExtraByteSize    = api.MediaExtraByteSize
 	ExtraDisplayName = api.MediaExtraDisplayName
 	ExtraPages       = api.MediaExtraPages
+	ExtraSource      = api.MediaExtraSource
 	ExtraThought     = api.MediaExtraThought
 )
 
@@ -238,6 +239,10 @@ func BlockFromDescriptor(desc api.Media) (message.Block, error) {
 		extras[ExtraPages] = desc.Pages
 	}
 
+	if desc.Source != "" {
+		extras[ExtraSource] = desc.Source
+	}
+
 	if desc.Thought {
 		extras[ExtraThought] = true
 	}
@@ -366,12 +371,33 @@ func DescriptorFromBlock(b message.Block) (api.Media, Modality, bool) {
 			desc.Pages = pages
 		}
 
+		if source, ok := extras[ExtraSource].(string); ok {
+			desc.Source = source
+		}
+
 		if thought, ok := extras[ExtraThought].(bool); ok {
 			desc.Thought = thought
 		}
 	}
 
 	return desc, mod, true
+}
+
+// TagSource marks an image block as produced by the agent, recording source
+// (an [api.MediaSourceGenerated] or [api.MediaSourceTool] value) in its Extras
+// so clients can announce it. Other block kinds are left untouched: media the
+// agent merely read, such as a file opened by the view tool, is never tagged.
+func TagSource(b message.Block, source string) {
+	img, ok := b.(*message.ImageBlock)
+	if !ok || img == nil {
+		return
+	}
+
+	if img.Extras == nil {
+		img.Extras = map[string]any{}
+	}
+
+	img.Extras[ExtraSource] = source
 }
 
 // ModalityOfBlock returns the input modality represented by block, or "" if text/non-media.

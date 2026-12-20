@@ -203,3 +203,41 @@ func TestCanonicalWithParamsKeepsSampleRate(t *testing.T) {
 		}
 	}
 }
+
+func TestExtensionCoversEverySupportedType(t *testing.T) {
+	supported := []string{
+		"image/png", "image/jpeg", "image/webp", "image/gif",
+		"application/pdf",
+		"audio/wav", "audio/mpeg", "audio/mp4", "audio/ogg", "audio/flac",
+		"audio/pcm", "audio/l16", "audio/opus", "audio/aac",
+		"video/mp4", "video/webm", "video/quicktime", "video/mpeg", "video/x-matroska", "video/x-msvideo",
+	}
+
+	for _, mimeType := range supported {
+		if _, ok := KindFor(mimeType); !ok {
+			t.Fatalf("%q is not a supported type; update the list in this test", mimeType)
+		}
+
+		if Extension(mimeType) == "" {
+			t.Errorf("Extension(%q) is empty", mimeType)
+		}
+	}
+}
+
+func TestExtensionNormalizesInput(t *testing.T) {
+	tests := map[string]string{
+		"image/jpeg":                ".jpg",
+		"IMAGE/JPG":                 ".jpg",
+		"image/png; charset=binary": ".png",
+		"audio/pcm;rate=24000":      ".pcm",
+		"audio/wave":                ".wav",
+		"text/plain":                "",
+		"":                          "",
+	}
+
+	for in, want := range tests {
+		if got := Extension(in); got != want {
+			t.Errorf("Extension(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

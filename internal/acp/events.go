@@ -9,6 +9,7 @@ import (
 
 	sdk "github.com/coder/acp-go-sdk"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 )
 
 type translation struct {
@@ -239,6 +240,21 @@ type mediaKey struct {
 	id   string
 }
 
+// mediaNote is the text the editor shows in place of a media block. Images the
+// agent produced are announced with where they were saved.
+func mediaNote(b api.Block) string {
+	if image, ok := format.GeneratedImageOf(b); ok {
+		return image.String() + "\n"
+	}
+
+	label := string(b.Type)
+	if b.Media.DisplayName != "" {
+		label += ": " + b.Media.DisplayName
+	}
+
+	return "[" + label + "]\n"
+}
+
 func (t *translation) media(b api.Block, streaming bool) (out []sdk.SessionUpdate) {
 	m := b.Media
 
@@ -249,12 +265,7 @@ func (t *translation) media(b api.Block, streaming bool) (out []sdk.SessionUpdat
 
 	previous, seen := t.streamedMedia[key]
 	if !seen {
-		label := string(b.Type)
-		if m.DisplayName != "" {
-			label += ": " + m.DisplayName
-		}
-
-		note := "[" + label + "]\n"
+		note := mediaNote(b)
 		if m.Thought {
 			out = append(out, sdk.UpdateAgentThoughtText(note))
 		} else {
@@ -466,6 +477,10 @@ func (t *translation) result(m *api.Message) (out []sdk.SessionUpdate) {
 	for _, b := range m.Content {
 		if b.Text != "" {
 			content = append(content, sdk.ToolContent(sdk.TextBlock(b.Text)))
+		}
+
+		if image, ok := format.GeneratedImageOf(b); ok && !m.IsError {
+			content = append(content, sdk.ToolContent(sdk.TextBlock(image.String())))
 		}
 	}
 

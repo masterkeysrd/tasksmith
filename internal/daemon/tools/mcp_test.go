@@ -14,6 +14,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/media"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/sandbox"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/tools"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
@@ -451,6 +452,38 @@ func TestMCPToolMediaPassThrough(t *testing.T) {
 		if res.Content[i] != block {
 			t.Errorf("block %d changed", i)
 		}
+	}
+}
+
+func TestMCPToolImagesAreTaggedAsToolOutput(t *testing.T) {
+	f := newMCPFixture(t, "")
+	f.publish(t, discovered("notes__echo", "Echo media", nil))
+
+	image := &message.ImageBlock{MIMEType: "image/png", Data: []byte("png")}
+	audio := &message.AudioBlock{MIMEType: "audio/wav", Data: []byte("wav")}
+	f.caller.chunks = []message.ToolChunk{
+		{Content: message.Content{image}},
+		{Content: message.Content{audio}},
+	}
+
+	c := f.container(t, "notes__echo")
+
+	_, err := c.Execute(t.Context(), &message.ToolCall{
+		ID:   "media",
+		Name: "notes__echo",
+		Args: map[string]any{"message": "hi"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	desc, _, _ := media.DescriptorFromBlock(image)
+	if desc.Source != api.MediaSourceTool {
+		t.Errorf("image source = %q, want %q", desc.Source, api.MediaSourceTool)
+	}
+
+	if audioDesc, _, _ := media.DescriptorFromBlock(audio); audioDesc.Source != "" {
+		t.Errorf("audio source = %q, want none: only images are announced", audioDesc.Source)
 	}
 }
 

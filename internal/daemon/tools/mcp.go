@@ -11,6 +11,7 @@ import (
 	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/loom/tool"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/media"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
 	"github.com/masterkeysrd/warp"
 )
@@ -248,10 +249,10 @@ func aggregateMCPStream(ctx context.Context, stream tool.ToolStream) (message.Co
 	defer func() { _ = w.Close() }()
 
 	var (
-		media      message.Content
-		structured any
-		hasText    bool
-		isError    bool
+		mediaBlocks message.Content
+		structured  any
+		hasText     bool
+		isError     bool
 	)
 
 	for chunk, streamErr := range stream {
@@ -274,7 +275,9 @@ func aggregateMCPStream(ctx context.Context, stream tool.ToolStream) (message.Co
 					return message.Content{&message.TextBlock{Text: err.Error()}}, nil, true
 				}
 			case *message.ImageBlock, *message.AudioBlock, *message.VideoBlock, *message.DocumentBlock:
-				media = append(media, typed)
+				media.TagSource(typed, api.MediaSourceTool)
+
+				mediaBlocks = append(mediaBlocks, typed)
 			}
 		}
 
@@ -303,7 +306,7 @@ func aggregateMCPStream(ctx context.Context, stream tool.ToolStream) (message.Co
 		blocks = append(blocks, &message.TextBlock{Text: text})
 	}
 
-	blocks = append(blocks, media...)
+	blocks = append(blocks, mediaBlocks...)
 	if len(blocks) == 0 {
 		if isError {
 			blocks = message.Content{&message.TextBlock{Text: "MCP tool reported an error"}}

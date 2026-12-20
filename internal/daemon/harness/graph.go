@@ -496,6 +496,18 @@ func NewAgentNode(cfg AgentNodeConfig) *AgentNode {
 	}
 }
 
+func bindModelTools(model *llm.Model, modelInfo models.Model, container tools.Container) *llm.Model {
+	if modelInfo.Capabilities.Tools != nil && !*modelInfo.Capabilities.Tools {
+		return model
+	}
+
+	if defs := container.Definitions(); len(defs) > 0 {
+		return model.BindToolDefs(defs...)
+	}
+
+	return model
+}
+
 // modeTransitionReminder constructs a cache-safe <system_reminders> user
 // message when entering or leaving non-act behavioral modes (plan or ask).
 // Transitions among default, accept_edits, and auto return nil.
@@ -531,10 +543,7 @@ func (n *AgentNode) Execute(ctx context.Context, state State) (graph.Command[Sta
 		llmMessages = append(llmMessages, modeReminder)
 	}
 
-	boundModel := n.model
-	if defs := n.tools.Definitions(); len(defs) > 0 {
-		boundModel = n.model.BindToolDefs(defs...)
-	}
+	boundModel := bindModelTools(n.model, n.modelInfo, n.tools)
 
 	// The message ID is generated before the call so that the metrics
 	// middleware can attribute the LLM call to its assistant message and turn.
@@ -576,6 +585,7 @@ func (n *AgentNode) Execute(ctx context.Context, state State) (graph.Command[Sta
 	}
 
 	resp.ID = msgID
+	tagGeneratedMedia(resp.GetContent())
 	dehydrateMessageMedia(ctx, n.media, resp)
 
 	if abnormal, isAbnormal := classifyAbnormalDoneReason(resp.DoneReason); isAbnormal {

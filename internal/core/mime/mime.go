@@ -134,6 +134,54 @@ func KindFor(mimeType string) (Kind, bool) {
 	}
 }
 
+// Extension returns the file extension, with its leading dot, conventionally
+// used for a supported MIME type, or "" when the type has none. MIME
+// parameters are ignored.
+func Extension(mimeType string) string {
+	switch Canonical(mimeType) {
+	case "image/png":
+		return ".png"
+	case "image/jpeg":
+		return ".jpg"
+	case "image/webp":
+		return ".webp"
+	case "image/gif":
+		return ".gif"
+	case "application/pdf":
+		return ".pdf"
+	case "audio/wav":
+		return ".wav"
+	case "audio/mpeg":
+		return ".mp3"
+	case "audio/mp4":
+		return ".m4a"
+	case "audio/ogg":
+		return ".ogg"
+	case "audio/flac":
+		return ".flac"
+	case "audio/opus":
+		return ".opus"
+	case "audio/aac":
+		return ".aac"
+	case "audio/pcm", "audio/l16":
+		return ".pcm"
+	case "video/mp4":
+		return ".mp4"
+	case "video/webm":
+		return ".webm"
+	case "video/quicktime":
+		return ".mov"
+	case "video/mpeg":
+		return ".mpeg"
+	case "video/x-matroska":
+		return ".mkv"
+	case "video/x-msvideo":
+		return ".avi"
+	default:
+		return ""
+	}
+}
+
 // Canonical normalizes equivalent MIME spellings (such as audio/wave ->
 // audio/wav) and strips MIME parameters. Use [CanonicalWithParams] when the
 // parameters carry meaning, as with audio/pcm;rate=24000.

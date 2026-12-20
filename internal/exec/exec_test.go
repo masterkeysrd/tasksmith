@@ -85,6 +85,17 @@ func newDaemon(t *testing.T) *daemon {
 
 func (d *daemon) run(t *testing.T, opts exec.Options, code int) string {
 	t.Helper()
+
+	out, diag := d.runCapture(t, opts, code)
+	if code != exec.ExitOK && out == "" {
+		return diag
+	}
+
+	return out
+}
+
+func (d *daemon) runCapture(t *testing.T, opts exec.Options, code int) (stdout, stderr string) {
+	t.Helper()
 	var out, diag bytes.Buffer
 
 	opts.Socket = d.socket
@@ -106,11 +117,7 @@ func (d *daemon) run(t *testing.T, opts exec.Options, code int) string {
 		t.Fatalf("Run returned %v, want code %d; stdout=%s stderr=%s", err, code, &out, &diag)
 	}
 
-	if code != exec.ExitOK && out.Len() == 0 {
-		return diag.String()
-	}
-
-	return out.String()
+	return out.String(), diag.String()
 }
 
 func frames(t *testing.T, output string) []api.ExecOutputFrame {
@@ -1230,6 +1237,63 @@ func TestAssistantAudioTranscript(t *testing.T) {
 	if got != "hello world\n\nagain\n\nend\n" {
 		t.Fatalf("unexpected transcript: %q", got)
 	}
+}
+
+func TestGeneratedImagesAreAnnouncedOnStderr(t *testing.T) {
+	generated := api.Block{
+		Type: api.BlockImage,
+		Media: &api.Media{
+			SHA256:      "3f9a",
+			MIMEType:    "image/png",
+			ByteSize:    2048,
+			DisplayName: "logo.png",
+			Source:      api.MediaSourceGenerated,
+			Path:        "/store/media/3f9a",
+		},
+	}
+	viewed := api.Block{
+		Type:  api.BlockImage,
+		Media: &api.Media{SHA256: "b7d2", MIMEType: "image/png", DisplayName: "ui.png"},
+	}
+	text := api.Block{Type: api.BlockText, Text: "done"}
+	want := "tasksmith exec: Image generated (2 KB, PNG) · Saved to /store/media/3f9a\n"
+
+	t.Run("text announces each saved image once", func(t *testing.T) {
+		d := newDaemon(t)
+		d.sends(t, "fresh-1")
+		d.events(
+			chunkBlocks("a", generated, viewed),
+			assistantEntry("1", "a", generated, viewed, text),
+			completed("fresh-1"),
+		)
+
+		stdout, stderr := d.runCapture(t, exec.Options{Prompt: "draw", OutputFormat: exec.OutputText}, exec.ExitOK)
+		if stderr != want {
+			t.Errorf("stderr = %q, want %q", stderr, want)
+		}
+
+		if strings.Contains(stdout, "Image generated") {
+			t.Errorf("stdout carries the announcement: %q", stdout)
+		}
+	})
+
+	t.Run("json leaves stderr alone", func(t *testing.T) {
+		d := newDaemon(t)
+		d.sends(t, "fresh-1")
+		d.events(chunkBlocks("a", generated), assistantEntry("1", "a", generated, text), completed("fresh-1"))
+
+		stdout, stderr := d.runCapture(t, exec.Options{Prompt: "draw", OutputFormat: exec.OutputJSON}, exec.ExitOK)
+		if stderr != "" {
+			t.Errorf("stderr = %q, want none", stderr)
+		}
+
+		hasSource := strings.Contains(stdout, `"source":"generated"`)
+
+		hasPath := strings.Contains(stdout, `"path":"/store/media/3f9a"`)
+		if !hasSource || !hasPath {
+			t.Errorf("result lacks the saved image descriptor: %s", stdout)
+		}
+	})
 }
 
 func TestAssistantMediaOutput(t *testing.T) {

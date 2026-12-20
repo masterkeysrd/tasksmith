@@ -20,7 +20,7 @@ TaskSmith includes built-in drivers and presets for the following providers:
 | **Ollama** | `ollama` | `completion`, `decision`, `embedding` | Local inference with preset defaults `qwen3.8` (completion) and `nimble-v3` (decision) | [Ollama Guide](./providers/ollama.md) |
 | **Google GenAI** | `google-genai`, `genai`, `gemini` | `completion`, `decision`, `embedding` | Multimodal inputs and 1M+ token context, native Decisions API, with `gemini-4-neon` as the preset default | [Google GenAI Guide](./providers/google-genai.md) |
 | **TypeSafe** | `typesafe` | `decision` | Ultra-fast native System 1 decisions (`jev-latest`), sub-50ms deterministic classifications | [TypeSafe Guide](./providers/typesafe.md) |
-| **Antigravity** | `antigravity` | `completion` | Enterprise model gateway with managed thinking effort tiers (`gemini-4-hydrogen`, `gemini-3.8-flash`) | [Antigravity Guide](./providers/antigravity.md) |
+| **Antigravity** | `antigravity` | `completion` | Enterprise model gateway with managed thinking effort tiers (`gemini-helium`, `gemini-4-neon`) | [Antigravity Guide](./providers/antigravity.md) |
 
 **Manage models** browses the configured provider's live models when its driver supports discovery. It can also show the provider's known profiles or the bundled preset. See [Provider Model Catalog](./cli/slash-commands.md#provider-model-catalog).
 

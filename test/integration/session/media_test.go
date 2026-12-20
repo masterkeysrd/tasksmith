@@ -1,11 +1,14 @@
 package session_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/masterkeysrd/tasksmith/internal/daemon/session"
@@ -178,6 +181,156 @@ spec:
 		Force:  true,
 	}); err != nil {
 		t.Fatalf("Update with Force: %v", err)
+	}
+}
+
+func TestSessionGeneratedImageIsNamedListedDownloadedAndForked(t *testing.T) {
+	ctx := context.Background()
+	pngBytes := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 9, 8, 7, 6}
+	prov := &fakeProvider{
+		chunkHandler: func(_ context.Context, req *llm.Request) ([]message.AssistantChunk, error) {
+			return []message.AssistantChunk{{
+				ID:    "reply-1",
+				Model: req.Model,
+				Content: []message.Block{
+					&message.ImageBlock{MIMEType: "image/png", Data: pngBytes},
+					&message.TextBlock{Text: "here you go"},
+				},
+				Done: true,
+			}}, nil
+		},
+	}
+
+	_, _, _, _, mgr := setupTestEnv(t, prov)
+	defer func() { _ = mgr.Close() }()
+
+	sess, _, err := mgr.Create(ctx, api.CreateSessionRequest{Title: "Generated image"})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	if err := sess.Send(ctx, api.SendRequest{Content: "draw a logo"}); err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+
+	if err := sess.Wait(ctx); err != nil {
+		t.Fatalf("Wait: %v", err)
+	}
+
+	list, err := sess.ListMedia(api.MediaListOptions{Source: api.MediaSourceGenerated})
+	if err != nil || len(list.Items) != 1 {
+		t.Fatalf("ListMedia = %+v, %v; want the one generated image", list, err)
+	}
+
+	item := list.Items[0]
+	if !regexp.MustCompile(`^image-\d{8}-\d{6}-[0-9a-f]{8}\.png$`).MatchString(item.Name) ||
+		item.Type != api.BlockImage ||
+		item.MIMEType != "image/png" ||
+		item.ByteSize != int64(len(pngBytes)) ||
+		item.Path != filepath.Join(sess.Root, "media", item.Name) ||
+		item.MessageID == "" ||
+		item.Missing {
+		t.Fatalf("unexpected media item: %+v", item)
+	}
+
+	saved, err := os.ReadFile(item.Path)
+	if err != nil || !bytes.Equal(saved, pngBytes) {
+		t.Fatalf("saved file = %q, %v", saved, err)
+	}
+
+	data, downloaded, err := sess.ReadMedia(item.SHA256)
+	if err != nil || !bytes.Equal(data, pngBytes) || downloaded.Name != item.Name {
+		t.Fatalf("ReadMedia = %q, %+v, %v", data, downloaded, err)
+	}
+
+	if _, _, err := sess.ReadMedia(strings.Repeat("0", 64)); errs.KindOf(err) != errs.NotFound {
+		t.Fatalf("ReadMedia of an unknown hash = %v, want not found", err)
+	}
+
+	if _, _, err := sess.ReadMedia("../escape"); errs.KindOf(err) != errs.Invalid {
+		t.Fatalf("ReadMedia of a bad hash = %v, want invalid", err)
+	}
+
+	entries, err := sess.Timeline.List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var announced bool
+
+	for _, entry := range entries {
+		apiEntry, err := session.ToAPITimelineEntry(entry, sess.MediaPaths())
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if apiEntry.Message == nil {
+			continue
+		}
+
+		for _, block := range apiEntry.Message.Content {
+			if block.Media != nil && block.Media.Source == api.MediaSourceGenerated {
+				announced = true
+
+				if block.Media.Path != item.Path || block.Media.DisplayName != item.Name {
+					t.Fatalf("timeline media = %+v, want path %q and name %q", block.Media, item.Path, item.Name)
+				}
+			}
+		}
+	}
+
+	if !announced {
+		t.Fatal("no generated image reached the API timeline")
+	}
+
+	forked, err := sess.Fork(ctx, "Generated fork")
+	if err != nil {
+		t.Fatalf("Fork: %v", err)
+	}
+
+	defer func() { _ = forked.Close() }()
+
+	forkList, err := forked.ListMedia(api.MediaListOptions{Source: api.MediaSourceGenerated})
+	if err != nil || len(forkList.Items) != 1 {
+		t.Fatalf("fork ListMedia = %+v, %v", forkList, err)
+	}
+
+	if got := forkList.Items[0]; got.Name != item.Name || got.Path != filepath.Join(forked.Root, "media", item.Name) {
+		t.Fatalf("fork item = %+v, want the same name under the fork's own directory", got)
+	}
+
+	if err := os.Remove(item.Path); err != nil {
+		t.Fatal(err)
+	}
+
+	gone, err := sess.ListMedia(api.MediaListOptions{})
+	if err != nil || len(gone.Items) != 1 || !gone.Items[0].Missing {
+		t.Fatalf("ListMedia after deleting the file = %+v, %v; want it flagged missing", gone, err)
+	}
+
+	if _, _, err := sess.ReadMedia(item.SHA256); errs.KindOf(err) != errs.NotFound {
+		t.Fatalf("ReadMedia of a deleted file = %v, want not found", err)
+	}
+
+	for _, entry := range entries {
+		apiEntry, err := session.ToAPITimelineEntry(entry, sess.MediaPaths())
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if apiEntry.Message == nil {
+			continue
+		}
+
+		for _, block := range apiEntry.Message.Content {
+			if block.Media != nil && block.Media.Path != "" {
+				t.Fatalf("path %q reported for a file that is gone", block.Media.Path)
+			}
+		}
+	}
+
+	if still, err := forked.ListMedia(api.MediaListOptions{}); err != nil || still.Items[0].Missing {
+		t.Fatalf("the fork lost its copy: %+v, %v", still, err)
 	}
 }
 

@@ -349,13 +349,19 @@ const (
 )
 
 // Media describes a content-addressed media payload stored under
-// <session-dir>/media/<sha256>. Raw binary or base64 bytes are never persisted
-// in checkpoints, timelines, or event frames.
+// <session-dir>/media and identified by SHA256. Raw binary or base64 bytes are
+// never persisted in checkpoints, timelines, or event frames.
 //
 // The optional ID, Transcript, Thought, FileID, and URL fields carry provider
 // metadata: ID correlates streamed audio chunks and OpenAI replay, Transcript
 // is the assistant audio transcript, Thought marks interim thought media,
 // FileID is a provider-uploaded file reference, and URL is a remote media URI.
+//
+// Source and Path are set only for images the agent produced rather than read
+// or received: Source is [MediaSourceGenerated] or [MediaSourceTool], and Path
+// is the file the daemon saved the image to, filled in when a response is built
+// and never persisted. DisplayName is that file's name. Media viewed with the
+// view tool and user uploads leave Source and Path empty.
 type Media struct {
 	SHA256      string `json:"sha256"`
 	MIMEType    string `json:"mime_type"`
@@ -367,7 +373,17 @@ type Media struct {
 	Thought     bool   `json:"thought,omitempty"`
 	FileID      string `json:"file_id,omitempty"`
 	URL         string `json:"url,omitempty"`
+	Source      string `json:"source,omitempty"`
+	Path        string `json:"path,omitempty"`
 }
+
+// Values of [Media].Source.
+const (
+	// MediaSourceGenerated marks an image produced by the model itself.
+	MediaSourceGenerated = "generated"
+	// MediaSourceTool marks an image returned by an MCP or custom tool.
+	MediaSourceTool = "tool"
+)
 
 // Extras keys persisted inside loom media block Extras maps so checkpoints and
 // timelines never store raw binary or base64 payloads.
@@ -376,6 +392,7 @@ const (
 	MediaExtraByteSize    = "tasksmith.media.byte_size"
 	MediaExtraDisplayName = "tasksmith.media.display_name"
 	MediaExtraPages       = "tasksmith.media.pages"
+	MediaExtraSource      = "tasksmith.media.source"
 )
 
 // Extras keys written by providers that checkpoints must keep intact.

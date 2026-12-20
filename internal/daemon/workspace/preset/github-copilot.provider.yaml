@@ -99,3 +99,16 @@ spec:
         modalities:
           input: [text, image, pdf]
           output: [text]
+    - id: gemini-helium
+      name: gemini-helium
+      label: Gemini Helium
+      aliases: [copilot-helium]
+      limits:
+        context: 1048576
+        output: 65536
+      capabilities:
+        tools: true
+        attachment: true
+        modalities:
+          input: [text, image, pdf]
+          output: [text]

@@ -21,13 +21,14 @@ These values come from Loom's GitHub Copilot catalog. In TaskSmith, nonzero mani
 
 | Model ID | Context (tokens) | Maximum output (tokens) |
 | :--- | ---: | ---: |
-| `claude-haiku-5.5` (`@fast`) | 1,000,000 | 128,000 |
-| `claude-sonnet-5.5` (`@balanced`, default) | 1,000,000 | 128,000 |
-| `claude-opus-5.5` (`@smart`) | 1,000,000 | 128,000 |
-| `claude-fable-5.2` (`@flagship`) | 1,000,000 | 128,000 |
+| `claude-haiku-5.5` (`@fast`) | 200,000 | 32,000 |
+| `claude-sonnet-5.5` (`@balanced`, default) | 200,000 | 32,000 |
+| `claude-opus-5.5` (`@smart`) | 200,000 | 32,000 |
+| `claude-fable-5.2` (`@flagship`) | 200,000 | 32,000 |
 | `mai-code-2-flash` (`mai-flash`) | 1,050,000 | 128,000 |
 | `mai-code-2` (`mai`) | 1,050,000 | 128,000 |
 | `gpt-6.3-astra` | 1,050,000 | 128,000 |
+| `gemini-helium` (`copilot-helium`) | 1,048,576 | 65,536 |
 
 ## Runtime and credentials
 

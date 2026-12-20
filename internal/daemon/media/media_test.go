@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 
 	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/tasksmith/api"
@@ -373,6 +374,17 @@ func TestDescriptorRoundTripPreservesProviderMetadata(t *testing.T) {
 			},
 			mod: ModalityImage,
 		},
+		{
+			name: "generated image",
+			desc: api.Media{
+				SHA256:      sha,
+				MIMEType:    "image/png",
+				ByteSize:    1024,
+				DisplayName: "image-20261219-183208-01234567.png",
+				Source:      api.MediaSourceGenerated,
+			},
+			mod: ModalityImage,
+		},
 	}
 
 	for _, tc := range tests {
@@ -391,6 +403,56 @@ func TestDescriptorRoundTripPreservesProviderMetadata(t *testing.T) {
 				t.Fatalf("got descriptor %+v, want %+v", got, tc.desc)
 			}
 		})
+	}
+}
+
+func TestTagSourceMarksOnlyImages(t *testing.T) {
+	image := &message.ImageBlock{MIMEType: "image/png"}
+	taggedImage := &message.ImageBlock{MIMEType: "image/png", Extras: map[string]any{"filename": "a.png"}}
+	audio := &message.AudioBlock{MIMEType: "audio/wav"}
+	document := &message.DocumentBlock{MIMEType: "application/pdf"}
+
+	for _, block := range []message.Block{image, taggedImage, audio, document, &message.TextBlock{Text: "x"}} {
+		TagSource(block, api.MediaSourceTool)
+	}
+
+	for _, img := range []*message.ImageBlock{image, taggedImage} {
+		if got, _, _ := DescriptorFromBlock(img); got.Source != api.MediaSourceTool {
+			t.Errorf("image source = %q, want %q", got.Source, api.MediaSourceTool)
+		}
+	}
+
+	if taggedImage.Extras["filename"] != "a.png" {
+		t.Error("TagSource dropped existing extras")
+	}
+
+	if audio.Extras != nil || document.Extras != nil {
+		t.Errorf("non-image blocks were tagged: audio=%v document=%v", audio.Extras, document.Extras)
+	}
+}
+
+func TestFileNameGrowsHashPrefixWhenAnotherFileUsesTheName(t *testing.T) {
+	s, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sha := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	other := "01234567ffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+	at := time.Date(2026, 12, 19, 18, 32, 8, 0, time.UTC)
+
+	s.files = map[string]string{}
+	if got, want := s.fileName(sha, "image", "image/png", at), "image-20261219-183208-01234567.png"; got != want {
+		t.Fatalf("fileName = %q, want %q", got, want)
+	}
+
+	s.files["image-20261219-183208-01234567.png"] = other
+	if got, want := s.fileName(sha, "image", "image/png", at), "image-20261219-183208-0123456789ab.png"; got != want {
+		t.Fatalf("fileName with a collision = %q, want %q", got, want)
+	}
+
+	if got := s.fileName(sha, "image", "image/png", at); got == s.fileName(other, "image", "image/png", at) {
+		t.Fatalf("different content produced the same name %q", got)
 	}
 }
 

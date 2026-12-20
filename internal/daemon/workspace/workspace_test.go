@@ -2719,9 +2719,10 @@ func TestUpdatedProviderPresetModels(t *testing.T) {
 		}, "gpt-6-luna",
 		},
 		{"google-genai", "gemini-4-neon", map[string]string{
-			"balanced": "gemini-4-neon",
-			"fast":     "gemini-4-hydrogen",
-		}, "gemini-4-hydrogen",
+			"balanced":      "gemini-4-neon",
+			"smart":         "gemini-4-neon",
+			"nano-banana-3": "gemini-nano-banana-3",
+		}, "gemini-helium",
 		},
 	} {
 		t.Run(tc.provider, func(t *testing.T) {
@@ -2736,8 +2737,18 @@ func TestUpdatedProviderPresetModels(t *testing.T) {
 			aliases := make(map[string]warp.ProviderModel)
 
 			for _, m := range p.Spec.Models {
-				if m.Capabilities != nil || m.Cost != nil {
-					t.Errorf("%s declares capability or pricing overrides", m.ID)
+				imageModel := tc.provider == "google-genai" && m.ID == "gemini-nano-banana-3"
+				if m.Cost != nil || (m.Capabilities != nil && !imageModel) {
+					t.Errorf("%s declares unexpected capability or pricing overrides", m.ID)
+				}
+
+				if imageModel {
+					caps := m.Capabilities
+					if caps == nil || caps.Completion == nil || !*caps.Completion ||
+						caps.Tools == nil || *caps.Tools || caps.Modalities == nil ||
+						!slices.Equal(caps.Modalities.Output, []string{"text", "image"}) {
+						t.Errorf("%s must support image completions without tool calls, got %+v", m.ID, caps)
+					}
 				}
 
 				for _, alias := range m.Aliases {
@@ -2789,7 +2800,7 @@ func TestSubscriptionProviderPresets(t *testing.T) {
 			{"claude-sonnet-5.5", 200000, 32000},
 			{"claude-opus-5.5", 200000, 32000},
 			{"claude-fable-5.2", 200000, 32000},
-		}, []string{"mai-code-2-flash", "mai-code-2", "gpt-6.3-astra"}},
+		}, []string{"mai-code-2-flash", "mai-code-2", "gpt-6.3-astra", "gemini-helium"}},
 	} {
 		t.Run(tc.provider, func(t *testing.T) {
 			p := workspace.FindProviderPreset(tc.provider)

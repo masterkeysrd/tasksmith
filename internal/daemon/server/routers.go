@@ -1,10 +1,12 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	httppprof "net/http/pprof"
 	"strconv"
@@ -1048,6 +1050,8 @@ func (s *sessionRouter) initRoutes() {
 		GetRoute("/v1/sessions/{id}/timeline", s.getTimeline),
 		PostRoute("/v1/sessions/{id}/send", s.postSend),
 		PostRoute("/v1/sessions/{id}/media", s.postMedia),
+		GetRoute("/v1/sessions/{id}/media", s.getMediaList),
+		GetRoute("/v1/sessions/{id}/media/{sha256}", s.getMediaFile),
 		PostRoute("/v1/sessions/{id}/cancel", s.postCancel),
 		PostRoute("/v1/sessions/{id}/queue/pop", s.postPopQueue),
 		GetRoute("/v1/sessions/{id}/changes", s.getChanges),
@@ -1232,6 +1236,55 @@ func (s *sessionRouter) postMedia(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	WriteJSON(w, http.StatusCreated, desc)
+}
+
+func (s *sessionRouter) getMediaList(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	query := r.URL.Query()
+	opts := api.MediaListOptions{
+		Source: strings.TrimSpace(query.Get("source")),
+		Type:   api.BlockType(strings.TrimSpace(query.Get("type"))),
+		Cursor: strings.TrimSpace(query.Get("cursor")),
+	}
+
+	if raw := strings.TrimSpace(query.Get("limit")); raw != "" {
+		limit, err := strconv.Atoi(raw)
+		if err != nil || limit < 1 {
+			WriteBadRequest(w, "limit must be a positive integer")
+			return
+		}
+
+		opts.Limit = limit
+	}
+
+	list, err := s.b.ListMedia(r.Context(), RequestWorkspace(r), id, opts)
+	if err != nil {
+		WriteError(w, err)
+		return
+	}
+
+	WriteJSON(w, http.StatusOK, list)
+}
+
+func (s *sessionRouter) getMediaFile(w http.ResponseWriter, r *http.Request) {
+	data, item, err := s.b.ReadMedia(r.Context(), RequestWorkspace(r), r.PathValue("id"), r.PathValue("sha256"))
+	if err != nil {
+		WriteError(w, err)
+		return
+	}
+
+	contentType := item.MIMEType
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+
+	header := w.Header()
+	header.Set("Content-Type", contentType)
+	header.Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": item.Name}))
+	header.Set("ETag", `"`+item.SHA256+`"`)
+	header.Set("X-Content-Type-Options", "nosniff")
+
+	http.ServeContent(w, r, item.Name, item.CreatedAt, bytes.NewReader(data))
 }
 
 func (s *sessionRouter) postCancel(w http.ResponseWriter, r *http.Request) {

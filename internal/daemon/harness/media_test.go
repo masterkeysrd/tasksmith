@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -282,6 +283,127 @@ func TestMediaIngressRoundTrip(t *testing.T) {
 		!bytes.Equal(got[1].GetContent()[0].(*message.AudioBlock).Data, wav) {
 		t.Fatal("document or user media did not round trip")
 	}
+}
+
+func TestGeneratedImageIsTaggedAndSaved(t *testing.T) {
+	store, err := media.NewStore(filepath.Join(t.TempDir(), "media"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	png := []byte("\x89PNG\r\n\x1a\ngenerated")
+	uploaded := []byte("\x89PNG\r\n\x1a\nuploaded")
+	provider := &fakeProvider{
+		stepHandler: func(_ context.Context, _ *llm.Request, _ int) ([]message.AssistantChunk, error) {
+			image := &message.ImageBlock{MIMEType: "image/png", Data: png}
+
+			return []message.AssistantChunk{{Content: message.Content{image}, Done: true}}, nil
+		},
+	}
+	_, reg, perms := newTestToolsRegistry(t)
+
+	h, err := harness.New(harness.Config{
+		ID:          t.Name(),
+		DB:          openTestSQLite(t),
+		Permissions: perms,
+		Queue:       &fakeQueue{},
+		Bash:        &fakeBashRunner{},
+		Spiller:     newTestSpiller(t),
+		Logger:      log.Default(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = h.Configure(harness.NodeOptions{
+		Model:     newTestModel(t, provider),
+		Tools:     reg,
+		Media:     store,
+		ModelInfo: models.Model{ProviderType: "genai", Modalities: models.Modalities{Input: []string{"text", "image"}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var (
+		chunkImages   []message.Block
+		emittedImages []message.Block
+		userImages    []message.Block
+	)
+
+	userMsg := message.NewUser(&message.ImageBlock{MIMEType: "image/png", Data: uploaded})
+
+	for event, err := range h.Stream(t.Context(), harness.Input{Message: userMsg}) {
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		switch ev := event.(type) {
+		case *message.AssistantChunk:
+			chunkImages = append(chunkImages, imageBlocks(ev.Content)...)
+		case *message.Assistant:
+			emittedImages = append(emittedImages, imageBlocks(ev.Content)...)
+		case *message.User:
+			userImages = append(userImages, imageBlocks(ev.Content)...)
+		}
+	}
+
+	if len(chunkImages) == 0 || len(emittedImages) == 0 || len(userImages) == 0 {
+		t.Fatalf("images: chunks=%d assistant=%d user=%d", len(chunkImages), len(emittedImages), len(userImages))
+	}
+
+	savedName := regexp.MustCompile(`^image-\d{8}-\d{6}-[0-9a-f]{8}\.png$`)
+
+	for name, blocks := range map[string][]message.Block{"chunk": chunkImages, "assistant message": emittedImages} {
+		for _, block := range blocks {
+			desc, _, _ := media.DescriptorFromBlock(block)
+			if desc.Source != api.MediaSourceGenerated {
+				t.Errorf("%s source = %q, want %q", name, desc.Source, api.MediaSourceGenerated)
+			}
+
+			if !savedName.MatchString(desc.DisplayName) {
+				t.Errorf("%s display name = %q, want image-<date>-<time>-<hash>.png", name, desc.DisplayName)
+			}
+
+			entry, ok := store.Lookup(desc.SHA256)
+			if !ok || entry.File != desc.DisplayName || entry.Source != api.MediaSourceGenerated {
+				t.Errorf("%s index entry = %+v (found %v), want file %q", name, entry, ok, desc.DisplayName)
+			}
+
+			if saved, err := os.ReadFile(filepath.Join(store.Dir(), desc.DisplayName)); err != nil ||
+				!bytes.Equal(saved, png) {
+				t.Errorf("%s file does not hold the generated image: %v", name, err)
+			}
+		}
+	}
+
+	generated, err := store.List(media.ListOptions{Source: api.MediaSourceGenerated})
+	if err != nil || len(generated.Entries) != 1 {
+		t.Errorf("generated entries = %+v, err %v; the chunk and final message must share one file", generated, err)
+	}
+
+	for _, block := range userImages {
+		desc, _, _ := media.DescriptorFromBlock(block)
+		if desc.Source != "" || desc.Path != "" {
+			t.Errorf("user upload was announced: source=%q path=%q", desc.Source, desc.Path)
+		}
+
+		if entry, ok := store.Lookup(desc.SHA256); !ok || entry.File != desc.SHA256 {
+			t.Errorf("user upload entry = %+v (found %v), want the bare hash name", entry, ok)
+		}
+	}
+}
+
+func imageBlocks(content message.Content) []message.Block {
+	var images []message.Block
+
+	for _, block := range content {
+		if _, ok := block.(*message.ImageBlock); ok {
+			images = append(images, block)
+		}
+	}
+
+	return images
 }
 
 func assertNoInlineData(t *testing.T, content message.Content) {

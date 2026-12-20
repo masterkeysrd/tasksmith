@@ -1837,6 +1837,93 @@ func TestAssistantMediaUpdates(t *testing.T) {
 	f.chunks(append(notes, "text:hello world")...)
 }
 
+func TestGeneratedImageAnnouncement(t *testing.T) {
+	image := api.Block{
+		Type: api.BlockImage,
+		Media: &api.Media{
+			SHA256:      "3f9a",
+			MIMEType:    "image/png",
+			DisplayName: "logo.png",
+			Source:      api.MediaSourceGenerated,
+			Path:        "/store/media/3f9a",
+		},
+	}
+	viewed := api.Block{
+		Type:  api.BlockImage,
+		Media: &api.Media{SHA256: "b7d2", MIMEType: "image/png", DisplayName: "ui.png"},
+	}
+	entry := message(api.RoleAssistant, image, viewed)
+	f := newFixture(t, func(mux *http.ServeMux) {
+		serveJSON(mux, "/v1/sessions/s/timeline", []api.TimelineEntry{entry})
+	})
+	f.open(sdk.ClientCapabilities{})
+
+	s, done := f.start()
+	f.event(s, chunk(image, viewed))
+	f.event(s, added(entry))
+	f.finish(s, done)
+
+	notes := []string{
+		"text:Image generated (PNG) · Saved to /store/media/3f9a\n",
+		"text:[image: ui.png]\n",
+	}
+	f.chunks(notes...)
+	f.load()
+	f.chunks(notes...)
+}
+
+func TestGeneratedToolImageIsListedInResult(t *testing.T) {
+	call := message(
+		api.RoleAssistant,
+		api.Block{
+			Type:     api.BlockToolCall,
+			ToolCall: &api.ToolCall{ID: "call", Name: "notes__shot", Args: map[string]any{}},
+		},
+	)
+	result := api.TimelineEntry{
+		Message: &api.Message{
+			Role:       api.RoleTool,
+			ToolCallID: "call",
+			Content: []api.Block{
+				{
+					Type: api.BlockImage,
+					Media: &api.Media{
+						SHA256:      "3f9a",
+						MIMEType:    "image/png",
+						DisplayName: "shot.png",
+						Source:      api.MediaSourceTool,
+						Path:        "/store/media/3f9a",
+					},
+				},
+				{Type: api.BlockImage, Media: &api.Media{SHA256: "b7d2", DisplayName: "viewed.png"}},
+			},
+		},
+	}
+	f := newFixture(t, nil)
+	f.open(sdk.ClientCapabilities{})
+
+	s, done := f.start()
+	f.event(s, added(call))
+	f.event(s, added(result))
+	f.finish(s, done)
+
+	var texts []string
+
+	for _, n := range f.wire.updates(t) {
+		if u := n.Update.ToolCallUpdate; u != nil {
+			content, _ := u.Content.Value()
+			for _, c := range content {
+				texts = append(texts, c.Content.Content.Text.Text)
+			}
+		}
+	}
+
+	want := []string{"Image generated (PNG) · Saved to /store/media/3f9a"}
+	if !slices.Equal(texts, want) {
+		t.Fatalf("tool result content = %q, want %q", texts, want)
+	}
+}
+
 func TestAssistantCitations(t *testing.T) {
 	named := api.Annotation{
 		Type:  api.AnnotationCitation,

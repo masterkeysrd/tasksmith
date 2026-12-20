@@ -36,6 +36,156 @@ func TestMessageAssistantMedia(t *testing.T) {
 	}
 }
 
+func TestMessageAssistantGeneratedImage(t *testing.T) {
+	render := renderComponent(t, testStore(t), 120)
+	generated := state.MediaPart{
+		BlockType: api.BlockImage,
+		Media: api.Media{
+			SHA256:      "3f9a",
+			MIMEType:    "image/png",
+			ByteSize:    412 * 1024,
+			DisplayName: "logo.png",
+			Source:      api.MediaSourceGenerated,
+			Path:        "/store/media/3f9a",
+		},
+	}
+	viewed := state.MediaPart{
+		BlockType: api.BlockImage,
+		Media:     api.Media{SHA256: "b7d2", MIMEType: "image/png", ByteSize: 12 * 1024, DisplayName: "ui.png"},
+	}
+	thought := state.MediaPart{
+		BlockType: api.BlockImage,
+		Media:     api.Media{Source: api.MediaSourceGenerated, Thought: true},
+	}
+	msg := state.Message{Role: api.RoleAssistant}
+
+	for _, media := range []state.MediaPart{generated, viewed, thought} {
+		msg.Parts = append(msg.Parts, state.MessagePart{
+			ID:    media.Media.SHA256 + media.Media.DisplayName,
+			Type:  state.PartMedia,
+			Media: &media,
+		})
+	}
+
+	got := render(Message.Props(MessageProps{Message: msg}))
+
+	for _, want := range []string{
+		"● Image generated (412 KB, PNG)",
+		"  ⎿ ",
+		"  Saved to /store/media/3f9a",
+		"ui.png (image/png, 12 KB)",
+		"thought image",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in %q", want, got)
+		}
+	}
+
+	if strings.Count(got, "Image generated") != 1 {
+		t.Errorf("only the generated image should be announced: %q", got)
+	}
+}
+
+func TestMessageAssistantGeneratedImageUnsaved(t *testing.T) {
+	render := renderComponent(t, testStore(t), 120)
+	msg := state.Message{
+		Role: api.RoleAssistant,
+		Parts: []state.MessagePart{
+			{
+				ID:   "unsaved",
+				Type: state.PartMedia,
+				Media: &state.MediaPart{
+					BlockType: api.BlockImage,
+					Media: api.Media{
+						SHA256:   "3f9a",
+						MIMEType: "image/jpeg",
+						ByteSize: 664 * 1024,
+						Source:   api.MediaSourceGenerated,
+					},
+				},
+			},
+		},
+	}
+
+	got := render(Message.Props(MessageProps{Message: msg}))
+	if !strings.Contains(got, "● Image generated (664 KB, JPEG)") {
+		t.Errorf("missing header in %q", got)
+	}
+
+	if strings.Contains(got, "Saved to") || strings.Contains(got, "⎿") {
+		t.Errorf("unsaved image should render only the first row: %q", got)
+	}
+}
+
+func TestToolDefaultWidgetAnnouncesGeneratedImages(t *testing.T) {
+	render := renderComponent(t, testStore(t), 120)
+	image := func(name, sha string, source string) api.Block {
+		return api.Block{
+			Type: api.BlockImage,
+			Media: &api.Media{
+				SHA256:      sha,
+				MIMEType:    "image/png",
+				ByteSize:    2048,
+				DisplayName: name,
+				Source:      source,
+				Path:        "/store/media/" + sha,
+			},
+		}
+	}
+	tool := func(isError bool, blocks ...api.Block) state.ToolPart {
+		return state.ToolPart{
+			ID:     "mcp-1",
+			Status: state.ToolSucceeded,
+			Call:   &api.ToolCall{ID: "mcp-1", Name: "figma__export", Args: map[string]any{"name": "frames"}},
+			Response: &api.Message{
+				ID:         "resp-1",
+				Role:       api.RoleTool,
+				ToolCallID: "mcp-1",
+				Name:       "figma__export",
+				IsError:    isError,
+				Content:    blocks,
+			},
+		}
+	}
+
+	t.Run("several images", func(t *testing.T) {
+		got := render(MessageTool(MessageToolProps{Tool: tool(
+			false,
+			api.Block{Type: api.BlockText, Text: "exported"},
+			image("frame-1.png", "aa", api.MediaSourceTool),
+			image("frame-2.png", "bb", api.MediaSourceTool),
+		)}))
+
+		for _, want := range []string{
+			"● Called figma__export (frames)",
+			"  ├  Image generated (2 KB, PNG)",
+			"  │  ",
+			"  Saved to /store/media/aa",
+			"  ⎿  Image generated (2 KB, PNG)",
+			"     ",
+			"  Saved to /store/media/bb",
+		} {
+			if !strings.Contains(got, want) {
+				t.Errorf("missing %q in %q", want, got)
+			}
+		}
+	})
+
+	t.Run("untagged images stay quiet", func(t *testing.T) {
+		got := render(MessageTool(MessageToolProps{Tool: tool(false, image("ui.png", "cc", ""))}))
+		if strings.Contains(got, "Image generated") || strings.Contains(got, "⎿") {
+			t.Errorf("untagged image was announced: %q", got)
+		}
+	})
+
+	t.Run("failed tool stays quiet", func(t *testing.T) {
+		got := render(MessageTool(MessageToolProps{Tool: tool(true, image("x.png", "dd", api.MediaSourceTool))}))
+		if strings.Contains(got, "Image generated") {
+			t.Errorf("failed tool announced an image: %q", got)
+		}
+	})
+}
+
 func TestMessageUserAndSystemLayouts(t *testing.T) {
 	for _, test := range []struct {
 		role     api.Role

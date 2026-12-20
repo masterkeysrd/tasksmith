@@ -119,10 +119,18 @@ var ToolWidgetFrame = kx.FCC("ToolWidgetFrame", func(
 
 	for i, sub := range activeSubs {
 		prefix := toolSublineMidPrefix
+		contPrefix := toolSublineMidCont
+
 		if i == len(activeSubs)-1 {
 			prefix = toolSublineLastPrefix
+			contPrefix = toolSublineLastCont
 		}
-		rows = append(rows, ToolSubline.Props(ToolSublineProps{Subline: sub, Prefix: prefix}))
+
+		rows = append(rows, ToolSubline.Props(ToolSublineProps{
+			Subline:    sub,
+			Prefix:     prefix,
+			ContPrefix: contPrefix,
+		}))
 	}
 
 	return ui.Box.Style(sheet.Column, rows...)
@@ -131,17 +139,21 @@ var ToolWidgetFrame = kx.FCC("ToolWidgetFrame", func(
 const (
 	toolSublineMidPrefix  = "  ├  "
 	toolSublineLastPrefix = "  ⎿  "
+	toolSublineMidCont    = "  │  "
+	toolSublineLastCont   = "     "
 )
 
 type ToolSublineData struct {
 	PrefixColor color.Color
 	Nodes       []kx.Node
+	ExtraLines  [][]kx.Node
 	Wrap        bool
 }
 
 type ToolSublineProps struct {
-	Subline *ToolSublineData
-	Prefix  string
+	Subline    *ToolSublineData
+	Prefix     string
+	ContPrefix string
 }
 
 var ToolSubline = kx.FC("ToolSubline", func(props ToolSublineProps) kx.Node {
@@ -157,12 +169,28 @@ var ToolSubline = kx.FC("ToolSubline", func(props ToolSublineProps) kx.Node {
 	if sub.Wrap {
 		rowStyle = sheet.Row
 	}
+
 	children := make([]kx.Node, 0, len(sub.Nodes)+1)
 	children = append(children, ui.Span.Style(
 		prefixStyle, kx.Text(props.Prefix)))
 	children = append(children, sub.Nodes...)
 
-	return ui.Box.Style(rowStyle, children...)
+	firstRow := ui.Box.Style(rowStyle, children...)
+	if len(sub.ExtraLines) == 0 {
+		return firstRow
+	}
+
+	rows := make([]kx.Node, 0, len(sub.ExtraLines)+1)
+	rows = append(rows, firstRow)
+
+	for _, line := range sub.ExtraLines {
+		lineChildren := make([]kx.Node, 0, len(line)+1)
+		lineChildren = append(lineChildren, ui.Span.Style(prefixStyle, kx.Text(props.ContPrefix)))
+		lineChildren = append(lineChildren, line...)
+		rows = append(rows, ui.Box.Style(rowStyle, lineChildren...))
+	}
+
+	return ui.Box.Style(sheet.Column, rows...)
 })
 
 type ToolSuffixProps struct {
@@ -525,8 +553,55 @@ var ToolDefaultWidget = kx.FC("ToolDefaultWidget", func(props MessageToolProps) 
 
 	headerNodes = append(headerNodes, ToolSuffix.Props(ToolSuffixProps{Text: stateSuffixText(tool.Status)}))
 
-	return ToolWidgetFrame.Props(ToolWidgetFrameProps{Tool: tool}, headerNodes...)
+	return ToolWidgetFrame.Props(ToolWidgetFrameProps{
+		Tool:     tool,
+		Sublines: generatedImageSublines(sheet, tool),
+	}, headerNodes...)
 })
+
+// generatedImageSublines announces each image a finished tool returned, one
+// subline per image. Images the daemon did not tag as produced by the agent are
+// skipped, so tools that merely read media stay quiet.
+func generatedImageSublines(sheet *MessageToolStyles, tool state.ToolPart) []*ToolSublineData {
+	if tool.Response == nil || tool.Response.IsError {
+		return nil
+	}
+
+	var sublines []*ToolSublineData
+
+	for _, block := range tool.Response.Content {
+		image, ok := format.GeneratedImageOf(block)
+		if !ok {
+			continue
+		}
+
+		name := image.Name
+		if name == "" {
+			name = "image.png"
+		}
+
+		image.Path = format.ShortenHomePath(image.Path)
+		subline := &ToolSublineData{
+			Wrap: true,
+			Nodes: []kx.Node{
+				ui.Span.Style(sheet.Secondary, kx.Text(image.Header())),
+			},
+		}
+
+		if savedLine := image.SavedLine(); savedLine != "" {
+			subline.ExtraLines = [][]kx.Node{
+				{
+					icon.FileIcon.Props(icon.FileIconProps{Path: name}),
+					ui.Span.Style(sheet.Secondary, kx.Text("  "+savedLine)),
+				},
+			}
+		}
+
+		sublines = append(sublines, subline)
+	}
+
+	return sublines
+}
 
 var WriteToolWidget = kx.FC("WriteToolWidget", func(props MessageToolProps) kx.Node {
 	sheet := styles.Use(NewMessageToolStyles)

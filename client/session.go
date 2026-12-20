@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"io"
 	"iter"
+	"mime"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -227,6 +229,90 @@ func (c *Client) UploadMedia(
 	}
 
 	return &out, nil
+}
+
+// ListMedia returns a page of the files in a session's media store, newest
+// first. Pass the NextCursor of one page as the Cursor of the next.
+func (c *Client) ListMedia(ctx context.Context, sessionID string, opts api.MediaListOptions) (*api.MediaList, error) {
+	path, err := c.sessionEndpoint(sessionID, "/media")
+	if err != nil {
+		return nil, err
+	}
+
+	q := url.Values{}
+	if opts.Source != "" {
+		q.Set("source", opts.Source)
+	}
+
+	if opts.Type != "" {
+		q.Set("type", string(opts.Type))
+	}
+
+	if opts.Limit > 0 {
+		q.Set("limit", strconv.Itoa(opts.Limit))
+	}
+
+	if opts.Cursor != "" {
+		q.Set("cursor", opts.Cursor)
+	}
+
+	var out api.MediaList
+	if err := c.doJSON(ctx, http.MethodGet, path, q, nil, &out); err != nil {
+		return nil, err
+	}
+
+	return &out, nil
+}
+
+// MediaFile is a media file downloaded from a session's media store.
+type MediaFile struct {
+	// Name is the file's name in the session's media directory.
+	Name     string
+	MIMEType string
+	Data     []byte
+}
+
+// DownloadMedia fetches the file with the given content hash from a session's
+// media store. The daemon verifies the bytes against the hash before sending.
+func (c *Client) DownloadMedia(ctx context.Context, sessionID, sha256 string) (*MediaFile, error) {
+	path, err := c.sessionEndpoint(sessionID, "/media/"+url.PathEscape(strings.TrimSpace(sha256)))
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+path, nil)
+	if err != nil {
+		return nil, fmt.Errorf("client: build request GET %s: %w", path, err)
+	}
+
+	if c.cwd != "" {
+		req.Header.Set(api.HeaderCWD, c.cwd)
+	}
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+
+	defer func() {
+		_ = resp.Body.Close()
+	}()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, decodeErrorResponse(resp)
+	}
+
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("client: read response GET %s: %w", path, err)
+	}
+
+	file := &MediaFile{MIMEType: resp.Header.Get("Content-Type"), Data: data}
+	if _, params, err := mime.ParseMediaType(resp.Header.Get("Content-Disposition")); err == nil {
+		file.Name = params["filename"]
+	}
+
+	return file, nil
 }
 
 // Cancel aborts an in-progress conversational turn on a session.

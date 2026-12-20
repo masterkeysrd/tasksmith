@@ -427,6 +427,53 @@ func TestGenAIDecision(t *testing.T) {
 	}
 }
 
+func TestGenAIImageCompletion(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		const path = "/v1beta/models/gemini-nano-banana-3:streamGenerateContent"
+		if r.URL.Path != path {
+			t.Errorf("request path = %q, want %q", r.URL.Path, path)
+		}
+
+		w.Header().Set("Content-Type", "text/event-stream")
+
+		_, _ = w.Write([]byte(`data: {"candidates":[{"content":{"role":"model","parts":[{"text":"Here it is."},` +
+			`{"inlineData":{"mimeType":"image/png","data":"iVBORw0KGgo="}}]},"finishReason":"STOP"}]}` + "\n\n"))
+	}))
+	defer srv.Close()
+
+	inst := initialized(t, providers.Spec{
+		Type:     "google-genai",
+		Endpoint: srv.URL,
+		Auth:     &auth.Config{Type: auth.TypeNone},
+	})
+
+	model, err := llm.NewModel(inst.LLM, "gemini-nano-banana-3", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := model.Invoke(t.Context(), message.MessageList{message.NewUserText("Draw a banana.")})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := resp.Content.Text(); got != "Here it is." {
+		t.Errorf("response text = %q", got)
+	}
+
+	for _, block := range resp.Content {
+		if img, ok := block.(*message.ImageBlock); ok {
+			if img.MIMEType != "image/png" || string(img.Data) != "\x89PNG\r\n\x1a\n" {
+				t.Errorf("unexpected returned image: %+v", img)
+			}
+
+			return
+		}
+	}
+
+	t.Fatal("completion did not contain an image block")
+}
+
 func TestGenAIRequestPath(t *testing.T) {
 	for _, tc := range []struct{ driver, endpoint, prefix string }{
 		{"genai", "/v1alpha", "/v1alpha"}, {"google-genai", "/v1beta/", "/v1beta"}, {"gemini", "/v1", "/v1"},

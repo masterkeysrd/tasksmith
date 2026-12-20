@@ -93,7 +93,9 @@ require("avante").setup({
 
 ACP v1 has no dedicated video prompt block. Mention a workspace video in text (`@video.mp4`)
 with a compatible model instead. Live and replayed assistant replies include media labels
-and any audio transcript as text. Interim media appear as thoughts.
+and any audio transcript as text. Interim media appear as thoughts. Images the agent generates, including
+those returned by MCP tools, are announced as `Image generated (<size>, <FORMAT>) · Saved to <path>`
+in the reply or in the tool result.
 
 Permission prompts let you allow once, grant a displayed pattern for the session or project,
 or reject. Dismissing the prompt does **not** grant access. **Always reject** saves the

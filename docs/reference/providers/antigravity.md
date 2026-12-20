@@ -7,9 +7,9 @@ The **Antigravity** provider connects TaskSmith to the Antigravity developer pla
 ## 1. Overview & Capabilities
 
 Designed for enterprise environments and Google internal developer workflows, the Antigravity provider provides authenticated model access with managed thinking effort:
-- **Completion (`completion` — System 2)**: Conversational reasoning, software engineering workflows, and tool execution using `gemini-4-hydrogen`, `gemini-4-carbon`, `gemini-4-argon`, and `gemini-3.8-flash`.
+- **Completion (`completion` — System 2)**: Models for conversational reasoning and tool execution include `gemini-4-neon` (default), `gemini-helium` (`@fast`, `@balanced`), and `gemini-4-carbon`.
 - **Decision (`decision` — System 1)**: Evaluates structured decisions via TaskSmith's completion fallback adapter.
-- **Managed Reasoning & Effort**: Integrated support for low, medium, and high thinking effort tiers, plus `xhigh` on `gemini-4-hydrogen`.
+- **Managed Reasoning & Effort**: Supports `low`, `medium`, and `high`, plus `xhigh` on Helium and Neon. `agy models` lists Helium with separate model IDs for each effort; TaskSmith uses the base ID `gemini-helium` and a selected effort.
 - **Sticky Session Prompt Caching**: Automatically pins `request.session_id` and `user_prompt_id` on conversational and compaction turns so sequential requests route to the same backend replica and hit its implicit KV prefix cache.
 
 ---
@@ -65,14 +65,14 @@ spec:
   type: antigravity
   endpoint: https://daily-cloudcode-pa.googleapis.com
   defaultModels:
-    completion: gemini-4-hydrogen
+    completion: gemini-4-neon
   auth:
     type: oauth2
   models:
-    - id: gemini-4-hydrogen
-      name: gemini-4-hydrogen
-      label: Gemini 4 Hydrogen
-      aliases: [balanced, fast]
+    - id: gemini-helium
+      name: gemini-helium
+      label: Gemini Helium
+      aliases: [balanced, fast, agy-helium]
       limits:
         context: 1048576
         output: 65536
@@ -101,10 +101,10 @@ spec:
             default: high
             isDefault: true
             allowedEfforts: [low, medium, high]
-    - id: gemini-4-argon
-      name: gemini-4-argon
-      label: Gemini 4 Argon
-      aliases: [smart]
+    - id: gemini-4-neon
+      name: gemini-4-neon
+      label: Gemini 4 Neon
+      aliases: [smart, agy-neon]
       limits:
         context: 1048576
         output: 65536
@@ -116,22 +116,7 @@ spec:
           - type: effort
             default: high
             isDefault: true
-            allowedEfforts: [low, medium, high]
-    - id: gemini-3.8-flash
-      name: gemini-3.8-flash
-      label: Gemini 3.8 Flash
-      limits:
-        context: 1048576
-        output: 65536
-      capabilities:
-        completion: true
-        tools: true
-        temperature: true
-        thinking:
-          - type: effort
-            default: high
-            isDefault: true
-            allowedEfforts: [low, medium, high]
+            allowedEfforts: [low, medium, high, xhigh]
 ```
 
 ---
@@ -146,7 +131,7 @@ All `spec.config` fields are optional. By default, TaskSmith sends a versioned A
 | `companionProject` | string | *(auto-discovered)* | Explicit Cloud AI Companion project ID sent in the JSON request body (`project` field), bypassing `/v1internal:loadCodeAssist` discovery without setting `X-Goog-User-Project`. |
 | `projectId` | string | `""` | Explicit Google Cloud billing project ID sent in the `X-Goog-User-Project` HTTP header. Leave unset for standard Antigravity accounts. |
 | `userAgent` | string | `antigravity/cli/2.0.0 (<os>/<arch>)` | Custom `User-Agent` applied to both the HTTP header and `RequestEnvelope.userAgent` (takes precedence over `spec.headers["User-Agent"]`). |
-| `aliases` | map of strings | `{}` | Provider-level model aliases mapping custom identifiers to backend model IDs (for example `fast: gemini-3.8-flash-low`). |
+| `aliases` | map of strings | `{}` | Provider-level model aliases mapping custom identifiers to backend model IDs (for example `fast: gemini-helium-low`). |
 
 ---
 

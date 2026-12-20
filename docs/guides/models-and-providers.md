@@ -27,6 +27,16 @@ an environment reference in the YAML. Keep workspace `.env` files untracked.
 | An Antigravity account | `antigravity` | Use browser OAuth; a pasted redirect is supported. |
 | A native decision model | `typesafe` | Supply `TYPESAFE_API_KEY`. This is for decisions, not the chat model picker. |
 
+The Google GenAI, Antigravity, and GitHub Copilot presets include Gemini Helium
+(`gemini-helium`). It takes over `@fast` in Google GenAI and Antigravity;
+Copilot keeps its existing tier aliases. Preset updates apply to new installs.
+For an existing provider, use **Manage models** to add Helium and update any
+aliases or defaults that still point to older Gemini models.
+
+For image generation or editing, select `@nano-banana-3` from the Google GenAI
+preset in `/model`. It returns images but does not call TaskSmith tools. Browse
+other image models available to your API project under **Manage models**.
+
 For browser-only presets you configure scope, not a token or a custom
 endpoint. Installing a preset doesn't verify live access. Highlight an
 OAuth provider and press `l`, or name it explicitly:

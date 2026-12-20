@@ -208,10 +208,35 @@ func FromAPIBlock(b api.Block) (message.Block, bool) {
 	}
 }
 
+// ConvertOption customizes how internal values become public API values.
+type ConvertOption func(*convertOptions)
+
+type convertOptions struct {
+	mediaPath func(sha256 string) string
+}
+
+// WithMediaPaths fills in [api.Media].Path for images the agent produced by
+// asking resolve where the file for a content hash was saved. The path is
+// computed per response and never persisted, so it is correct for the session
+// being served even after a fork or a move of the data directory.
+func WithMediaPaths(resolve func(sha256 string) string) ConvertOption {
+	return func(o *convertOptions) { o.mediaPath = resolve }
+}
+
+func newConvertOptions(opts []ConvertOption) convertOptions {
+	var o convertOptions
+
+	for _, opt := range opts {
+		opt(&o)
+	}
+
+	return o
+}
+
 // ToAPIMessage converts an internal [message.Message] into the public
 // [api.Message] representation. It returns an error when a structured tool
 // payload cannot be serialized.
-func ToAPIMessage(msg message.Message) (*api.Message, error) {
+func ToAPIMessage(msg message.Message, opts ...ConvertOption) (*api.Message, error) {
 	if msg == nil {
 		return nil, nil
 	}
@@ -220,7 +245,7 @@ func ToAPIMessage(msg message.Message) (*api.Message, error) {
 	out := &api.Message{
 		ID:        msg.GetID(),
 		Role:      api.Role(msg.Role()),
-		Content:   toAPIBlocks(msg.GetContent()),
+		Content:   toAPIBlocks(msg.GetContent(), opts),
 		CreatedAt: createdAt,
 	}
 
@@ -249,14 +274,14 @@ func ToAPIMessage(msg message.Message) (*api.Message, error) {
 	return out, nil
 }
 
-func toAPIBlocks(blocks []message.Block) []api.Block {
+func toAPIBlocks(blocks []message.Block, opts []ConvertOption) []api.Block {
 	if len(blocks) == 0 {
 		return nil
 	}
 
 	out := make([]api.Block, 0, len(blocks))
 	for _, b := range blocks {
-		if converted, ok := ToAPIBlock(b); ok {
+		if converted, ok := ToAPIBlock(b, opts...); ok {
 			out = append(out, converted)
 		}
 	}
@@ -267,10 +292,12 @@ func toAPIBlocks(blocks []message.Block) []api.Block {
 // ToAPIBlock converts a single internal [message.Block] into the public
 // [api.Block] representation. The boolean reports whether the block type is
 // supported by the public API.
-func ToAPIBlock(b message.Block) (api.Block, bool) {
+func ToAPIBlock(b message.Block, opts ...ConvertOption) (api.Block, bool) {
 	if b == nil {
 		return api.Block{}, false
 	}
+
+	options := newConvertOptions(opts)
 
 	switch v := b.(type) {
 	case *message.TextBlock:
@@ -327,19 +354,14 @@ func ToAPIBlock(b message.Block) (api.Block, bool) {
 		if !ok {
 			return api.Block{}, false
 		}
-		var blockType api.BlockType
 
-		switch mod {
-		case media.ModalityImage:
-			blockType = api.BlockImage
-		case media.ModalityPDF:
-			blockType = api.BlockDocument
-		case media.ModalityAudio:
-			blockType = api.BlockAudio
-		case media.ModalityVideo:
-			blockType = api.BlockVideo
-		default:
+		blockType, known := blockTypeFor(mod)
+		if !known {
 			return api.Block{}, false
+		}
+
+		if options.mediaPath != nil && desc.Source != "" && desc.SHA256 != "" {
+			desc.Path = options.mediaPath(desc.SHA256)
 		}
 
 		return api.Block{
@@ -415,14 +437,14 @@ func fromAPIAnnotations(anns []api.Annotation) message.Annotations {
 	return out
 }
 
-func toAPIChunk(ch *message.AssistantChunk) *api.Chunk {
+func toAPIChunk(ch *message.AssistantChunk, opts ...ConvertOption) *api.Chunk {
 	if ch == nil {
 		return nil
 	}
 
 	out := &api.Chunk{
 		ID:      ch.ID,
-		Content: toAPIBlocks(ch.Content),
+		Content: toAPIBlocks(ch.Content, opts),
 		Done:    ch.Done,
 	}
 	if ch.Metrics != nil && (ch.Metrics.Tokens.Input > 0 || ch.Metrics.Tokens.Output > 0) {
@@ -463,12 +485,12 @@ func ToAPIQuestionResponse(r api.QuestionResponse, questions []api.Question) api
 // [api.EntryAddedEvent] and publishes it. If the conversion fails (for example
 // an un-marshalable structured message payload) it publishes an
 // [api.ErrorEvent] on the same topic instead of dropping the notification.
-func publishEntryAdded(p Publisher, sessionID string, entry *timeline.Entry) {
+func publishEntryAdded(p Publisher, sessionID string, entry *timeline.Entry, opts ...ConvertOption) {
 	if entry == nil {
 		return
 	}
 
-	apiEntry, err := ToAPITimelineEntry(*entry)
+	apiEntry, err := ToAPITimelineEntry(*entry, opts...)
 	if err != nil {
 		p.Publish(api.SessionStreamTopic(sessionID), api.ErrorEvent{SessionID: sessionID, Error: err.Error()})
 		return
@@ -478,10 +500,10 @@ func publishEntryAdded(p Publisher, sessionID string, entry *timeline.Entry) {
 
 // ToAPITimelineEntry converts an internal [timeline.Entry] into the public
 // [api.TimelineEntry] representation used by the API.
-func ToAPITimelineEntry(entry timeline.Entry) (api.TimelineEntry, error) {
+func ToAPITimelineEntry(entry timeline.Entry, opts ...ConvertOption) (api.TimelineEntry, error) {
 	out := entry.TimelineEntry
 	if entry.Message != nil {
-		msg, err := ToAPIMessage(entry.Message)
+		msg, err := ToAPIMessage(entry.Message, opts...)
 		if err != nil {
 			return api.TimelineEntry{}, err
 		}

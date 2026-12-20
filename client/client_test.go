@@ -784,3 +784,108 @@ func TestPopQueue(t *testing.T) {
 		}
 	}
 }
+
+func mediaClient(t *testing.T, handler http.HandlerFunc) *client.Client {
+	t.Helper()
+
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+
+	rt := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		u := *req.URL
+		u.Scheme = "http"
+		u.Host = strings.TrimPrefix(srv.URL, "http://")
+
+		cloned := req.Clone(req.Context())
+		cloned.URL = &u
+
+		return srv.Client().Do(cloned)
+	})
+
+	c, err := client.New(
+		"dummy.sock",
+		client.WithHTTPClient(&http.Client{Transport: rt}),
+		client.WithCWD("/workspace"),
+	)
+	if err != nil {
+		t.Fatalf("client.New: %v", err)
+	}
+
+	return c
+}
+
+func TestListMedia(t *testing.T) {
+	var query map[string][]string
+
+	c := mediaClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/v1/sessions/sess-1/media" {
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+
+		query = r.URL.Query()
+
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(
+			`{"items":[{"sha256":"` + strings.Repeat("a", 64) + `","name":"image-20261219-183208-aaaaaaaa.png",` +
+				`"mime_type":"image/png","byte_size":12,"type":"image","source":"generated",` +
+				`"path":"/media/x.png","created_at":"2026-12-19T22:32:08Z"}],"next_cursor":"next"}`,
+		))
+	})
+
+	list, err := c.ListMedia(t.Context(), "sess-1", api.MediaListOptions{
+		Source: api.MediaSourceGenerated,
+		Type:   api.BlockImage,
+		Limit:  5,
+		Cursor: "abc",
+	})
+	if err != nil {
+		t.Fatalf("ListMedia: %v", err)
+	}
+
+	for key, want := range map[string]string{"source": "generated", "type": "image", "limit": "5", "cursor": "abc"} {
+		if got := query[key]; len(got) != 1 || got[0] != want {
+			t.Errorf("query %s = %v, want %q", key, got, want)
+		}
+	}
+
+	if len(list.Items) != 1 || list.Items[0].Name != "image-20261219-183208-aaaaaaaa.png" ||
+		list.Items[0].Source != api.MediaSourceGenerated || list.NextCursor != "next" {
+		t.Errorf("list = %+v", list)
+	}
+
+	if _, err := c.ListMedia(t.Context(), " ", api.MediaListOptions{}); !errors.Is(err, client.ErrEmptySessionID) {
+		t.Errorf("empty session error = %v, want %v", err, client.ErrEmptySessionID)
+	}
+}
+
+func TestDownloadMedia(t *testing.T) {
+	sha := strings.Repeat("b", 64)
+	body := []byte("\x89PNG\r\n\x1a\nbody")
+
+	c := mediaClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/sessions/sess-1/media/" + sha:
+			w.Header().Set("Content-Type", "image/png")
+			w.Header().Set("Content-Disposition", `inline; filename=image-20261219-183208-bbbbbbbb.png`)
+			_, _ = w.Write(body)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"kind":"not_found","code":"not_found","message":"media not found"}`))
+		}
+	})
+
+	file, err := c.DownloadMedia(t.Context(), "sess-1", sha)
+	if err != nil {
+		t.Fatalf("DownloadMedia: %v", err)
+	}
+
+	if file.Name != "image-20261219-183208-bbbbbbbb.png" || file.MIMEType != "image/png" ||
+		string(file.Data) != string(body) {
+		t.Errorf("file = %+v", file)
+	}
+
+	if _, err := c.DownloadMedia(t.Context(), "sess-1", strings.Repeat("c", 64)); err == nil ||
+		!strings.Contains(err.Error(), "media not found") {
+		t.Errorf("missing media error = %v, want the daemon's message", err)
+	}
+}

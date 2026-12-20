@@ -47,6 +47,8 @@ terminal with neither prompt nor pipe, text input is a usage error (exit `2`), n
 | `jsonl` | Live events and tool progress | Newline-delimited JSON (NDJSON), one complete frame per line. |
 
 Diagnostics go to stderr. Don't merge stderr into stdout if a parser is reading the result.
+In `text` output, stderr also names each image the agent generates and where it was saved. In `json` and `jsonl`
+the same `source` and `path` fields arrive in the [media descriptor](../reference/daemon-api.md#message-and-chunk-media).
 Changing **output** format does not make stdin interactive.
 
 To watch just text deltas on a terminal with Bash and `jq`:

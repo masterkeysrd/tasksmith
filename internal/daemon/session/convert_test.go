@@ -226,6 +226,76 @@ func TestStructuredContentConversionFailure(t *testing.T) {
 	}
 }
 
+func TestMediaPathsResolveOnlyForAgentProducedImages(t *testing.T) {
+	sha := strings.Repeat("b", 64)
+	var asked []string
+
+	resolve := session.WithMediaPaths(func(sha256 string) string {
+		asked = append(asked, sha256)
+
+		return "/store/" + sha256
+	})
+	generated := &message.ImageBlock{
+		MIMEType: "image/png",
+		Extras: map[string]any{
+			"tasksmith.media.sha256":    sha,
+			"tasksmith.media.byte_size": int64(12),
+			"tasksmith.media.source":    api.MediaSourceGenerated,
+		},
+	}
+	viewed := &message.ImageBlock{
+		MIMEType: "image/png",
+		Extras:   map[string]any{"tasksmith.media.sha256": sha, "tasksmith.media.byte_size": int64(12)},
+	}
+
+	got, ok := session.ToAPIBlock(generated, resolve)
+	if !ok || got.Media.Path != "/store/"+sha || got.Media.Source != api.MediaSourceGenerated {
+		t.Fatalf("generated image = %+v (ok %v), want its saved path", got.Media, ok)
+	}
+
+	asked = nil
+
+	got, ok = session.ToAPIBlock(viewed, resolve)
+	if !ok || got.Media.Path != "" || len(asked) != 0 {
+		t.Fatalf("viewed image = %+v (ok %v), resolver asked %v; want no path", got.Media, ok, asked)
+	}
+
+	got, _ = session.ToAPIBlock(generated)
+	if got.Media.Path != "" {
+		t.Fatalf("path %q resolved without a resolver", got.Media.Path)
+	}
+}
+
+func TestTimelineEntryCarriesMediaPaths(t *testing.T) {
+	sha := strings.Repeat("c", 64)
+	tool := &message.Tool{
+		ID:         "result",
+		ToolCallID: "call",
+		Content: message.Content{
+			&message.ImageBlock{
+				MIMEType: "image/png",
+				Extras: map[string]any{
+					"tasksmith.media.sha256":    sha,
+					"tasksmith.media.byte_size": int64(1),
+					"tasksmith.media.source":    api.MediaSourceTool,
+				},
+			},
+		},
+	}
+
+	entry, err := session.ToAPITimelineEntry(
+		*timeline.NewMessageEntry(tool),
+		session.WithMediaPaths(func(sha256 string) string { return "/media/" + sha256 }),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := entry.Message.Content[0].Media.Path; got != "/media/"+sha {
+		t.Fatalf("path = %q, want it resolved for the timeline entry", got)
+	}
+}
+
 func TestMediaBlockConversionRoundTripsVideoAndAudioMetadata(t *testing.T) {
 	sha := strings.Repeat("a", 64)
 	tests := []struct {

@@ -19,6 +19,48 @@ import (
 	"github.com/masterkeysrd/warp"
 )
 
+func TestToolBindingHonorsModelCapability(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		tools *bool
+		want  bool
+	}{
+		{"unknown", nil, true},
+		{"supported", new(true), true},
+		{"unsupported", new(false), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, reg, perms := newTestToolsRegistry(t)
+			provider := &fakeProvider{handler: func(_ context.Context, req *llm.Request) ([]string, string, error) {
+				if got := len(req.Tools) > 0; got != tc.want {
+					t.Errorf("request includes tools = %v, want %v", got, tc.want)
+				}
+
+				return []string{"response"}, "response", nil
+			}}
+			opts := harness.NodeOptions{
+				Model:     newTestModel(t, provider),
+				ModelInfo: models.Model{Capabilities: models.Capabilities{Tools: tc.tools}},
+				Tools:     reg,
+			}
+			state := harness.State{Messages: message.MessageList{message.NewUserText("hello")}}
+			agent := harness.NewAgentNode(harness.AgentNodeConfig{Permissions: perms, Logger: log.Default()})
+			agent.Configure(opts)
+
+			if _, err := agent.Execute(t.Context(), state); err != nil {
+				t.Fatalf("chat: %v", err)
+			}
+
+			compaction := harness.NewCompactionNode(harness.CompactionNodeConfig{Logger: log.Default()})
+			compaction.Configure(opts)
+
+			if _, err := compaction.Execute(t.Context(), state); err != nil {
+				t.Fatalf("compaction: %v", err)
+			}
+		})
+	}
+}
+
 func TestReactiveOverflow(t *testing.T) {
 	failure := errors.New(`stream error: received error while streaming: ` +
 		`{"message":"Your input exceeds the context window of this model. Please adjust your input and try again.",` +

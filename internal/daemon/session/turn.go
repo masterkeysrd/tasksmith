@@ -1438,7 +1438,7 @@ func (s *Session) appendTimeline(ctx context.Context, entry *timeline.Entry) err
 	} else if err := s.checkpoint(ctx); err != nil {
 		return err
 	}
-	publishEntryAdded(s.publisher, s.ID, entry)
+	publishEntryAdded(s.publisher, s.ID, entry, s.MediaPaths())
 
 	return nil
 }
@@ -1880,7 +1880,7 @@ func (s *Session) send(ctx context.Context, stream iter.Seq2[any, error]) (*mess
 				}
 				s.setStatus(status)
 				clonedChunk := message.CloneAssistantChunk(*ev)
-				apiChunk := toAPIChunk(&clonedChunk)
+				apiChunk := toAPIChunk(&clonedChunk, s.MediaPaths())
 				s.publisher.Publish(api.SessionStreamTopic(s.ID), api.ChunkEvent{SessionID: s.ID, Chunk: *apiChunk})
 			}
 

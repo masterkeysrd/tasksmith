@@ -14,10 +14,15 @@ Google GenAI models offer 1M+ token context windows, native multimodal inputs, a
 
 | Preset alias | Model | Output limit |
 | :--- | :--- | ---: |
-| `@default`, `@balanced` | `gemini-4-neon` | 65,536 |
-| `@fast` | `gemini-4-hydrogen` | 65,536 |
-| `@smart` | `gemini-4-argon` | 32,768 |
+| `@default`, `@balanced`, `@smart` | `gemini-4-neon` | 65,536 |
+| `@fast` | `gemini-helium` | 65,536 |
 | `@flagship` | `gemini-4-carbon` | 32,768 |
+| `@nano-banana-3` | `gemini-nano-banana-3` | 65,536 |
+
+For image generation or editing, select `@nano-banana-3` in `/model` and describe
+what to draw or change. You can attach a reference image with `@<path>`. The model
+returns text and images but does not call TaskSmith tools. Use **Manage models**
+in `/providers` to browse other Gemini models available to your API project.
 
 ---
 
@@ -54,7 +59,7 @@ spec:
     - id: gemini-4-neon
       name: gemini-4-neon
       label: Gemini 4 Neon
-      aliases: [balanced, neon]
+      aliases: [smart, balanced, gemini-neon, neon]
       limits:
         context: 1048576
         output: 65536
@@ -70,25 +75,13 @@ spec:
         modalities:
           input: [text, image, audio, video, pdf]
           output: [text]
-    - id: gemini-4-hydrogen
-      name: gemini-4-hydrogen
-      label: Gemini 4 Hydrogen
-      aliases: [fast]
+    - id: gemini-helium
+      name: gemini-helium
+      label: Gemini Helium
+      aliases: [fast, gemini-helium, helium]
       limits:
         context: 1048576
         output: 65536
-      capabilities:
-        completion: true
-        tools: true
-        attachment: true
-        thinking:
-          - type: effort
-            default: high
-            isDefault: true
-            allowedEfforts: [low, medium, high, xhigh]
-        modalities:
-          input: [text, image, audio, video]
-          output: [text]
     - id: gemini-4-carbon
       name: gemini-4-carbon
       label: Gemini 4 Carbon
@@ -108,25 +101,6 @@ spec:
         modalities:
           input: [text, image, audio, video]
           output: [text]
-    - id: gemini-4-argon
-      name: gemini-4-argon
-      label: Gemini 4 Argon
-      aliases: [smart]
-      limits:
-        context: 1048576
-        output: 32768
-      capabilities:
-        completion: true
-        tools: true
-    - id: gemini-3.8-flash
-      name: gemini-3.8-flash
-      label: Gemini 3.8 Flash
-      limits:
-        context: 1048576
-        output: 65536
-      capabilities:
-        completion: true
-        tools: true
     - id: text-embedding-004
       name: text-embedding-004
       label: Text Embedding 004

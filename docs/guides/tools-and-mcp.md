@@ -267,6 +267,34 @@ no one-call override: inspect the tool detail and press `e` there to change
 its writable manifest policy. For help scaffolding an integration, ask the
 `tasksmith-customizations` skill and describe its intended side effects.
 
+## See images the agent generates
+
+When the model returns an image, or an MCP tool such as `browser__screenshot`
+returns one, TaskSmith saves it in the session's media directory and says so
+in the conversation:
+
+```text
+● Called browser__screenshot (full page)
+  ⎿  Image generated (1.1 MB, PNG)
+     [icon] Saved to ~/.local/share/tasksmith/workspaces/<hash>/sessions/<id>/media/image-20261219-183205-3f9a1c22.png
+```
+
+Assistant images appear in the transcript as two rows each (the summary line
+and the indented `Saved to` path), and a tool that returns several images lists
+one block per image. Files are named
+`image-<date>-<time>-<hash>.<ext>` and the path is the file's real location, so
+you can open it directly. Don't edit or move these files: TaskSmith checks each
+file against its content hash before reusing it, and an altered file is treated
+as missing. Copy it first if you want to change it. Clients can list a
+session's files and download them through the
+[media endpoints](../reference/daemon-api.md#session-media-http-endpoints). Files you read with the `view` tool,
+images you attach, and failed tool calls are not announced. `tasksmith exec`
+prints the same line on stderr in `text` output; see
+[headless runs](./headless-exec.md#choose-an-output-format).
+
+Custom tools (`*.tool.md`) return text only today, so they never produce this
+announcement.
+
 ## Next steps
 
 - [Check tool parameters and permission behavior](../reference/tools.md).

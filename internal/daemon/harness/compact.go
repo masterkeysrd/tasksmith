@@ -736,10 +736,7 @@ func (n *CompactionNode) Execute(ctx context.Context, state State) (graph.Comman
 	}
 	prompt := message.NewUserText(buf.String())
 
-	model := n.model
-	if defs := n.tools.Definitions(); len(defs) > 0 {
-		model = model.BindToolDefs(defs...)
-	}
+	model := bindModelTools(n.model, n.modelInfo, n.tools)
 
 	compactCtxScope := scope.With(ctx, scope.Scope{
 		TurnID:  state.LastUserMessageID(),

@@ -19,10 +19,10 @@ spec:
       limits:
         context: 1048576
         output: 65536
-    - id: gemini-4-hydrogen
-      name: gemini-4-hydrogen
-      label: Gemini 4 Hydrogen
-      aliases: [fast, gemini-hydrogen, gemini-4-hydrogen, hydrogen]
+    - id: gemini-helium
+      name: gemini-helium
+      label: Gemini Helium
+      aliases: [fast, gemini-helium, helium]
       limits:
         context: 1048576
         output: 65536
@@ -33,13 +33,6 @@ spec:
       limits:
         context: 1048576
         output: 32768
-    - id: gemini-4-argon
-      name: gemini-4-argon
-      label: Gemini 4 Argon
-      aliases: [gemini-argon, gemini-4-argon, argon]
-      limits:
-        context: 1048576
-        output: 32768
     - id: gemini-3.8-flash
       name: gemini-3.8-flash
       label: Gemini 3.8 Flash
@@ -47,3 +40,17 @@ spec:
       limits:
         context: 1048576
         output: 65536
+    - id: gemini-nano-banana-3
+      name: gemini-nano-banana-3
+      label: Nano Banana 3
+      aliases: [nano-banana-3]
+      limits:
+        context: 131072
+        output: 65536
+      capabilities:
+        completion: true
+        tools: false
+        attachment: true
+        modalities:
+          input: [text, image, video]
+          output: [text, image]

@@ -21,15 +21,41 @@ type mediaWriter interface {
 	Put(context.Context, []byte) (string, int64, error)
 }
 
+// mediaNamer is implemented by stores that name files after what they hold and
+// record where each came from, as the session media store does.
+type mediaNamer interface {
+	PutNamed(context.Context, []byte, media.PutHint) (media.Entry, error)
+}
+
+// mediaOrigin is the provenance recorded with an agent-produced file.
+type mediaOrigin struct {
+	MessageID  string
+	Tool       string
+	ToolCallID string
+}
+
+func originOf(msg message.Message) mediaOrigin {
+	origin := mediaOrigin{MessageID: msg.GetID()}
+
+	if tool, ok := msg.(*message.Tool); ok {
+		origin.Tool = tool.Name
+		origin.ToolCallID = tool.ToolCallID
+	}
+
+	return origin
+}
+
 func dehydrateMessageMedia(ctx context.Context, store MediaReader, msg message.Message) {
 	writer, ok := store.(mediaWriter)
 	if !ok {
 		return
 	}
 
+	origin := originOf(msg)
+
 	content := msg.GetContent()
 	for i, block := range content {
-		light, err := persistMediaBlock(ctx, writer, block)
+		light, err := persistMediaBlock(ctx, writer, block, origin)
 		if err != nil {
 			light = &message.TextBlock{Text: fmt.Sprintf("[Media omitted: %v]", err)}
 
@@ -47,8 +73,9 @@ func dehydrateMessageMedia(ctx context.Context, store MediaReader, msg message.M
 // still receive the ID, MIME type, and transcript deltas while the complete
 // aggregated audio block is persisted once when the turn finishes. Complete
 // blocks such as images dehydrate into the media store as usual.
-func dehydrateChunkMedia(ctx context.Context, store MediaReader, content message.Content) {
+func dehydrateChunkMedia(ctx context.Context, store MediaReader, content message.Content, messageID string) {
 	writer, ok := store.(mediaWriter)
+	origin := mediaOrigin{MessageID: messageID}
 
 	for i, block := range content {
 		if audio, isAudio := block.(*message.AudioBlock); isAudio {
@@ -61,12 +88,21 @@ func dehydrateChunkMedia(ctx context.Context, store MediaReader, content message
 			continue
 		}
 
-		light, err := persistMediaBlock(ctx, writer, block)
+		light, err := persistMediaBlock(ctx, writer, block, origin)
 		if err != nil {
 			light = &message.TextBlock{Text: fmt.Sprintf("[Media omitted: %v]", err)}
 		}
 
 		content[i] = light
+	}
+}
+
+// tagGeneratedMedia marks the images in model output as generated so clients
+// can announce them. Call it before the content is dehydrated, so the marker
+// and the saved file name land in the same persisted descriptor.
+func tagGeneratedMedia(content message.Content) {
+	for _, block := range content {
+		media.TagSource(block, api.MediaSourceGenerated)
 	}
 }
 
@@ -85,7 +121,12 @@ func mediaParts(block message.Block) ([]byte, map[string]any) {
 	}
 }
 
-func persistMediaBlock(ctx context.Context, store mediaWriter, block message.Block) (message.Block, error) {
+func persistMediaBlock(
+	ctx context.Context,
+	store mediaWriter,
+	block message.Block,
+	origin mediaOrigin,
+) (message.Block, error) {
 	desc, mod, ok := media.DescriptorFromBlock(block)
 	if !ok {
 		return block, nil
@@ -104,13 +145,9 @@ func persistMediaBlock(ctx context.Context, store mediaWriter, block message.Blo
 		return nil, err
 	}
 
-	sha, size, err := store.Put(ctx, data)
-	if err != nil {
+	if err := putMedia(ctx, store, data, mod, origin, &desc); err != nil {
 		return nil, fmt.Errorf("store media: %w", err)
 	}
-
-	desc.SHA256 = sha
-	desc.ByteSize = size
 
 	light, err := media.BlockFromDescriptor(desc)
 	if err != nil {
@@ -125,6 +162,58 @@ func persistMediaBlock(ctx context.Context, store mediaWriter, block message.Blo
 	}
 
 	return light, nil
+}
+
+// putMedia stores data and fills in the descriptor's hash, size and, for
+// agent-produced media, the name of the file it was saved as.
+func putMedia(
+	ctx context.Context,
+	store mediaWriter,
+	data []byte,
+	mod media.Modality,
+	origin mediaOrigin,
+	desc *api.Media,
+) error {
+	namer, ok := store.(mediaNamer)
+	if !ok || desc.Source == "" {
+		sha, size, err := store.Put(ctx, data)
+		if err != nil {
+			return err
+		}
+
+		desc.SHA256 = sha
+		desc.ByteSize = size
+
+		return nil
+	}
+
+	entry, err := namer.PutNamed(ctx, data, media.PutHint{
+		Kind:       fileKind(mod),
+		MIMEType:   desc.MIMEType,
+		At:         time.Now(),
+		Source:     desc.Source,
+		MessageID:  origin.MessageID,
+		Tool:       origin.Tool,
+		ToolCallID: origin.ToolCallID,
+	})
+	if err != nil {
+		return err
+	}
+
+	desc.SHA256 = entry.SHA256
+	desc.ByteSize = entry.ByteSize
+	desc.DisplayName = entry.File
+
+	return nil
+}
+
+// fileKind is the word that starts the name of a saved file of modality mod.
+func fileKind(mod media.Modality) string {
+	if mod == media.ModalityPDF {
+		return "document"
+	}
+
+	return string(mod)
 }
 
 // hydrateMessagesForLLM builds a transient copy of msgs for an LLM invocation,

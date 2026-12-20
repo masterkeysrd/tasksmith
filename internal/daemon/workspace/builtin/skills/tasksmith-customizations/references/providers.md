@@ -8,9 +8,11 @@ For Claude Code and GitHub Copilot, set `metadata.name` and `spec.type` to the s
 
 For ChatGPT plan inference, use `metadata.name: codex`, `spec.type: codex`, and `spec.auth.type: oauth2`. The driver manages the endpoint and credentials. Setup copies the preset models and aliases into the manifest. To browse models available to the signed-in account, use **Manage models** in `/providers`.
 
-OpenAI and Codex map `@fast` to `gpt-6-luna`, `@balanced` to `gpt-6.2-sol`, and `@flagship` to `gpt-6.3-astra`. OpenAI maps `@smart` to Sol, and Codex maps it to `gpt-6.2-astra`. Google GenAI maps `@balanced` to `gemini-4-neon` and `@fast` to `gemini-4-hydrogen`.
+OpenAI and Codex map `@fast` to `gpt-6-luna`, `@balanced` to `gpt-6.2-sol`, and `@flagship` to `gpt-6.3-astra`. OpenAI maps `@smart` to Sol, and Codex maps it to `gpt-6.2-astra`. Google GenAI and Antigravity map `@fast` to `gemini-helium`; their completion default remains `gemini-4-neon`. GitHub Copilot includes `gemini-helium` as `@copilot-helium` without changing its tier aliases.
 
-The three presets declare model names, limits, and aliases. Loom supplies model capabilities and API pricing at runtime. Codex uses ChatGPT plan billing.
+OpenAI, Codex, and Google GenAI declare model names, limits, and aliases. Loom supplies model capabilities and API pricing at runtime unless the manifest overrides them. Codex uses ChatGPT plan billing.
+
+For Google GenAI image generation or editing, select `@nano-banana-3` (`gemini-nano-banana-3`). The preset enables image completions and disables function calling for this model. Browse other image model IDs in the provider's live catalog.
 
 ## Provider definition
 

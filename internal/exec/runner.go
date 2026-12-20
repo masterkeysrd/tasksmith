@@ -14,6 +14,7 @@ import (
 
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
+	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 )
 
 // streamReconnectAttempts bounds how often the event watcher re-attaches after
@@ -57,10 +58,13 @@ type run struct {
 	resync      chan snapshotRequest
 	started     time.Time
 	seenEntries map[string]bool
-	startCursor string
-	watchedSubs map[string]*subWatcher
-	knownSubs   map[string]struct{}
-	subCursors  map[string]string
+	// announcedImages records the saved images already reported on stderr so a
+	// streamed chunk and its confirmed entry do not announce the same file twice.
+	announcedImages map[string]bool
+	startCursor     string
+	watchedSubs     map[string]*subWatcher
+	knownSubs       map[string]struct{}
+	subCursors      map[string]string
 
 	// watchCancel aborts the main session watcher's subscription context.
 	// /fork cancels and replaces it so the watcher re-subscribes to the
@@ -116,6 +120,7 @@ func newRun(ctx context.Context, opts *Options) (*run, error) {
 		tracker:          newTurnTracker(),
 		resync:           make(chan snapshotRequest),
 		seenEntries:      make(map[string]bool),
+		announcedImages:  make(map[string]bool),
 		watchedSubs:      make(map[string]*subWatcher),
 		knownSubs:        make(map[string]struct{}),
 		subCursors:       make(map[string]string),
@@ -943,6 +948,8 @@ func (r *run) handleEvent(ev api.Event) bool {
 
 	isRoot := ev.Topic == api.SessionStreamTopic(r.sess.ID)
 	if isRoot {
+		r.announceGeneratedImages(ev)
+
 		id, delta := r.tracker.observe(ev)
 		if err := r.w.delta(id, delta); err != nil {
 			r.lastStatus = api.ExecResultFailed
@@ -1421,6 +1428,43 @@ func (r *run) fail(err error) error {
 	r.warn(err.Error())
 
 	return &ExitCodeError{Code: ExitError, Err: err}
+}
+
+// announceGeneratedImages reports each image the agent produced on stderr when
+// stdout carries only the final text. The json and jsonl formats already carry
+// the same descriptors, including Source and Path, in their event payloads.
+func (r *run) announceGeneratedImages(ev api.Event) {
+	if r.opts.OutputFormat != OutputText {
+		return
+	}
+
+	for _, block := range eventBlocks(ev) {
+		image, ok := format.GeneratedImageOf(block)
+		if !ok || r.announcedImages[block.Media.SHA256] {
+			continue
+		}
+
+		if image.Saved {
+			r.announcedImages[block.Media.SHA256] = true
+		}
+
+		r.warn(image.String())
+	}
+}
+
+// eventBlocks returns the content blocks an event delivers: a streamed
+// assistant chunk, or the message of a confirmed timeline entry.
+func eventBlocks(ev api.Event) []api.Block {
+	switch p := ev.Payload.(type) {
+	case api.ChunkEvent:
+		return p.Chunk.Content
+	case api.EntryAddedEvent:
+		if p.Entry.Message != nil {
+			return p.Entry.Message.Content
+		}
+	}
+
+	return nil
 }
 
 // warn writes a diagnostic line to stderr.

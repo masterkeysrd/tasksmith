@@ -25,6 +25,33 @@ and the optional fields below. Events contain references, not inline bytes.
 | `thought` | `true` marks interim reasoning media rather than final output. |
 | `file_id` | Provider-uploaded file reference. |
 | `url` | Remote media URI. |
+| `source` | Set only on images the agent produced: `generated` for model output, `tool` for an MCP tool result. Empty for files read with `view` and user uploads, which clients don't announce. |
+| `path` | File the daemon saved a `source`-tagged image to. The daemon computes it for each response from the session's media directory; it is never stored in the transcript, so it stays correct after a fork. |
+
+For a `source`-tagged image, `display_name` is the saved file's name, `image-<yyyymmdd>-<hhmmss>-<hash8>.<ext>`
+(for example `image-20261219-183208-7d08af27.jpg`). The extension comes from the MIME type.
+
+## Session Media HTTP Endpoints
+
+Each session keeps its media in `<session-dir>/media/`, identified by the SHA-256 of the content. An append-only
+`index.jsonl` there maps each hash to the file's name and records where it came from. Files that were in the
+directory before the index existed, or that you place there by hand, are added to it the first time the session's
+store is used, keeping their names. A file edited or replaced outside TaskSmith no longer matches its hash, so
+reads and downloads reject it instead of serving the wrong bytes.
+
+| Method | Path | Description |
+| :--- | :--- | :--- |
+| `GET` | `/v1/sessions/{id}/media` | Lists the session's media files, newest first, as `MediaList` (`items`, `next_cursor`). Optional query parameters: `source` (`generated` or `tool`), `type` (`image`, `document`, `audio`, or `video`), `limit` (positive integer, default 100, maximum 500), and `cursor` (the previous page's `next_cursor`). Returns `400` for an invalid `type`, `limit`, or `cursor`, and `404` when the session does not exist. |
+| `GET` | `/v1/sessions/{id}/media/{sha256}` | Downloads the file with that content hash. Sends `Content-Type`, `Content-Disposition: inline; filename=<name>`, `ETag: "<sha256>"`, and `X-Content-Type-Options: nosniff`, and supports `Range` and `If-None-Match`. Returns `400` for a malformed hash and `404` when the hash is unknown or its file is gone. |
+
+Each `MediaItem` has `sha256`, `name` (the file name), `mime_type`, `byte_size`, `type`, `path` (where the file lives on
+the daemon host), and `created_at`, plus these optional fields:
+
+| Field | Meaning |
+| --- | --- |
+| `source` | `generated` or `tool` for agent-produced images; empty for uploads and `view` snapshots. |
+| `message_id`, `tool_call_id`, `tool` | The message, tool call, and tool that produced the file. |
+| `missing` | `true` when the file is recorded but no longer on disk. |
 
 ## Session Queue HTTP Endpoints
 

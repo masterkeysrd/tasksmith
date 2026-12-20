@@ -117,7 +117,7 @@ In `text` input mode nothing can answer a permission, question, or plan review p
 
 ### `text` (default)
 
-Assistant reply (or `!command` shell output) streamed to stdout. When an assistant reply includes provider citations, a deduplicated `Sources:` section (`[1] Title - URL`) is appended after the text. Diagnostics and daemon notices go to stderr, so `tasksmith -p "..." > out.txt` captures clean output.
+Assistant reply (or `!command` shell output) streamed to stdout. When an assistant reply includes provider citations, a deduplicated `Sources:` section (`[1] Title - URL`) is appended after the text. Diagnostics and daemon notices go to stderr, so `tasksmith -p "..." > out.txt` captures clean output. Each image the agent produces (model output or an MCP tool result) is announced once on stderr, for example `tasksmith exec: Image generated (412 KB, PNG) · Saved to <session-dir>/media/image-20261219-183208-7d08af27.png`. Files opened with `view` are not announced.
 
 ### `json`
 

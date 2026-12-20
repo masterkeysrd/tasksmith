@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -318,6 +319,13 @@ type mockBackend struct {
 	forkSessErr        error
 	deleteSessErr      error
 	timelineResp       []api.TimelineEntry
+	mediaList          api.MediaList
+	mediaListErr       error
+	mediaListOpts      api.MediaListOptions
+	mediaData          []byte
+	mediaItem          api.MediaItem
+	mediaErr           error
+	mediaSHA           string
 	timelineErr        error
 	sendErr            error
 	cancelErr          error
@@ -641,6 +649,22 @@ func (m *mockBackend) UploadMedia(
 	data []byte,
 ) (*api.Media, error) {
 	return &api.Media{}, nil
+}
+
+func (m *mockBackend) ListMedia(
+	ctx context.Context,
+	workspace, id string,
+	opts api.MediaListOptions,
+) (api.MediaList, error) {
+	m.mediaListOpts = opts
+
+	return m.mediaList, m.mediaListErr
+}
+
+func (m *mockBackend) ReadMedia(ctx context.Context, workspace, id, sha256 string) ([]byte, api.MediaItem, error) {
+	m.mediaSHA = sha256
+
+	return m.mediaData, m.mediaItem, m.mediaErr
 }
 
 func (m *mockBackend) Cancel(ctx context.Context, workspace, id string) error {
@@ -2070,4 +2094,134 @@ func TestSessionQueueRoutes(t *testing.T) {
 			t.Fatalf("POST status = %d, want 404", rec.Code)
 		}
 	})
+}
+
+func TestSessionMediaListEndpoint(t *testing.T) {
+	created := time.Date(2026, 12, 19, 22, 32, 8, 0, time.UTC)
+	mock := &mockBackend{
+		mediaList: api.MediaList{
+			Items: []api.MediaItem{
+				{
+					SHA256:    strings.Repeat("a", 64),
+					Name:      "image-20261219-183208-aaaaaaaa.png",
+					MIMEType:  "image/png",
+					ByteSize:  12,
+					Type:      api.BlockImage,
+					Source:    api.MediaSourceGenerated,
+					Path:      "/media/image-20261219-183208-aaaaaaaa.png",
+					CreatedAt: created,
+				},
+			},
+			NextCursor: "next",
+		},
+	}
+	handler := setupTestServer(mock)
+
+	req := httptest.NewRequest(
+		http.MethodGet,
+		"/v1/sessions/sess-1/media?source=generated&type=image&limit=5&cursor=abc",
+		nil,
+	)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", rec.Code, rec.Body)
+	}
+
+	want := api.MediaListOptions{Source: "generated", Type: api.BlockImage, Limit: 5, Cursor: "abc"}
+	if mock.mediaListOpts != want {
+		t.Errorf("options = %+v, want %+v", mock.mediaListOpts, want)
+	}
+
+	var got api.MediaList
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(got.Items) != 1 || got.Items[0].Name != mock.mediaList.Items[0].Name || got.NextCursor != "next" {
+		t.Errorf("list = %+v", got)
+	}
+
+	for _, bad := range []string{"limit=0", "limit=-3", "limit=many"} {
+		rec = httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/sessions/sess-1/media?"+bad, nil))
+
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: status = %d, want 400", bad, rec.Code)
+		}
+	}
+
+	mock.mediaListErr = errs.E(errs.NotFound, api.ErrCodeNotFound, "no such session")
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/sessions/sess-1/media", nil))
+
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("backend not-found status = %d, want 404", rec.Code)
+	}
+}
+
+func TestSessionMediaFileEndpoint(t *testing.T) {
+	sha := strings.Repeat("b", 64)
+	created := time.Date(2026, 12, 19, 22, 32, 8, 0, time.UTC)
+	data := []byte("\x89PNG\r\n\x1a\nbody")
+	mock := &mockBackend{
+		mediaData: data,
+		mediaItem: api.MediaItem{
+			SHA256:    sha,
+			Name:      "image-20261219-183208-bbbbbbbb.png",
+			MIMEType:  "image/png",
+			CreatedAt: created,
+		},
+	}
+	handler := setupTestServer(mock)
+
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/sessions/sess-1/media/"+sha, nil))
+
+	if rec.Code != http.StatusOK || !bytes.Equal(rec.Body.Bytes(), data) {
+		t.Fatalf("status = %d, body %q", rec.Code, rec.Body)
+	}
+
+	if mock.mediaSHA != sha {
+		t.Errorf("backend asked for %q, want %q", mock.mediaSHA, sha)
+	}
+
+	header := rec.Header()
+	for name, want := range map[string]string{
+		"Content-Type":           "image/png",
+		"Content-Disposition":    `inline; filename=image-20261219-183208-bbbbbbbb.png`,
+		"Etag":                   `"` + sha + `"`,
+		"X-Content-Type-Options": "nosniff",
+	} {
+		if got := header.Get(name); got != want {
+			t.Errorf("%s = %q, want %q", name, got, want)
+		}
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/sessions/sess-1/media/"+sha, nil)
+	req.Header.Set("Range", "bytes=0-3")
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusPartialContent || !bytes.Equal(rec.Body.Bytes(), data[:4]) {
+		t.Errorf("range status = %d, body %q", rec.Code, rec.Body)
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/v1/sessions/sess-1/media/"+sha, nil)
+	req.Header.Set("If-None-Match", `"`+sha+`"`)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNotModified {
+		t.Errorf("conditional status = %d, want 304", rec.Code)
+	}
+
+	mock.mediaErr = errs.E(errs.NotFound, api.ErrCodeNotFound, "media not found")
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/sessions/sess-1/media/"+sha, nil))
+
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("missing media status = %d, want 404", rec.Code)
+	}
 }

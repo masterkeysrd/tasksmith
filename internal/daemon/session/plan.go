@@ -110,7 +110,7 @@ func (s *Session) EnterPlanMode(ctx context.Context) (bool, string, error) {
 	if err := s.Timeline.Append(ctx, entry); err != nil {
 		return false, plansDir, err
 	}
-	publishEntryAdded(s.publisher, s.ID, entry)
+	publishEntryAdded(s.publisher, s.ID, entry, s.MediaPaths())
 	s.publisher.Publish(api.TopicSessions, api.SessionUpdatedEvent{
 		Workspace: s.workspace.RootDir(),
 		Session:   ToAPISession(s),
@@ -159,7 +159,7 @@ func (s *Session) ExitPlanMode(ctx context.Context, _ string, nextMode api.Permi
 	if err := s.Timeline.Append(ctx, entry); err != nil {
 		return nextMode, err
 	}
-	publishEntryAdded(s.publisher, s.ID, entry)
+	publishEntryAdded(s.publisher, s.ID, entry, s.MediaPaths())
 	s.publisher.Publish(api.TopicSessions, api.SessionUpdatedEvent{
 		Workspace: s.workspace.RootDir(),
 		Session:   ToAPISession(s),

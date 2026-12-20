@@ -144,6 +144,8 @@ type SessionBackend interface {
 	Timeline(ctx context.Context, workspace, id string) ([]api.TimelineEntry, error)
 	Send(ctx context.Context, workspace, id string, req api.SendRequest) error
 	UploadMedia(ctx context.Context, workspace, id, mimeType, filename string, data []byte) (*api.Media, error)
+	ListMedia(ctx context.Context, workspace, id string, opts api.MediaListOptions) (api.MediaList, error)
+	ReadMedia(ctx context.Context, workspace, id, sha256 string) ([]byte, api.MediaItem, error)
 	Cancel(ctx context.Context, workspace, id string) error
 	PopQueue(ctx context.Context, workspace, id string) ([]api.QueueItem, error)
 

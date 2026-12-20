@@ -76,11 +76,11 @@ func NewMessageStyles(s *theme.Scheme) *MessageStyles {
 		Media: style.S().
 			Display(style.DisplayFlex).
 			FlexDirection(style.FlexRow).
-			AlignItems(style.AlignCenter).
-			Background(s.Color.Surface.Elevated).
-			PaddingHorizontal(1).
-			Gap(1),
-		MediaLabel: common.Title,
+			AlignItems(style.AlignCenter),
+		MediaLabel: common.Title.
+			MinWidth(style.Cells(0)).
+			WhiteSpace(style.WhiteSpacePreWrap).
+			OverflowWrap(style.OverflowWrapAnywhere),
 		Part: style.S().
 			Display(style.DisplayFlex).
 			FlexDirection(style.FlexColumn).
@@ -206,28 +206,36 @@ func messageParts(message state.Message, sheet *MessageStyles) []kx.Node {
 				continue
 			}
 
-			label := part.Media.Media.DisplayName
-			if label == "" {
-				label = string(part.Media.BlockType)
-			}
-
-			if part.Media.Media.MIMEType != "" {
-				meta := part.Media.Media.MIMEType
-				if part.Media.Media.ByteSize > 0 {
-					meta += ", " + format.Bytes(part.Media.Media.ByteSize)
-				}
-				label = fmt.Sprintf("%s (%s)", label, meta)
-			}
-
 			media := part.Media.Media
-			if media.Thought {
-				label = "thought " + label
+			if image, ok := format.GeneratedImageOf(api.Block{Type: part.Media.BlockType, Media: &media}); ok {
+				image.Path = format.ShortenHomePath(image.Path)
+				savedLine := image.SavedLine()
+				iconPath := image.Name
+
+				if iconPath == "" {
+					iconPath = "image.png"
+				}
+
+				node = ui.Box(ui.BoxProps{Key: part.ID, Style: sheet.Part},
+					ui.Span.Style(sheet.MediaLabel, kx.Text("● "+image.Header())),
+					kx.If(savedLine != "", func() kx.Node {
+						return ui.Box.Style(sheet.Media,
+							ui.Span.Style(sheet.SystemText, kx.Text("  ⎿ ")),
+							icon.FileIcon.Props(icon.FileIconProps{Path: iconPath}),
+							ui.Span.Style(sheet.SystemText, kx.Text("  "+savedLine)),
+						)
+					}),
+				)
+
+				break
 			}
+
+			label := mediaPartLabel(*part.Media)
 
 			node = ui.Box(ui.BoxProps{Key: part.ID, Style: sheet.Part},
 				ui.Box.Style(sheet.Media,
 					icon.FileIcon.Props(icon.FileIconProps{Path: media.DisplayName}),
-					ui.Span.Style(sheet.MediaLabel, kx.Text(label)),
+					ui.Span.Style(sheet.MediaLabel, kx.Text(" "+label)),
 				),
 				kx.If(part.Media.BlockType == api.BlockAudio && media.Transcript != "", func() kx.Node {
 					return ui.Span.Style(sheet.SystemText, kx.Text(media.Transcript))
@@ -241,6 +249,31 @@ func messageParts(message state.Message, sheet *MessageStyles) []kx.Node {
 	}
 
 	return parts
+}
+
+// mediaPartLabel describes a non-generated media part for the transcript.
+func mediaPartLabel(part state.MediaPart) string {
+	media := part.Media
+
+	label := media.DisplayName
+	if label == "" {
+		label = string(part.BlockType)
+	}
+
+	if media.MIMEType != "" {
+		meta := media.MIMEType
+		if media.ByteSize > 0 {
+			meta += ", " + format.Bytes(media.ByteSize)
+		}
+
+		label = fmt.Sprintf("%s (%s)", label, meta)
+	}
+
+	if media.Thought {
+		label = "thought " + label
+	}
+
+	return label
 }
 
 func extractEmbeddedSkillName(s string) string {

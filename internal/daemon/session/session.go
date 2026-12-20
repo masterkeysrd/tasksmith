@@ -66,6 +66,9 @@ type MediaStore interface {
 	harness.AttachmentMedia
 	harness.MediaReader
 	LinkAllFrom(string) error
+	Path(sha256 string) (string, bool)
+	Lookup(sha256 string) (media.Entry, bool)
+	List(media.ListOptions) (media.ListPage, error)
 }
 
 // Config holds runtime dependencies and parameters for initializing a [Session].
@@ -1383,7 +1386,7 @@ func (s *Session) Update(ctx context.Context, req api.UpdateSessionRequest) erro
 		if err := s.Timeline.Append(ctx, entry); err != nil {
 			return err
 		}
-		publishEntryAdded(s.publisher, s.ID, entry)
+		publishEntryAdded(s.publisher, s.ID, entry, s.MediaPaths())
 	}
 
 	if oldConfig.Model != newConfig.Model || oldConfig.Agent != newConfig.Agent {

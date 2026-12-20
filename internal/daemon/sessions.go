@@ -180,7 +180,7 @@ func (d *Daemon) Timeline(ctx context.Context, rawWS, id string) ([]api.Timeline
 
 	out := make([]api.TimelineEntry, len(entries))
 	for i, e := range entries {
-		apiEntry, err := session.ToAPITimelineEntry(e)
+		apiEntry, err := session.ToAPITimelineEntry(e, sess.MediaPaths())
 		if err != nil {
 			return nil, err
 		}
@@ -220,6 +220,34 @@ func (d *Daemon) UploadMedia(
 	}
 
 	return sess.UploadMedia(ctx, mimeType, filename, data)
+}
+
+func (d *Daemon) ListMedia(ctx context.Context, rawWS, id string, opts api.MediaListOptions) (api.MediaList, error) {
+	rt, err := d.workspace(ctx, rawWS)
+	if err != nil {
+		return api.MediaList{}, err
+	}
+
+	sess, err := rt.GetSession(ctx, id)
+	if err != nil {
+		return api.MediaList{}, err
+	}
+
+	return sess.ListMedia(opts)
+}
+
+func (d *Daemon) ReadMedia(ctx context.Context, rawWS, id, sha256 string) ([]byte, api.MediaItem, error) {
+	rt, err := d.workspace(ctx, rawWS)
+	if err != nil {
+		return nil, api.MediaItem{}, err
+	}
+
+	sess, err := rt.GetSession(ctx, id)
+	if err != nil {
+		return nil, api.MediaItem{}, err
+	}
+
+	return sess.ReadMedia(sha256)
 }
 
 func (d *Daemon) Cancel(ctx context.Context, rawWS, id string) error {
