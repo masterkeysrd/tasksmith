@@ -180,6 +180,7 @@ func (a *AttributionSettings) Clone() *AttributionSettings {
 type CLISettings struct {
 	Tips  *bool   `json:"tips,omitempty"`
 	Icons *string `json:"icons,omitempty"`
+	Bell  *string `json:"bell,omitempty"`
 }
 
 // TipsEnabled reports whether interactive CLI tips are enabled, defaulting to
@@ -207,6 +208,21 @@ func (c *CLISettings) IconsMode() string {
 	return DefaultIconsMode
 }
 
+// BellMode reports the configured terminal bell mode ("unfocused", "always",
+// or "off"), defaulting to "unfocused" when unset or unrecognized.
+func (c *CLISettings) BellMode() string {
+	if c == nil || c.Bell == nil {
+		return DefaultBellMode
+	}
+
+	norm := strings.ToLower(strings.TrimSpace(*c.Bell))
+	if BellMode(norm).Valid() {
+		return norm
+	}
+
+	return DefaultBellMode
+}
+
 // Clone returns a deep copy of c, or nil when c is nil.
 func (c *CLISettings) Clone() *CLISettings {
 	if c == nil {
@@ -220,6 +236,11 @@ func (c *CLISettings) Clone() *CLISettings {
 	if c.Icons != nil {
 		v := *c.Icons
 		out.Icons = &v
+	}
+
+	if c.Bell != nil {
+		v := *c.Bell
+		out.Bell = &v
 	}
 
 	return out

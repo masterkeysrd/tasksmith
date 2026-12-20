@@ -16,6 +16,7 @@ var AppCtx = kites.NewContext(AppState{
 	DaemonStatus: DaemonConnected,
 	TipsEnabled:  true,
 	IconMode:     api.DefaultIconsMode,
+	BellMode:     api.DefaultBellMode,
 })
 
 func NewApp() *kites.Store[AppState] {
@@ -58,6 +59,7 @@ type AppState struct {
 	TipsEnabled        bool
 	IconMode           string
 	ResolvedIconMode   string
+	BellMode           string
 	UsingIconFallback  bool
 }
 
@@ -216,6 +218,27 @@ func (s AppState) SelectUsingIconFallback() bool { return s.UsingIconFallback }
 // UseUsingIconFallback subscribes a component to whether auto icon detection fell back to unicode.
 func UseUsingIconFallback() bool {
 	return UseApp(AppState.SelectUsingIconFallback)
+}
+
+func (s *AppState) SetBellMode(mode string) {
+	if !api.BellMode(mode).Valid() {
+		mode = api.DefaultBellMode
+	}
+
+	s.BellMode = mode
+}
+
+func (s AppState) SelectBellMode() string {
+	if api.BellMode(s.BellMode).Valid() {
+		return s.BellMode
+	}
+
+	return api.DefaultBellMode
+}
+
+// UseBellMode subscribes a component to the configured terminal bell mode.
+func UseBellMode() string {
+	return UseApp(AppState.SelectBellMode)
 }
 
 func (s *AppState) SetHeaderMeta(version, workspace, branch string) {

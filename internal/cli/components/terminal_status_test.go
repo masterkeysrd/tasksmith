@@ -23,6 +23,7 @@ func statusBackend(t *testing.T, st *controller.Controller) (*headless.Backend, 
 	t.Helper()
 	b := headless.NewWithCaps(80, 12, backend.Caps{
 		Title:         true,
+		Bell:          true,
 		ProgressBar:   true,
 		ProgramStatus: true,
 		ProgramResume: true,
@@ -431,4 +432,263 @@ func TestTerminalStatusClearsOnEngineStop(t *testing.T) {
 	if !strings.Contains(out, "\x1b]2;\x07") {
 		t.Errorf("expected an empty-title write on exit, output ends %q", out[max(0, len(out)-80):])
 	}
+}
+
+// countBells counts standalone BEL bytes while skipping BEL terminators inside
+// OSC escape sequences (ESC ] ... BEL or ESC \).
+func countBells(out string) int {
+	bells := 0
+
+	for i := 0; i < len(out); i++ {
+		if out[i] == '\x1b' && i+1 < len(out) && out[i+1] == ']' {
+			for i += 2; i < len(out); i++ {
+				if out[i] == '\x07' {
+					break
+				}
+
+				if out[i] == '\x1b' && i+1 < len(out) && out[i+1] == '\\' {
+					i++
+					break
+				}
+			}
+
+			continue
+		}
+
+		if out[i] == '\x07' {
+			bells++
+		}
+	}
+
+	return bells
+}
+
+func TestTerminalStatusRingsBellOnlyWhenUnfocused(t *testing.T) {
+	st := testStore(t)
+
+	prevHold := statusHold
+	statusHold = 40 * time.Millisecond
+	t.Cleanup(func() { statusHold = prevHold })
+
+	uistate.SetHeaderMeta(st.App, "1.2.3", "/workspace/tasksmith")
+	b, inst := statusBackend(t, st)
+	waitForStatus(b, inst, func(ps *term.ProgramStatus) bool { return ps != nil })
+
+	// Completing a turn while focused must not ring the bell.
+	st.ApplyEvent(api.Event{
+		Type: api.EventChunk,
+		Payload: api.ChunkEvent{
+			Chunk: api.Chunk{ID: "asst-1", Content: []api.Block{{Type: api.BlockText, Text: "hi"}}},
+		},
+	})
+	waitForStatus(b, inst, func(ps *term.ProgramStatus) bool {
+		return ps != nil && ps.State == term.ProgramStateWorking
+	})
+	st.ApplyEvent(api.Event{Type: api.EventCompleted, Payload: api.CompletedEvent{}})
+	waitForStatus(b, inst, func(ps *term.ProgramStatus) bool {
+		return ps != nil && ps.State == term.ProgramStateDone
+	})
+
+	if got := countBells(b.Output.String()); got != 0 {
+		t.Fatalf("expected no bell while focused, got %d", got)
+	}
+
+	// Losing focus while already in done must not retroactively ring.
+	inst.App().ProcessRawEvent(&backend.RawFocusEvent{Focused: false})
+	inst.Frame()
+
+	if got := countBells(b.Output.String()); got != 0 {
+		t.Fatalf("expected no bell merely from losing focus, got %d", got)
+	}
+
+	// Entering blocked while unfocused rings once.
+	st.ApplyEvent(api.Event{
+		Type: api.EventPermissionRequested,
+		Payload: api.PermissionRequestedEvent{Permissions: []api.PermissionRequest{
+			{
+				ID:         "p1",
+				ToolCallID: "t1",
+				ToolName:   "bash",
+				Action:     api.ActionExec,
+				Safety:     api.SafetyUnsafe,
+				Summary:    "run ls",
+			},
+		}},
+	})
+	waitForStatus(b, inst, func(ps *term.ProgramStatus) bool {
+		return ps != nil && ps.State == term.ProgramStateBlocked
+	})
+
+	if got := countBells(b.Output.String()); got != 1 {
+		t.Fatalf("expected 1 bell on blocked transition while unfocused, got %d", got)
+	}
+
+	// Metadata updates while staying blocked must not ring again.
+	st.SetSession(&api.Session{ID: "s-1", Title: "Updated title"})
+	inst.Frame()
+
+	if got := countBells(b.Output.String()); got != 1 {
+		t.Fatalf("expected no duplicate bell while still blocked, got %d", got)
+	}
+
+	// A failed turn while unfocused rings again.
+	st.ApplyEvent(api.Event{Type: api.EventError, Payload: api.ErrorEvent{Error: "boom"}})
+	waitForStatus(b, inst, func(ps *term.ProgramStatus) bool {
+		return ps != nil && ps.State == term.ProgramStateError
+	})
+
+	if got := countBells(b.Output.String()); got != 2 {
+		t.Fatalf("expected 2 bells after error transition while unfocused, got %d", got)
+	}
+
+	// Wait for the error hold to settle back to idle.
+	waitForStatus(b, inst, func(ps *term.ProgramStatus) bool {
+		return ps != nil && ps.State == term.ProgramStateIdle
+	})
+
+	// Completing a turn while unfocused rings once.
+	st.ApplyEvent(api.Event{
+		Type: api.EventChunk,
+		Payload: api.ChunkEvent{
+			Chunk: api.Chunk{ID: "asst-done", Content: []api.Block{{Type: api.BlockText, Text: "finished"}}},
+		},
+	})
+	waitForStatus(b, inst, func(ps *term.ProgramStatus) bool {
+		return ps != nil && ps.State == term.ProgramStateWorking
+	})
+	st.ApplyEvent(api.Event{Type: api.EventCompleted, Payload: api.CompletedEvent{}})
+	waitForStatus(b, inst, func(ps *term.ProgramStatus) bool {
+		return ps != nil && ps.State == term.ProgramStateDone
+	})
+
+	if got := countBells(b.Output.String()); got != 3 {
+		t.Fatalf("expected 3 bells after done transition while unfocused, got %d", got)
+	}
+
+	// Refocusing suppresses bells on subsequent transitions.
+	inst.App().ProcessRawEvent(&backend.RawFocusEvent{Focused: true})
+	inst.Frame()
+
+	st.ApplyEvent(api.Event{
+		Type: api.EventChunk,
+		Payload: api.ChunkEvent{
+			Chunk: api.Chunk{ID: "asst-2", Content: []api.Block{{Type: api.BlockText, Text: "again"}}},
+		},
+	})
+	waitForStatus(b, inst, func(ps *term.ProgramStatus) bool {
+		return ps != nil && ps.State == term.ProgramStateWorking
+	})
+	st.ApplyEvent(api.Event{Type: api.EventCompleted, Payload: api.CompletedEvent{}})
+	waitForStatus(b, inst, func(ps *term.ProgramStatus) bool {
+		return ps != nil && ps.State == term.ProgramStateDone
+	})
+
+	if got := countBells(b.Output.String()); got != 3 {
+		t.Fatalf("expected no bell after refocusing, got %d", got)
+	}
+}
+
+func TestTerminalStatusBellSkippedWithoutCap(t *testing.T) {
+	st := testStore(t)
+
+	uistate.SetHeaderMeta(st.App, "1.2.3", "/w")
+
+	b := headless.NewWithCaps(80, 12, backend.Caps{
+		Title:         true,
+		ProgressBar:   true,
+		ProgramStatus: true,
+	})
+
+	inst, err := trail.New(controller.Provider(st, TerminalStatus()), trail.WithBackend(b))
+	if err != nil {
+		t.Fatalf("trail.New: %v", err)
+	}
+	t.Cleanup(inst.Unmount)
+	inst.Frame()
+
+	inst.App().ProcessRawEvent(&backend.RawFocusEvent{Focused: false})
+	inst.Frame()
+
+	st.ApplyEvent(api.Event{
+		Type: api.EventPermissionRequested,
+		Payload: api.PermissionRequestedEvent{Permissions: []api.PermissionRequest{
+			{
+				ID:         "p1",
+				ToolCallID: "t1",
+				ToolName:   "bash",
+				Action:     api.ActionExec,
+				Safety:     api.SafetyUnsafe,
+				Summary:    "run ls",
+			},
+		}},
+	})
+	waitForStatus(b, inst, func(ps *term.ProgramStatus) bool {
+		return ps != nil && ps.State == term.ProgramStateBlocked
+	})
+
+	if got := countBells(b.Output.String()); got != 0 {
+		t.Fatalf("expected no bell when Caps.Bell is false, got %d", got)
+	}
+}
+
+func TestTerminalStatusBellModes(t *testing.T) {
+	t.Run("always rings while focused", func(t *testing.T) {
+		st := testStore(t)
+		st.App.Update(func(s *uistate.AppState) { s.SetBellMode(string(api.BellModeAlways)) })
+
+		uistate.SetHeaderMeta(st.App, "1.2.3", "/w")
+		b, inst := statusBackend(t, st)
+		waitForStatus(b, inst, func(ps *term.ProgramStatus) bool { return ps != nil })
+
+		st.ApplyEvent(api.Event{
+			Type: api.EventChunk,
+			Payload: api.ChunkEvent{
+				Chunk: api.Chunk{ID: "asst-1", Content: []api.Block{{Type: api.BlockText, Text: "done"}}},
+			},
+		})
+		waitForStatus(b, inst, func(ps *term.ProgramStatus) bool {
+			return ps != nil && ps.State == term.ProgramStateWorking
+		})
+		st.ApplyEvent(api.Event{Type: api.EventCompleted, Payload: api.CompletedEvent{}})
+		waitForStatus(b, inst, func(ps *term.ProgramStatus) bool {
+			return ps != nil && ps.State == term.ProgramStateDone
+		})
+
+		if got := countBells(b.Output.String()); got != 1 {
+			t.Fatalf("expected 1 bell with cli.bell=always while focused, got %d", got)
+		}
+	})
+
+	t.Run("off suppresses while unfocused", func(t *testing.T) {
+		st := testStore(t)
+		st.App.Update(func(s *uistate.AppState) { s.SetBellMode(string(api.BellModeOff)) })
+
+		uistate.SetHeaderMeta(st.App, "1.2.3", "/w")
+		b, inst := statusBackend(t, st)
+		waitForStatus(b, inst, func(ps *term.ProgramStatus) bool { return ps != nil })
+
+		inst.App().ProcessRawEvent(&backend.RawFocusEvent{Focused: false})
+		inst.Frame()
+
+		st.ApplyEvent(api.Event{
+			Type: api.EventPermissionRequested,
+			Payload: api.PermissionRequestedEvent{Permissions: []api.PermissionRequest{
+				{
+					ID:         "p1",
+					ToolCallID: "t1",
+					ToolName:   "bash",
+					Action:     api.ActionExec,
+					Safety:     api.SafetyUnsafe,
+					Summary:    "run ls",
+				},
+			}},
+		})
+		waitForStatus(b, inst, func(ps *term.ProgramStatus) bool {
+			return ps != nil && ps.State == term.ProgramStateBlocked
+		})
+
+		if got := countBells(b.Output.String()); got != 0 {
+			t.Fatalf("expected 0 bells with cli.bell=off while unfocused, got %d", got)
+		}
+	})
 }

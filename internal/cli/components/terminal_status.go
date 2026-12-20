@@ -9,6 +9,7 @@ import (
 	kx "github.com/masterkeysrd/kite/kitex"
 	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/ui"
+	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/core/strutils"
 )
@@ -82,6 +83,9 @@ var TerminalStatus = kx.FC("TerminalStatus", func(_ kx.NoProps) kx.Node {
 	}, display, titleText, messageText, kind)
 
 	getTerm := ui.UseTerminal()
+	bell := ui.UseBell()
+	bellMode := state.UseBellMode()
+	windowFocused := ui.UseWindowFocus()
 	setProgressBar := ui.UseProgressBar()
 	setProgramResume := ui.UseProgramResume()
 	kx.UseEffect(func() {
@@ -175,6 +179,31 @@ var TerminalStatus = kx.FC("TerminalStatus", func(_ kx.NoProps) kx.Node {
 			setHeld(stateIdle)
 		}
 	}, statusHold, held())
+
+	// Ring the terminal bell once per transition into an attention-worthy or
+	// terminal state according to cli.bell (unfocused, always, or off).
+	prevDisplay := kx.UseRef(stateIdle)
+	bellModeRef := kx.UseRef(bellMode)
+	bellModeRef.Current = bellMode
+	windowFocusedRef := kx.UseRef(windowFocused)
+	windowFocusedRef.Current = windowFocused
+	kx.UseEffect(func() {
+		prev := prevDisplay.Current
+		prevDisplay.Current = display
+
+		if display == prev || (display != stateBlocked && !isHeldState(display)) {
+			return
+		}
+
+		switch api.BellMode(bellModeRef.Current) {
+		case api.BellModeAlways:
+			bell()
+		case api.BellModeUnfocused:
+			if !windowFocusedRef.Current {
+				bell()
+			}
+		}
+	}, display)
 
 	// Clear everything when the engine stops so the user's shell tab does not
 	// keep a stale TaskSmith status. OnClose also fires immediately if the

@@ -21,6 +21,7 @@ func sampleSettingsResponse() api.SettingsResponse {
 	commitProj := ""
 	tipsGlobal := true
 	iconsGlobal := api.DefaultIconsMode
+	bellGlobal := api.DefaultBellMode
 	shellGlobal := "pwsh"
 
 	return api.SettingsResponse{
@@ -33,7 +34,7 @@ func sampleSettingsResponse() api.SettingsResponse {
 				Features: map[string]bool{"mermaid": false},
 				Append:   []string{"Global instruction one."},
 			},
-			CLI:   &api.CLISettings{Tips: &tipsGlobal, Icons: &iconsGlobal},
+			CLI:   &api.CLISettings{Tips: &tipsGlobal, Icons: &iconsGlobal, Bell: &bellGlobal},
 			Shell: &api.ShellSettings{Program: &shellGlobal},
 		},
 		Project: api.Settings{
@@ -54,7 +55,7 @@ func sampleSettingsResponse() api.SettingsResponse {
 				Features: map[string]bool{"mermaid": true, "math": true},
 				Append:   []string{"Global instruction one.", "Project instruction one."},
 			},
-			CLI:   &api.CLISettings{Tips: &tipsGlobal, Icons: &iconsGlobal},
+			CLI:   &api.CLISettings{Tips: &tipsGlobal, Icons: &iconsGlobal, Bell: &bellGlobal},
 			Shell: &api.ShellSettings{Program: &shellGlobal},
 		},
 		Defaults: api.SettingsDefaults{
@@ -74,6 +75,7 @@ func sampleSettingsResponse() api.SettingsResponse {
 			},
 			TipsDefault:  true,
 			IconsDefault: api.DefaultIconsMode,
+			BellDefault:  api.DefaultBellMode,
 			ShellDefault: api.DefaultShell,
 		},
 		Paths: api.SettingsPaths{
@@ -163,6 +165,8 @@ func TestSettingsConfigEditorGeneralTabAndScopeSwitch(t *testing.T) {
 		"Interactive CLI tips",
 		"Icons",
 		"auto (nerd)",
+		"Terminal bell",
+		"unfocused",
 		"global-only",
 		"Shell",
 		"pwsh",
@@ -371,6 +375,8 @@ func TestSettingsConfigEditorPromptsAndInstructionsAndEffectiveTabs(t *testing.T
 		return strings.Contains(txt, "[4 Effective]") &&
 			strings.Contains(txt, "Icons:") &&
 			strings.Contains(txt, "auto (nerd)") &&
+			strings.Contains(txt, "Terminal bell:") &&
+			strings.Contains(txt, "unfocused") &&
 			strings.Contains(txt, "Shell:") &&
 			strings.Contains(txt, "pwsh") &&
 			strings.Contains(txt, "Prompt features") &&
@@ -444,6 +450,52 @@ func TestSettingsConfigEditorIconsCycleAndReset(t *testing.T) {
 	}
 }
 
+func TestSettingsConfigEditorBellCycleAndReset(t *testing.T) {
+	st := testStore(t)
+	rec := &settingsPatchRecorder{}
+
+	app := renderSettingsEditor(t, st, SettingsConfigEditorProps{
+		Response: sampleSettingsResponse(),
+		OnPatch:  rec.patch,
+	})
+
+	// Switch to Global scope so cli.bell is editable.
+	app.Press(key.Key{Code: 's', Text: "s"})
+	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "scope: Project · [Global]") })
+
+	// Navigate to Terminal bell row (index 4).
+	app.Press(key.Key{Code: key.KeyDown})
+	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "key: attribution.pr") })
+	app.Press(key.Key{Code: key.KeyDown})
+	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "key: cli.tips") })
+	app.Press(key.Key{Code: key.KeyDown})
+	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "key: cli.icons") })
+	app.Press(key.Key{Code: key.KeyDown})
+	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "key: cli.bell") })
+
+	// Space cycles unfocused -> always.
+	app.Press(key.Key{Code: ' ', Text: " "})
+	app.WaitFor(func(_ string) bool { return rec.count() == 1 })
+
+	p := rec.last()
+	if p.Scope != api.ScopeGlobal ||
+		p.CLI == nil ||
+		!p.CLI.Bell.Set ||
+		p.CLI.Bell.Value == nil ||
+		*p.CLI.Bell.Value != string(api.BellModeAlways) {
+		t.Fatalf("expected first bell cycle to always, got %+v", p)
+	}
+
+	// Reset cli.bell with 'r'.
+	app.Press(key.Key{Code: 'r', Text: "r"})
+	app.WaitFor(func(_ string) bool { return rec.count() == 2 })
+
+	p = rec.last()
+	if p.Scope != api.ScopeGlobal || p.CLI == nil || !p.CLI.Bell.Set || p.CLI.Bell.Value != nil {
+		t.Fatalf("unexpected cli.bell reset patch: %+v", p)
+	}
+}
+
 func TestSettingsConfigEditorShellCycleEditAndReset(t *testing.T) {
 	st := testStore(t)
 	rec := &settingsPatchRecorder{}
@@ -458,13 +510,15 @@ func TestSettingsConfigEditorShellCycleEditAndReset(t *testing.T) {
 		OnPatch:  rec.patch,
 	})
 
-	// Navigate to Shell row (index 4).
+	// Navigate to Shell row (index 5).
 	app.Press(key.Key{Code: key.KeyDown})
 	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "key: attribution.pr") })
 	app.Press(key.Key{Code: key.KeyDown})
 	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "key: cli.tips") })
 	app.Press(key.Key{Code: key.KeyDown})
 	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "key: cli.icons") })
+	app.Press(key.Key{Code: key.KeyDown})
+	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "key: cli.bell") })
 	app.Press(key.Key{Code: key.KeyDown})
 	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "key: shell.program") })
 

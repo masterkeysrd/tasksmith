@@ -224,3 +224,41 @@ func TestCLISettingsIconsApplyAndFallbackFlag(t *testing.T) {
 		t.Fatalf("expected auto+ghostty nerd without fallback flag, got %+v", st)
 	}
 }
+
+func TestCLISettingsBellLoadAndDefault(t *testing.T) {
+	testutils.SetupXDG(t, "cli-settings-bell")
+
+	if got := state.LoadBellMode(); got != api.DefaultBellMode {
+		t.Fatalf("LoadBellMode() when absent = %q, want %q", got, api.DefaultBellMode)
+	}
+
+	app := state.NewApp()
+	state.LoadCLISettings(app)
+
+	if got := app.Get().SelectBellMode(); got != api.DefaultBellMode {
+		t.Fatalf("SelectBellMode() default = %q, want %q", got, api.DefaultBellMode)
+	}
+
+	globalPath, err := workspace.GlobalSettingsPath()
+	if err != nil {
+		t.Fatalf("GlobalSettingsPath: %v", err)
+	}
+
+	if err := os.MkdirAll(filepath.Dir(globalPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(globalPath, []byte(`{"cli":{"bell":"always"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := state.LoadBellMode(); got != string(api.BellModeAlways) {
+		t.Fatalf("LoadBellMode() = %q, want always", got)
+	}
+
+	state.LoadCLISettings(app)
+
+	if got := app.Get().SelectBellMode(); got != string(api.BellModeAlways) {
+		t.Fatalf("SelectBellMode() after load = %q, want always", got)
+	}
+}

@@ -478,6 +478,7 @@ func GetSettings(rootDir string, portablePath func(string) string) (*api.Setting
 	pr := effAttr.PR
 	tips := globalSettings.CLI.TipsEnabled()
 	icons := globalSettings.CLI.IconsMode()
+	bell := globalSettings.CLI.BellMode()
 
 	return &api.SettingsResponse{
 		Global:  globalDoc,
@@ -494,6 +495,7 @@ func GetSettings(rootDir string, portablePath func(string) string) (*api.Setting
 			CLI: &api.CLISettings{
 				Tips:  &tips,
 				Icons: &icons,
+				Bell:  &bell,
 			},
 			Shell: &api.ShellSettings{
 				Program: &effShell,
@@ -505,6 +507,7 @@ func GetSettings(rootDir string, portablePath func(string) string) (*api.Setting
 			PromptFeatures:    BuiltinPromptFeatures(),
 			TipsDefault:       api.DefaultTipsEnabled,
 			IconsDefault:      api.DefaultIconsMode,
+			BellDefault:       api.DefaultBellMode,
 			ShellDefault:      api.DefaultShell,
 		},
 		Paths: api.SettingsPaths{
@@ -536,7 +539,7 @@ func UpdateSettings(rootDir string, req api.UpdateSettingsRequest) error {
 		}
 
 		if req.CLI != nil {
-			if err := applyCLIPatch(doc, req.CLI, patch.cliIcons); err != nil {
+			if err := applyCLIPatch(doc, req.CLI, patch.cliIcons, patch.cliBell); err != nil {
 				return err
 			}
 		}
@@ -564,6 +567,7 @@ type validatedSettingsPatch struct {
 	features    map[string]*bool
 	appendLines []string
 	cliIcons    string
+	cliBell     string
 	shellVal    string
 }
 
@@ -623,6 +627,22 @@ func validateSettingsUpdate(
 			}
 
 			out.cliIcons = norm
+		}
+
+		if req.CLI.Bell.Set && req.CLI.Bell.Value != nil {
+			norm := strings.ToLower(strings.TrimSpace(*req.CLI.Bell.Value))
+			if !api.BellMode(norm).Valid() {
+				return out, errs.E(
+					errs.Invalid,
+					api.ErrCodeBadRequest,
+					fmt.Sprintf(
+						"invalid cli.bell %q: expected unfocused, always, or off",
+						*req.CLI.Bell.Value,
+					),
+				)
+			}
+
+			out.cliBell = norm
 		}
 	}
 
@@ -758,7 +778,12 @@ func applyPromptsPatch(
 	})
 }
 
-func applyCLIPatch(doc map[string]json.RawMessage, patch *api.CLIPatch, normalizedIcons string) error {
+func applyCLIPatch(
+	doc map[string]json.RawMessage,
+	patch *api.CLIPatch,
+	normalizedIcons string,
+	normalizedBell string,
+) error {
 	return updateJSONSection(doc, "cli", func(sec map[string]json.RawMessage) error {
 		if patch.Tips.Set {
 			if patch.Tips.Value == nil {
@@ -783,6 +808,19 @@ func applyCLIPatch(doc map[string]json.RawMessage, patch *api.CLIPatch, normaliz
 				}
 
 				sec["icons"] = raw
+			}
+		}
+
+		if patch.Bell.Set {
+			if patch.Bell.Value == nil {
+				delete(sec, "bell")
+			} else {
+				raw, err := fsutils.MarshalRawJSON(normalizedBell)
+				if err != nil {
+					return fmt.Errorf("workspace: marshal cli.bell: %w", err)
+				}
+
+				sec["bell"] = raw
 			}
 		}
 

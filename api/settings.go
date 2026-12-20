@@ -12,6 +12,29 @@ const DefaultTipsEnabled = true
 // global settings.json.
 const DefaultIconsMode = "auto"
 
+// DefaultBellMode is the built-in default for cli.bell when unset in
+// global settings.json.
+const DefaultBellMode = "unfocused"
+
+// BellMode configures terminal bell alerts in the CLI.
+type BellMode string
+
+const (
+	BellModeUnfocused BellMode = "unfocused"
+	BellModeAlways    BellMode = "always"
+	BellModeOff       BellMode = "off"
+)
+
+// Valid reports whether m is a supported terminal bell mode.
+func (m BellMode) Valid() bool {
+	switch m {
+	case BellModeUnfocused, BellModeAlways, BellModeOff:
+		return true
+	default:
+		return false
+	}
+}
+
 // IconMode configures icon rendering in the CLI.
 type IconMode string
 
@@ -69,6 +92,7 @@ type SettingsDefaults struct {
 	PromptFeatures    []PromptFeatureInfo `json:"prompt_features"`
 	TipsDefault       bool                `json:"tips_default"`
 	IconsDefault      string              `json:"icons_default"`
+	BellDefault       string              `json:"bell_default"`
 	ShellDefault      string              `json:"shell_default"`
 }
 
@@ -101,6 +125,7 @@ func (r SettingsResponse) Clone() SettingsResponse {
 			PromptFeatures:    slices.Clone(r.Defaults.PromptFeatures),
 			TipsDefault:       r.Defaults.TipsDefault,
 			IconsDefault:      r.Defaults.IconsDefault,
+			BellDefault:       r.Defaults.BellDefault,
 			ShellDefault:      r.Defaults.ShellDefault,
 		},
 		Paths: r.Paths,
@@ -129,6 +154,7 @@ type PromptsPatch struct {
 type CLIPatch struct {
 	Tips  PatchValue[bool]   `json:"tips,omitzero"`
 	Icons PatchValue[string] `json:"icons,omitzero"`
+	Bell  PatchValue[string] `json:"bell,omitzero"`
 }
 
 // ShellPatch describes partial updates to a scope's "shell" object.

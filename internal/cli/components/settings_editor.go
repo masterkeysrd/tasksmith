@@ -143,6 +143,7 @@ var SettingsGeneralPage = kx.FC("SettingsGeneralPage", func(p settingsPageData) 
 
 	tipsItem := buildTipsItem(p.Response, p.Ctx.Scope, submitPatch)
 	iconsItem := buildIconsItem(p.Response, p.Ctx.Scope, p.ResolvedIconMode, submitPatch)
+	bellItem := buildBellItem(p.Response, p.Ctx.Scope, submitPatch)
 	shellItem := buildShellItem(p.Doc, p.Response, p.Ctx, submitPatch)
 
 	return renderWithScopeHeader(
@@ -153,10 +154,17 @@ var SettingsGeneralPage = kx.FC("SettingsGeneralPage", func(p settingsPageData) 
 			HeaderLabel:     "Setting",
 			HeaderEffective: "Effective",
 			HeaderOverride:  p.Ctx.ScopeTitle + " override",
-			Items:           []uicomponents.SettingItem{commitItem, prItem, tipsItem, iconsItem, shellItem},
-			Width:           p.Ctx.Width,
-			OnSwitchScope:   p.Ctx.SwitchScope,
-			OnClearError:    p.OnClearError,
+			Items: []uicomponents.SettingItem{
+				commitItem,
+				prItem,
+				tipsItem,
+				iconsItem,
+				bellItem,
+				shellItem,
+			},
+			Width:         p.Ctx.Width,
+			OnSwitchScope: p.Ctx.SwitchScope,
+			OnClearError:  p.OnClearError,
 		}),
 	)
 })
@@ -497,6 +505,76 @@ func nextIconMode(current string) string {
 	return order[0]
 }
 
+func buildBellItem(
+	resp api.SettingsResponse,
+	scope api.PermissionScope,
+	submitPatch func(api.UpdateSettingsRequest),
+) uicomponents.SettingItem {
+	effMode := resp.Effective.CLI.BellMode()
+	effTone := bellTone(effMode)
+
+	overCell := "default (unfocused)"
+	if scope != api.ScopeGlobal {
+		overCell = "global-only (press s)"
+	} else if resp.Global.CLI != nil && resp.Global.CLI.Bell != nil {
+		overCell = *resp.Global.CLI.Bell
+	}
+
+	var lockedReason string
+	if scope != api.ScopeGlobal {
+		lockedReason = "global-only (press s to switch to Global)"
+	}
+
+	return uicomponents.SettingItem{
+		ID:            "bell",
+		Label:         "Terminal bell",
+		Description:   "Ring terminal bell on blocked, done, or error (unfocused, always, or off).",
+		Key:           "cli.bell",
+		Effective:     effMode,
+		EffectiveTone: effTone,
+		Override:      overCell,
+		Preview:       "effective: " + effMode,
+		LockedReason:  lockedReason,
+		OnToggle: func() {
+			next := nextBellMode(effMode)
+			submitPatch(api.UpdateSettingsRequest{
+				Scope: api.ScopeGlobal,
+				CLI:   &api.CLIPatch{Bell: api.PatchSet(next)},
+			})
+		},
+		OnReset: func() {
+			submitPatch(api.UpdateSettingsRequest{
+				Scope: api.ScopeGlobal,
+				CLI:   &api.CLIPatch{Bell: api.PatchReset[string]()},
+			})
+		},
+	}
+}
+
+func bellTone(mode string) uicomponents.Tone {
+	if mode == string(api.BellModeOff) {
+		return uicomponents.ToneMuted
+	}
+
+	return uicomponents.ToneSuccess
+}
+
+func nextBellMode(current string) string {
+	order := []string{
+		string(api.BellModeUnfocused),
+		string(api.BellModeAlways),
+		string(api.BellModeOff),
+	}
+
+	for i, mode := range order {
+		if strings.EqualFold(strings.TrimSpace(current), mode) {
+			return order[(i+1)%len(order)]
+		}
+	}
+
+	return order[0]
+}
+
 func buildShellItem(
 	doc api.Settings,
 	resp api.SettingsResponse,
@@ -799,6 +877,11 @@ func resolvedSettingsSections(resp api.SettingsResponse, resolvedMode icon.Mode)
 			Rows: []uicomponents.SectionRow{
 				{Key: "Interactive tips:", Value: tipsVal, Tone: tipsTone},
 				{Key: "Icons:", Value: iconsVal, Tone: iconsTone},
+				{
+					Key:   "Terminal bell:",
+					Value: resp.Effective.CLI.BellMode(),
+					Tone:  bellTone(resp.Effective.CLI.BellMode()),
+				},
 			},
 		},
 		{

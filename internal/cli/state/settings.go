@@ -54,6 +54,7 @@ func loadCLISettingsDoc() *api.CLISettings {
 func LoadCLISettings(appStore *kites.Store[AppState]) {
 	cliCfg := loadCLISettingsDoc()
 	appStore.Update(kites.Bind((*AppState).SetTipsEnabled, cliCfg.TipsEnabled()))
+	appStore.Update(kites.Bind((*AppState).SetBellMode, cliCfg.BellMode()))
 	ApplyIconMode(appStore, cliCfg.IconsMode())
 }
 
@@ -67,6 +68,12 @@ func LoadTipsEnabled() bool {
 // defaulting to "auto" when the file or field is absent or cannot be parsed.
 func LoadIconsMode() string {
 	return loadCLISettingsDoc().IconsMode()
+}
+
+// LoadBellMode reads cli.bell from $XDG_CONFIG_HOME/tasksmith/settings.json,
+// defaulting to "unfocused" when the file or field is absent or cannot be parsed.
+func LoadBellMode() string {
+	return loadCLISettingsDoc().BellMode()
 }
 
 // ApplyIconMode resolves configured ("auto", "nerd", "unicode", or "ascii"),

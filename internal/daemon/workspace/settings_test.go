@@ -932,3 +932,92 @@ func TestSettingsCLIIconsPersistenceValidationAndPruning(t *testing.T) {
 		t.Fatalf("UpdateSettings(project cli.icons) err = %v, want errs.Invalid", err)
 	}
 }
+
+func TestSettingsCLIBellPersistenceValidationAndPruning(t *testing.T) {
+	testutils.SetupXDG(t, "settings-cli-bell")
+
+	rootDir := t.TempDir()
+
+	globalPath, err := workspace.GlobalSettingsPath()
+	if err != nil {
+		t.Fatalf("GlobalSettingsPath: %v", err)
+	}
+
+	if err := os.MkdirAll(filepath.Dir(globalPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	seed := `{"cli":{"tips":false,"extraCLI":1}}` + "\n"
+	if err := os.WriteFile(globalPath, []byte(seed), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := workspace.UpdateSettings(rootDir, api.UpdateSettingsRequest{
+		Scope: api.ScopeGlobal,
+		CLI:   &api.CLIPatch{Bell: api.PatchSet("ALWAYS")},
+	}); err != nil {
+		t.Fatalf("UpdateSettings cli.bell: %v", err)
+	}
+
+	resp, err := workspace.GetSettings(rootDir, nil)
+	if err != nil {
+		t.Fatalf("GetSettings: %v", err)
+	}
+
+	if resp.Effective.CLI.BellMode() != string(api.BellModeAlways) {
+		t.Fatalf("effective cli.bell = %q, want always", resp.Effective.CLI.BellMode())
+	}
+
+	if resp.Defaults.BellDefault != api.DefaultBellMode {
+		t.Fatalf("defaults.bell_default = %q, want %q", resp.Defaults.BellDefault, api.DefaultBellMode)
+	}
+
+	raw, err := os.ReadFile(globalPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	content := string(raw)
+	if !strings.Contains(content, `"bell": "always"`) ||
+		!strings.Contains(content, `"tips": false`) ||
+		!strings.Contains(content, `"extraCLI": 1`) {
+		t.Fatalf("unexpected settings.json after cli.bell patch:\n%s", content)
+	}
+
+	// Reset cli.bell removes only "bell" while preserving sibling keys.
+	if err := workspace.UpdateSettings(rootDir, api.UpdateSettingsRequest{
+		Scope: api.ScopeGlobal,
+		CLI:   &api.CLIPatch{Bell: api.PatchReset[string]()},
+	}); err != nil {
+		t.Fatalf("UpdateSettings cli.bell reset: %v", err)
+	}
+
+	raw, err = os.ReadFile(globalPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	content = string(raw)
+	if strings.Contains(content, `"bell"`) || !strings.Contains(content, `"tips": false`) {
+		t.Fatalf("expected cli.bell pruned and sibling preserved:\n%s", content)
+	}
+
+	// Invalid values and project-scope patches are rejected.
+	for _, bad := range []string{"", "bogus", "loud"} {
+		err := workspace.UpdateSettings(rootDir, api.UpdateSettingsRequest{
+			Scope: api.ScopeGlobal,
+			CLI:   &api.CLIPatch{Bell: api.PatchSet(bad)},
+		})
+		if err == nil || !errs.IsKind(err, errs.Invalid) {
+			t.Fatalf("UpdateSettings(cli.bell=%q) err = %v, want errs.Invalid", bad, err)
+		}
+	}
+
+	err = workspace.UpdateSettings(rootDir, api.UpdateSettingsRequest{
+		Scope: api.ScopeProject,
+		CLI:   &api.CLIPatch{Bell: api.PatchSet("off")},
+	})
+	if err == nil || !errs.IsKind(err, errs.Invalid) {
+		t.Fatalf("UpdateSettings(project cli.bell) err = %v, want errs.Invalid", err)
+	}
+}
