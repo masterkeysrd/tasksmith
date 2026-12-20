@@ -6,7 +6,7 @@ import (
 
 	kx "github.com/masterkeysrd/kite/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/cli/state"
+	"github.com/masterkeysrd/tasksmith/internal/ui/state"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 )
 

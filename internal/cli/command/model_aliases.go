@@ -7,8 +7,8 @@ import (
 	kx "github.com/masterkeysrd/kite/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
-	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
-	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
+	"github.com/masterkeysrd/tasksmith/internal/ui/controller"
+	"github.com/masterkeysrd/tasksmith/internal/ui/queries"
 )
 
 type ModelAliasEditorSlotProps struct {

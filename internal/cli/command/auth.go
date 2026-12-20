@@ -12,10 +12,10 @@ import (
 	kx "github.com/masterkeysrd/kite/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
-	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
-	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
+	"github.com/masterkeysrd/tasksmith/internal/ui/controller"
+	uistate "github.com/masterkeysrd/tasksmith/internal/ui/state"
 )
 
 func (r *Registry) registerAuthCommands() {

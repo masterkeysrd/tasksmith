@@ -12,12 +12,12 @@ import (
 	kx "github.com/masterkeysrd/kite/kitex"
 	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
-	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
-	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/core/tokenizer"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
+	"github.com/masterkeysrd/tasksmith/internal/ui/controller"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
+	"github.com/masterkeysrd/tasksmith/internal/ui/queries"
+	"github.com/masterkeysrd/tasksmith/internal/ui/state"
 )
 
 func (r *Registry) registerRuleCommands() {

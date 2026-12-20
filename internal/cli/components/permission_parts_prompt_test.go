@@ -7,9 +7,9 @@ import (
 
 	"github.com/masterkeysrd/kite/core/key"
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/permissions"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
+	"github.com/masterkeysrd/tasksmith/internal/ui/controller"
 )
 
 func perPartRequest() api.PermissionRequest {

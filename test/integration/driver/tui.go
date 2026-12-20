@@ -6,8 +6,8 @@ import (
 
 	kx "github.com/masterkeysrd/kite/kitex"
 	"github.com/masterkeysrd/tasksmith/internal/cli"
-	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
+	"github.com/masterkeysrd/tasksmith/internal/ui/controller"
 )
 
 type TUI struct{ d *Driver }

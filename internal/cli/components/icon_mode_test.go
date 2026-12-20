@@ -7,10 +7,10 @@ import (
 
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
-	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components/icon"
+	"github.com/masterkeysrd/tasksmith/internal/ui/state"
 )
 
 func TestCLISettingsIconsApplyAndFallbackFlag(t *testing.T) {

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
+	"github.com/masterkeysrd/tasksmith/internal/ui/controller"
 
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"

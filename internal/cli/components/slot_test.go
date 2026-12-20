@@ -7,9 +7,9 @@ import (
 	"github.com/masterkeysrd/kite/kites"
 	kx "github.com/masterkeysrd/kite/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
-	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
+	"github.com/masterkeysrd/tasksmith/internal/ui/controller"
+	"github.com/masterkeysrd/tasksmith/internal/ui/state"
 )
 
 func TestSlotRender(t *testing.T) {

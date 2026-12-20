@@ -15,10 +15,10 @@ import (
 	"github.com/masterkeysrd/kite/kites"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
-	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
-	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
+	"github.com/masterkeysrd/tasksmith/internal/ui/controller"
+	"github.com/masterkeysrd/tasksmith/internal/ui/state"
 )
 
 // authFixture serves the provider-auth endpoints over a fake transport so the

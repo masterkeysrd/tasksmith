@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/kite/kites"
-	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
+	"github.com/masterkeysrd/tasksmith/internal/ui/controller"
 )
 
 // mcpAuthState is the observable state of one interactive authorization. It lives in

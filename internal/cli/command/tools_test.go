@@ -9,10 +9,10 @@ import (
 
 	"github.com/masterkeysrd/kite/core/key"
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
-	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
+	"github.com/masterkeysrd/tasksmith/internal/ui/queries"
+	"github.com/masterkeysrd/tasksmith/internal/ui/state"
 )
 
 func TestToolsCommandArgsValidation(t *testing.T) {

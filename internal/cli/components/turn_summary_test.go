@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/cli/state"
+	"github.com/masterkeysrd/tasksmith/internal/ui/state"
 )
 
 func TestFormatTurnSummary(t *testing.T) {

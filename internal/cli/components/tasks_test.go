@@ -6,7 +6,7 @@ import (
 
 	"github.com/masterkeysrd/kite/kites"
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/cli/state"
+	"github.com/masterkeysrd/tasksmith/internal/ui/state"
 )
 
 func TestTasksComponent(t *testing.T) {

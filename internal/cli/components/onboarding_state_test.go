@@ -3,7 +3,7 @@ package components
 import (
 	"testing"
 
-	"github.com/masterkeysrd/tasksmith/internal/cli/state"
+	"github.com/masterkeysrd/tasksmith/internal/ui/state"
 
 	"github.com/masterkeysrd/tasksmith/api"
 )

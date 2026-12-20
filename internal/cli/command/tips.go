@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
+	"github.com/masterkeysrd/tasksmith/internal/ui/state"
 )
 
 var tipsArgCandidates = []autocomplete.Candidate{

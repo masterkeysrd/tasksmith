@@ -5,8 +5,8 @@ import (
 
 	"github.com/masterkeysrd/kite/kites"
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components/icon"
+	"github.com/masterkeysrd/tasksmith/internal/ui/state"
 )
 
 // ApplyIconMode resolves configured ("auto", "nerd", "unicode", or "ascii"),

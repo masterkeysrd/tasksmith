@@ -15,9 +15,9 @@ import (
 	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
-	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
-	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
+	"github.com/masterkeysrd/tasksmith/internal/ui/controller"
+	uistate "github.com/masterkeysrd/tasksmith/internal/ui/state"
 )
 
 func renderNode(t *testing.T, st *controller.Controller, node kx.Node) string {

@@ -11,8 +11,8 @@ import (
 	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
-	"github.com/masterkeysrd/tasksmith/internal/cli/state"
+	"github.com/masterkeysrd/tasksmith/internal/ui/queries"
+	"github.com/masterkeysrd/tasksmith/internal/ui/state"
 )
 
 func TestRulesCommandArgsValidation(t *testing.T) {

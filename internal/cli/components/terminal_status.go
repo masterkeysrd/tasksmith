@@ -10,8 +10,8 @@ import (
 	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/core/strutils"
+	"github.com/masterkeysrd/tasksmith/internal/ui/state"
 )
 
 // TerminalStatus is a headless component that mirrors the session's live state

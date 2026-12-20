@@ -10,8 +10,8 @@ import (
 	kx "github.com/masterkeysrd/kite/kitex"
 	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
-	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
+	"github.com/masterkeysrd/tasksmith/internal/ui/controller"
+	uistate "github.com/masterkeysrd/tasksmith/internal/ui/state"
 
 	"github.com/masterkeysrd/kite/term/ui"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"

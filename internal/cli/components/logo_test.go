@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
+	"github.com/masterkeysrd/tasksmith/internal/ui/controller"
 
 	"github.com/masterkeysrd/kite/core/key"
 	kx "github.com/masterkeysrd/kite/kitex"
