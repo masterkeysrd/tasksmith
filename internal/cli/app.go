@@ -16,10 +16,10 @@ import (
 	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/kite/wind"
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/cli/command"
-	"github.com/masterkeysrd/tasksmith/internal/cli/components"
+	"github.com/masterkeysrd/tasksmith/internal/tui/command"
+	uicomponents "github.com/masterkeysrd/tasksmith/internal/tui/components"
+	"github.com/masterkeysrd/tasksmith/internal/tui/views"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
-	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/controller"
 	"github.com/masterkeysrd/tasksmith/internal/ui/state"
 )
