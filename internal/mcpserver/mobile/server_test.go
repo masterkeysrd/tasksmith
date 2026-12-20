@@ -20,6 +20,7 @@ type fake struct {
 	sims     []driver.Simulator
 	shutdown []string
 	headless bool
+	tree     *driver.Node
 }
 
 func (*fake) Platform() string { return "android" }
@@ -55,7 +56,11 @@ func (f *fake) Shutdown(_ context.Context, id string) error {
 
 func (*fake) ForegroundApp(context.Context, string) (string, error) { return "app.test", nil }
 
-func (*fake) ReadTree(context.Context, string) (*driver.Node, driver.ScreenSize, error) {
+func (f *fake) ReadTree(context.Context, string) (*driver.Node, driver.ScreenSize, error) {
+	if f.tree != nil {
+		return f.tree, screen(), nil
+	}
+
 	root := &driver.Node{
 		Role:    "group",
 		Visible: true,
@@ -376,5 +381,40 @@ func TestFlags(t *testing.T) {
 		if err := mobile.Run(t.Context(), []string{flag}, nil); err == nil {
 			t.Fatal(flag)
 		}
+	}
+}
+
+func TestReadScreenSkipsWrapperDepthAndReportsEmpty(t *testing.T) {
+	// 20 nested non-interactive wrapper groups should not exhaust default depth=15.
+	deep := &driver.Node{
+		Role:        "button",
+		Label:       "Sign In",
+		Visible:     true,
+		Interactive: true,
+		Enabled:     true,
+	}
+
+	for range 20 {
+		deep = &driver.Node{
+			Role:     "group",
+			Visible:  true,
+			Children: []*driver.Node{deep},
+		}
+	}
+
+	drv := &fake{tree: deep}
+	f := start(t, drv)
+
+	got := f.call("read_screen", object{"filter": "interactive"}, false)
+	if !strings.Contains(got, `button "Sign In"`) {
+		t.Fatalf("expected Sign In through wrapper groups, got %q", got)
+	}
+
+	// Empty filtered output returns an explicit message instead of blank content.
+	drv.tree = &driver.Node{Role: "group", Visible: true}
+
+	empty := f.call("read_screen", object{"filter": "interactive"}, false)
+	if !strings.Contains(empty, "no matching elements") {
+		t.Fatalf("expected empty-result message, got %q", empty)
 	}
 }

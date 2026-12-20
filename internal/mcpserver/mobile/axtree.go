@@ -151,12 +151,16 @@ func (m *mobile) tree(ctx context.Context, in readScreenInput, query string) (*m
 	var b strings.Builder
 	chars := 0
 	depth := cmp.Or(in.Depth, 15)
-	var visit func(*driver.Node, []int, int, int)
-	visit = func(n *driver.Node, path []int, level, indent int) {
-		if level > depth ||
-			chars > textLimit ||
-			(query != "" &&
-				len(d.refs) >= 20) {
+	depthTruncated := false
+
+	var visit func(*driver.Node, []int, int)
+	visit = func(n *driver.Node, path []int, indent int) {
+		if chars > textLimit || (query != "" && len(d.refs) >= 20) {
+			return
+		}
+
+		if query == "" && indent > depth {
+			depthTruncated = true
 			return
 		}
 
@@ -180,13 +184,19 @@ func (m *mobile) tree(ctx context.Context, in readScreenInput, query string) (*m
 		}
 
 		for i, child := range n.Children {
-			visit(child, append(path, i), level+1, indent)
+			visit(child, append(path, i), indent)
 		}
 	}
-	visit(root, scope.path, 0, 0)
+	visit(root, scope.path, 0)
 
 	text := strings.TrimSuffix(b.String(), "\n")
-	if utf8.RuneCountInString(text) > textLimit {
+	if text == "" {
+		if depthTruncated {
+			text = fmt.Sprintf("(no matching elements within depth %d; pass a higher depth or filter=\"all\")", depth)
+		} else {
+			text = "(no matching elements)"
+		}
+	} else if utf8.RuneCountInString(text) > textLimit {
 		text = string([]rune(text)[:textLimit-len(notice)]) + notice
 	}
 
