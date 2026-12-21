@@ -4,8 +4,15 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/masterkeysrd/kite/core/mouse"
 	"github.com/masterkeysrd/kite/kites"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/backend"
+	"github.com/masterkeysrd/kite/term/backend/headless"
+	"github.com/masterkeysrd/kite/term/termtest"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/ui/controller"
 	"github.com/masterkeysrd/tasksmith/internal/ui/state"
 )
 
@@ -214,4 +221,71 @@ func TestTaskCompletedTimelineRendering(t *testing.T) {
 			t.Fatalf("non-shell task should not render command subline:\n%s", got)
 		}
 	})
+}
+
+func TestTasksBarClickOpensViews(t *testing.T) {
+	st := testStore(t)
+	st.Session.Update(kites.Bind((*state.SessionState).UpsertTask, api.Task{
+		ID:      "t-1",
+		Command: "sleep 10",
+		Status:  api.TaskStatusRunning,
+	}))
+	st.Session.Update(func(s *state.SessionState) {
+		s.Subagents = []api.Session{{
+			ID:     "sub-1",
+			Title:  "Audit code",
+			Status: api.StatusGenerating,
+			Config: api.SessionConfig{Agent: "explore"},
+		}}
+	})
+
+	var openedSubs, openedTasks int
+
+	b := headless.New(100, 10)
+	app := term.New(b)
+	env := termtest.Bind(t, app, b)
+	root := ui.CreateRoot(app.Document().Body())
+	t.Cleanup(root.Unmount)
+
+	root.Render(controller.Provider(st, TasksActionsCtx.Provider(TasksActions{
+		OnOpenSubagents: func() { openedSubs++ },
+		OnOpenTasks:     func() { openedTasks++ },
+	}, Tasks())))
+	env.Flush()
+
+	clickLine := func(needle string) {
+		rowY := -1
+
+		for y, line := range strings.Split(env.DumpText(), "\n") {
+			if strings.Contains(line, needle) {
+				rowY = y
+				break
+			}
+		}
+
+		if rowY < 0 {
+			t.Fatalf("missing %q in:\n%s", needle, env.DumpText())
+		}
+
+		app.ProcessRawEvent(&backend.RawMouseEvent{
+			X:      4,
+			Y:      rowY,
+			Button: mouse.ButtonLeft,
+			Action: mouse.ActionDown,
+		})
+		app.ProcessRawEvent(&backend.RawMouseEvent{
+			X:      4,
+			Y:      rowY,
+			Button: mouse.ButtonLeft,
+			Action: mouse.ActionUp,
+		})
+		env.Flush()
+	}
+
+	clickLine("Audit code")
+	clickLine("sleep 10")
+
+	if openedSubs != 1 || openedTasks != 1 {
+		t.Fatalf("openedSubs=%d openedTasks=%d, want (1, 1)", openedSubs, openedTasks)
+	}
 }

@@ -4,11 +4,13 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/masterkeysrd/kite/core/event"
 	kx "github.com/masterkeysrd/kite/kitex"
 	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/tui/styles"
+	"github.com/masterkeysrd/tasksmith/internal/ui/controller"
 	"github.com/masterkeysrd/tasksmith/internal/ui/state"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
@@ -34,7 +36,8 @@ func NewQueueStyles(s *theme.Scheme) QueueStyles {
 		Row: c.Row.
 			Display(style.DisplayFlex).
 			Width(style.Pct(100)).
-			Foreground(s.Color.Transcript.QueuedText),
+			Foreground(s.Color.Transcript.QueuedText).
+			Hover(style.S().Background(styles.HoverBackground(s))),
 		Prefix: text.
 			Bold(true).
 			WhiteSpace(style.WhiteSpaceNoWrap).
@@ -46,7 +49,8 @@ func NewQueueStyles(s *theme.Scheme) QueueStyles {
 }
 
 type QueueRowProps struct {
-	Item api.QueueItem
+	Item     api.QueueItem
+	OnRecall func()
 }
 
 var QueueRow = kx.FC("QueueRow", func(props QueueRowProps) kx.Node {
@@ -65,6 +69,11 @@ var QueueRow = kx.FC("QueueRow", func(props QueueRowProps) kx.Node {
 		ui.BoxProps{
 			Style: sheet.Row,
 			Key:   item.ID,
+			OnClick: func(ev *event.MouseEvent) {
+				if ev.Button == event.ButtonLeft && props.OnRecall != nil {
+					props.OnRecall()
+				}
+			},
 		},
 		ui.Span.Style(sheet.Prefix, kx.Text(prefix)),
 		kx.If(txt != "", func() kx.Node {
@@ -79,6 +88,7 @@ var QueueRow = kx.FC("QueueRow", func(props QueueRowProps) kx.Node {
 // Queue renders the list of queued user messages and commands pending execution.
 var Queue = kx.FC("Queue", func(_ kx.NoProps) kx.Node {
 	sheet := styles.Use(NewQueueStyles)
+	st := controller.Use()
 	items := state.UseStream(state.StreamState.SelectQueue)
 
 	visible := filterVisibleQueueItems(items)
@@ -86,12 +96,31 @@ var Queue = kx.FC("Queue", func(_ kx.NoProps) kx.Node {
 		return nil
 	}
 
-	return ui.Box.Style(
-		sheet.Container,
+	recall := func() {
+		if st != nil {
+			st.RecallQueuedItems()
+		}
+	}
+
+	onMouseDown, onMouseMove, onMouseUp := useKeepComposerFocus(false)
+
+	return ui.Box(
+		ui.BoxProps{
+			Style:       sheet.Container,
+			OnMouseDown: onMouseDown,
+			OnMouseMove: onMouseMove,
+			OnMouseUp:   onMouseUp,
+		},
 		kx.Map(visible, func(item api.QueueItem, _ int) kx.Node {
-			return QueueRow.Props(QueueRowProps{Item: item})
+			return QueueRow.Props(QueueRowProps{Item: item, OnRecall: recall})
 		}),
-		ui.Span.Style(sheet.Hint, kx.Text("↑ edit queued")),
+		ui.Box(ui.BoxProps{
+			OnClick: func(ev *event.MouseEvent) {
+				if ev.Button == event.ButtonLeft {
+					recall()
+				}
+			},
+		}, ui.Span.Style(sheet.Hint, kx.Text("↑ edit queued"))),
 	)
 })
 

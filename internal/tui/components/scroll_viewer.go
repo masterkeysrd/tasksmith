@@ -36,7 +36,18 @@ func NewScrollViewerStyles(s *theme.Scheme) ScrollViewerStyles {
 		Viewport: style.S().
 			Width(style.Pct(100)).
 			OverflowY(style.OverflowAuto).
-			ScrollbarY(true),
+			Scrollbar(StyledScrollbar(s)),
+	}
+}
+
+// StyledScrollbar returns a theme-matched vertical scrollbar configuration.
+func StyledScrollbar(s *theme.Scheme) style.Scrollbar {
+	return style.Scrollbar{
+		Y:                style.Some(true),
+		TrackColor:       style.Some(s.Color.Border.Subtle),
+		ThumbColor:       style.Some(s.Color.Border.Default),
+		ThumbHoverColor:  style.Some(s.Color.Text.Secondary),
+		ThumbActiveColor: style.Some(s.Color.Icon.Primary),
 	}
 }
 
@@ -181,8 +192,11 @@ type ScrollOptions struct {
 	RefOnly bool
 	// OnFollowChange is called whenever tail-following pauses or resumes.
 	OnFollowChange func(following bool)
-	ExtraDeps      []any
-	OnChange       func(pos int)
+	// OnLinesBelowChange is called when the count of lines below the viewport
+	// changes while detached from the bottom.
+	OnLinesBelowChange func(linesBelow int)
+	ExtraDeps          []any
+	OnChange           func(pos int)
 }
 
 // ScrollState exposes the element ref, current offset, and key/scroll handlers returned by [UseScroll].
@@ -194,6 +208,7 @@ type ScrollState struct {
 	Reset        func()
 	Follow       func()
 	JumpToBottom func()
+	LinesBelow   func() int
 	HandleKey    func(input string, k event.KeyEvent) bool
 	OnScroll     func(*event.ScrollEvent)
 }
@@ -211,6 +226,7 @@ func UseScroll(opts ScrollOptions) ScrollState {
 	_, setAutoScrollState := kx.UseState(opts.FollowTail)
 	posRef := kx.UseRef(initialPos)
 	autoScrollRef := kx.UseRef(opts.FollowTail)
+	lastLinesBelowRef := kx.UseRef(0)
 	boxRef := kx.UseRef[dom.Element](nil)
 
 	maxScroll := func() int {
@@ -219,9 +235,28 @@ func UseScroll(opts ScrollOptions) ScrollState {
 			return 0
 		}
 
-		_, bottom := dom.LayoutOf(el).MaxScroll(el)
+		return max(0, int(el.ScrollHeight()-el.ClientHeight()))
+	}
 
-		return int(bottom)
+	linesBelow := func() int {
+		return max(0, maxScroll()-posRef.Current)
+	}
+
+	notifyLinesBelow := func() {
+		if opts.OnLinesBelowChange == nil {
+			return
+		}
+
+		next := 0
+		if !autoScrollRef.Current {
+			next = linesBelow()
+		}
+
+		if next == lastLinesBelowRef.Current {
+			return
+		}
+		lastLinesBelowRef.Current = next
+		opts.OnLinesBelowChange(next)
 	}
 
 	setAutoScroll := func(next bool) {
@@ -237,6 +272,8 @@ func UseScroll(opts ScrollOptions) ScrollState {
 		if opts.OnFollowChange != nil {
 			opts.OnFollowChange(next)
 		}
+
+		notifyLinesBelow()
 	}
 
 	setPos := func(next int) {
@@ -294,11 +331,13 @@ func UseScroll(opts ScrollOptions) ScrollState {
 		}
 
 		setPos(next)
+		notifyLinesBelow()
 	}
 
 	reset := func() {
 		setAutoScroll(opts.FollowTail)
 		posRef.Current = 0
+		lastLinesBelowRef.Current = 0
 
 		if !opts.RefOnly {
 			setPosState(0)
@@ -307,7 +346,12 @@ func UseScroll(opts ScrollOptions) ScrollState {
 
 	follow := func() {
 		el := boxRef.Current
-		if el == nil || !autoScrollRef.Current {
+		if el == nil {
+			return
+		}
+
+		if !autoScrollRef.Current {
+			notifyLinesBelow()
 			return
 		}
 
@@ -337,6 +381,7 @@ func UseScroll(opts ScrollOptions) ScrollState {
 		}
 
 		setPos(next)
+		notifyLinesBelow()
 	}
 
 	handleKey := func(input string, k event.KeyEvent) bool {
@@ -393,6 +438,7 @@ func UseScroll(opts ScrollOptions) ScrollState {
 		Reset:        reset,
 		Follow:       follow,
 		JumpToBottom: jumpToBottom,
+		LinesBelow:   linesBelow,
 		HandleKey:    handleKey,
 		OnScroll:     onScroll,
 	}

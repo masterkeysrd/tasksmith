@@ -7,10 +7,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/masterkeysrd/kite/core/dom"
 	"github.com/masterkeysrd/kite/core/event"
 	"github.com/masterkeysrd/kite/core/key"
 	"github.com/masterkeysrd/kite/kites"
 	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term/element"
 	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/kite/trail"
@@ -22,6 +24,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
 	"github.com/masterkeysrd/tasksmith/internal/ui/controller"
 	"github.com/masterkeysrd/tasksmith/internal/ui/state"
+	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
 // CtrlCTimeout is the duration before the Ctrl+C confirmation resets.
@@ -183,8 +186,20 @@ var ReplShell = kx.FC("ReplShell", func(props shellProps) kx.Node {
 		return command.CompletionViews(mode)
 	}, mode)
 
+	doc := ui.UseDocument()
+	composerRef := kx.UseRef[dom.Element](nil)
+
 	trail.UseInput(func(_ string, k event.KeyEvent) {
 		if isCtrlC(k) {
+			if text := selectedCopyText(doc(), composerRef.Current); text != "" {
+				st.App.Update(func(s *state.AppState) {
+					s.CtrlCPending = false
+					s.SetCopyNotice(components.FormatCopyNotice(text))
+				})
+
+				return
+			}
+
 			if st.App.Get().CtrlCPending {
 				exitApp()
 			} else {
@@ -218,7 +233,15 @@ var ReplShell = kx.FC("ReplShell", func(props shellProps) kx.Node {
 		transcriptNode = components.ScrollTranscript()
 	}
 
-	return ui.Box.Style(
+	composerHold, _ := kx.UseStateFunc(func() *kites.Store[bool] {
+		return kites.Create(false)
+	})
+	composerFocus := components.ComposerFocus{
+		Ref:  composerRef,
+		Hold: composerHold(),
+	}
+
+	return theme.ThemeProvider(components.ComposerFocusRefCtx.Provider(composerFocus, ui.Box.Style(
 		rootStyle,
 		transcriptNode,
 		components.Queue(),
@@ -227,6 +250,7 @@ var ReplShell = kx.FC("ReplShell", func(props shellProps) kx.Node {
 		kx.If(props.Fullscreen, func() kx.Node { return components.Slot() }),
 		components.TipBar.Props(components.TipBarProps{}),
 		components.Composer.Props(components.ComposerProps{
+			InputRef:          composerRef,
 			Autocomplete:      engine,
 			CompletionViews:   views,
 			AutocompleteAbove: props.Fullscreen,
@@ -267,11 +291,30 @@ var ReplShell = kx.FC("ReplShell", func(props shellProps) kx.Node {
 			OnRecallQueued: st.RecallQueuedItems,
 		}),
 		kx.If(!props.Fullscreen, func() kx.Node { return components.Slot() }),
-		components.Tasks(),
+		components.TasksActionsCtx.Provider(components.TasksActions{
+			OnOpenSubagents: func() { _ = registry.Execute("/subagents") },
+			OnOpenTasks:     func() { _ = registry.Execute("/tasks") },
+		}, components.Tasks()),
 		components.StatusLine(),
-	)
+	)))
 })
 
 func isCtrlC(k event.KeyEvent) bool {
 	return k.Code == key.CtrlC || k.MatchString("ctrl+c")
+}
+
+func selectedCopyText(doc dom.Document, composer dom.Element) string {
+	if doc != nil {
+		if sel := doc.Selection(); sel != nil && !sel.IsCollapsed() {
+			if text := sel.String(); text != "" {
+				return text
+			}
+		}
+	}
+
+	if txa, ok := composer.(*element.TextAreaElement); ok && txa != nil {
+		return txa.SelectedText()
+	}
+
+	return ""
 }

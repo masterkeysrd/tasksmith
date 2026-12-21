@@ -9,10 +9,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/masterkeysrd/kite/core/clipboard"
 	"github.com/masterkeysrd/kite/core/key"
 	"github.com/masterkeysrd/kite/kites"
+	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/backend"
 	"github.com/masterkeysrd/kite/term/backend/headless"
+	"github.com/masterkeysrd/kite/term/termtest"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
@@ -21,6 +25,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/ui/controller"
 	"github.com/masterkeysrd/tasksmith/internal/ui/state"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
+	"github.com/masterkeysrd/tasksmith/test/testutil"
 )
 
 func TestMain(m *testing.M) {
@@ -1234,6 +1239,66 @@ func TestFullscreenEnablesMouseTracking(t *testing.T) {
 
 	if len(b.modes) == 0 || b.modes[len(b.modes)-1] != backend.MouseSupportTrack {
 		t.Fatalf("expected MouseSupportTrack to be configured, got %v", b.modes)
+	}
+}
+
+func TestAppCtrlCCopiesSelectionWithoutExiting(t *testing.T) {
+	st := testStore(t)
+	st.AppendNotice("Selectable notice text")
+
+	clip := clipboard.NewMemory(clipboard.AllFormats)
+	b := headless.New(80, 24)
+	app := term.New(b, term.WithClipboard(clip))
+	env := termtest.Bind(t, app, b)
+	root := ui.CreateRoot(app.Document().Body())
+	t.Cleanup(root.Unmount)
+
+	exited := false
+	root.Render(App.Props(AppProps{
+		Controller: st,
+		Fullscreen: true,
+		OnExit:     func() { exited = true },
+	}))
+	env.Flush()
+
+	if !testutil.WaitUntil(2*time.Second, func() bool {
+		env.Flush()
+		return strings.Contains(env.DumpText(), "Selectable notice text")
+	}) {
+		t.Fatalf("notice not rendered:\n%s", env.DumpText())
+	}
+
+	// Populate a non-collapsed document selection directly and press Ctrl+C.
+	doc := app.Document()
+	if err := doc.Selection().SelectAllChildren(doc.Body()); err != nil {
+		t.Fatalf("SelectAllChildren: %v", err)
+	}
+
+	env.SendKey(key.Key{Code: 'c', Mod: key.ModCtrl})
+	env.Flush()
+
+	if !testutil.WaitUntil(2*time.Second, func() bool {
+		env.Flush()
+		return strings.Contains(env.DumpText(), "to clipboard")
+	}) {
+		t.Fatalf("expected copy notice after Ctrl+C with selection:\n%s", env.DumpText())
+	}
+
+	if exited {
+		t.Fatal("expected Ctrl+C with active selection not to exit")
+	}
+
+	if st.App.Get().IsCtrlCPending() {
+		t.Fatal("expected Ctrl+C with active selection not to arm CtrlCPending")
+	}
+
+	// Clearing selection restores normal Ctrl+C exit confirmation behavior.
+	doc.Selection().Empty()
+	env.SendKey(key.Key{Code: 'c', Mod: key.ModCtrl})
+	env.Flush()
+
+	if !st.App.Get().IsCtrlCPending() {
+		t.Fatal("expected Ctrl+C without selection to arm CtrlCPending")
 	}
 }
 

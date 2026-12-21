@@ -12,8 +12,10 @@ import (
 
 	"github.com/masterkeysrd/kite/core/dom"
 	"github.com/masterkeysrd/kite/core/event"
+	"github.com/masterkeysrd/kite/core/geom"
 	"github.com/masterkeysrd/kite/kites"
 	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/element"
 	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/kite/term/ui"
@@ -119,8 +121,129 @@ func NewComposerStyles(s *theme.Scheme) ComposerStyles {
 	}
 }
 
+// ComposerFocus shares the active composer input ref and a transient focus-hold
+// flag so non-focusable transcript chrome can keep the composer border focused
+// during plain clicks without blocking native text selection drags.
+type ComposerFocus struct {
+	Ref  kx.Ref[dom.Element]
+	Hold *kites.Store[bool]
+}
+
+// ComposerFocusRefCtx supplies [ComposerFocus] from the app shell to transcript
+// chrome components.
+var ComposerFocusRefCtx = kx.CreateContext[ComposerFocus](ComposerFocus{})
+
+func useKeepComposerFocus(
+	disabled bool,
+) (func(*event.MouseEvent), func(*event.MouseEvent), func(*event.MouseEvent)) {
+	target := kx.UseContext(ComposerFocusRefCtx)
+	appStore := state.AppCtx.Store()
+	doc := ui.UseDocument()
+	clipRef := kx.UseRef[term.Clipboard](nil)
+	clipRef.Current = ui.UseClipboard()
+	host := kx.UseHostResolver()
+	downPos := kx.UseRef(geom.Point{})
+	downActive := kx.UseRef(false)
+
+	setHold := func(v bool) {
+		if target.Hold != nil {
+			target.Hold.Set(func(bool) bool { return v })
+		}
+	}
+
+	onDown := func(ev *event.MouseEvent) {
+		if ev.Button == event.ButtonLeft {
+			downPos.Current = ev.Screen
+			downActive.Current = true
+
+			if !disabled {
+				setHold(true)
+			}
+		}
+	}
+
+	onMove := func(ev *event.MouseEvent) {
+		if downActive.Current && ev.Screen != downPos.Current {
+			setHold(false)
+		}
+	}
+
+	onUp := func(ev *event.MouseEvent) {
+		if !downActive.Current || ev.Button != event.ButtonLeft {
+			return
+		}
+
+		downActive.Current = false
+
+		if ev.Screen != downPos.Current {
+			setHold(false)
+
+			postMacroTask(host, func() {
+				if !appStore.Get().CopyOnSelect || clipRef.Current == nil {
+					return
+				}
+
+				d := doc()
+				if d == nil {
+					return
+				}
+
+				sel := d.Selection()
+				if sel == nil || sel.IsCollapsed() {
+					return
+				}
+
+				text := sel.String()
+				if text == "" {
+					return
+				}
+
+				clipRef.Current.WriteText(text)
+				appStore.Update(kites.Bind((*state.AppState).SetCopyNotice, FormatCopyNotice(text)))
+			})
+
+			return
+		}
+
+		if disabled {
+			setHold(false)
+			return
+		}
+
+		postMacroTask(host, func() {
+			defer setHold(false)
+
+			if disabled || target.Ref == nil || target.Ref.Current == nil {
+				return
+			}
+
+			if doc := target.Ref.Current.OwnerDocument(); doc != nil {
+				if sel := doc.Selection(); sel != nil && !sel.IsCollapsed() {
+					return
+				}
+			}
+
+			if txa, ok := target.Ref.Current.(*element.TextAreaElement); ok {
+				if txa.IsDisabled() {
+					return
+				}
+
+				txa.Focus()
+				txa.UpdateSelectionRange()
+
+				return
+			}
+
+			target.Ref.Current.Focus()
+		})
+	}
+
+	return onDown, onMove, onUp
+}
+
 // ComposerProps defines the properties for the Composer functional component.
 type ComposerProps struct {
+	InputRef          kx.Ref[dom.Element]
 	Disabled          bool
 	OnSubmit          func(text string, attachments []api.Attachment)
 	OnCycleMode       func()
@@ -192,7 +315,23 @@ var Composer = kx.FC("Composer", func(props ComposerProps) kx.Node {
 		Disabled: disabled || bashMode() || browsing,
 	})
 
-	inputRef := kx.UseRef[dom.Element](nil)
+	composerFocus := kx.UseContext(ComposerFocusRefCtx)
+	localHold, _ := kx.UseStateFunc(func() *kites.Store[bool] {
+		return kites.Create(false)
+	})
+
+	holdStore := localHold()
+	if composerFocus.Hold != nil {
+		holdStore = composerFocus.Hold
+	}
+	holdFocus := kites.Use(holdStore, func(v bool) bool { return v })
+
+	localRef := kx.UseRef[dom.Element](nil)
+
+	inputRef := props.InputRef
+	if inputRef == nil {
+		inputRef = localRef
+	}
 	focused := trail.UseFocus(inputRef, trail.FocusOptions{
 		AutoFocus: true,
 		IsActive:  !disabled,
@@ -662,7 +801,7 @@ var Composer = kx.FC("Composer", func(props ComposerProps) kx.Node {
 	switch {
 	case disabled:
 		frame = sheet.Disabled
-	case !focused:
+	case !focused && !holdFocus:
 		frame = sheet.Unfocused
 	}
 
@@ -697,6 +836,25 @@ var Composer = kx.FC("Composer", func(props ComposerProps) kx.Node {
 		State:    auto,
 		Views:    props.CompletionViews,
 		Bindings: composerAutocompleteBindings,
+		OnSelect: func(index int) {
+			if disabled || auto.IsLoading || auto.Error != nil || index < 0 || index >= len(auto.Result.Candidates) {
+				return
+			}
+
+			if edit, err := auto.AcceptAt(index); err == nil {
+				recordCandidate(index)
+				replaceDraft(edit)
+
+				if inputRef.Current != nil {
+					inputRef.Current.Focus()
+				}
+			}
+		},
+		OnHover: func(index int) {
+			if !disabled {
+				auto.Select(index)
+			}
+		},
 	})
 
 	return ui.Box.Style(

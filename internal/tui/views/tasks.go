@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/masterkeysrd/kite/core/event"
 	kx "github.com/masterkeysrd/kite/kitex"
 	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/kite/term/ui"
@@ -58,7 +59,8 @@ func NewTasksBarStyles(s *theme.Scheme) TasksBarStyles {
 			Display(style.DisplayFlex).
 			Width(style.Pct(100)).
 			MinWidth(style.Cells(0)).
-			Overflow(style.OverflowHidden),
+			Overflow(style.OverflowHidden).
+			Hover(style.S().Background(styles.HoverBackground(s))),
 		Dot:       dot,
 		Time:      fixed.Foreground(s.Color.Text.Secondary),
 		Summary:   summary,
@@ -76,22 +78,39 @@ func NewTasksBarStyles(s *theme.Scheme) TasksBarStyles {
 	}
 }
 
+// TasksActions holds optional click callbacks for [TasksBar] rows.
+type TasksActions struct {
+	OnOpenSubagents func()
+	OnOpenTasks     func()
+}
+
+// TasksActionsCtx supplies click callbacks to [Tasks] without changing its zero-prop signature.
+var TasksActionsCtx = kx.CreateContext(TasksActions{})
+
 // Tasks renders an indicator list of active background tasks and running subagents.
 var Tasks = kx.FC("Tasks", func(_ kx.NoProps) kx.Node {
 	hasActiveSlot := state.UseHasActiveSlot()
 	runningSubs := state.UseRunningSubagents()
+	actions := kx.UseContext(TasksActionsCtx)
 
 	runningTasks := state.UseRunningTasks()
 	if hasActiveSlot || (len(runningSubs) == 0 && len(runningTasks) == 0) {
 		return nil
 	}
 
-	return TasksBar.Props(TasksBarProps{Subagents: runningSubs, Tasks: runningTasks})
+	return TasksBar.Props(TasksBarProps{
+		Subagents:       runningSubs,
+		Tasks:           runningTasks,
+		OnOpenSubagents: actions.OnOpenSubagents,
+		OnOpenTasks:     actions.OnOpenTasks,
+	})
 })
 
 type TasksBarProps struct {
-	Subagents []api.Session
-	Tasks     []api.Task
+	Subagents       []api.Session
+	Tasks           []api.Task
+	OnOpenSubagents func()
+	OnOpenTasks     func()
 }
 
 var TasksBar = kx.FC("TasksBar", func(props TasksBarProps) kx.Node {
@@ -129,8 +148,15 @@ var TasksBar = kx.FC("TasksBar", func(props TasksBarProps) kx.Node {
 			elapsed = format.Duration(time.Since(sub.CreatedAt).Truncate(time.Second))
 		}
 
-		subagentRow := ui.Box.Style(
-			sheet.Row,
+		subagentRow := ui.Box(
+			ui.BoxProps{
+				Style: sheet.Row,
+				OnClick: func(ev *event.MouseEvent) {
+					if ev.Button == event.ButtonLeft && props.OnOpenSubagents != nil {
+						props.OnOpenSubagents()
+					}
+				},
+			},
 			ui.Span.Style(
 				sheet.Agent.Foreground(agentColor),
 				kx.Text("● "),
@@ -185,12 +211,26 @@ var TasksBar = kx.FC("TasksBar", func(props TasksBarProps) kx.Node {
 			ui.Span.Style(sheet.Status, kx.Text(string(t.Status))),
 		}
 
-		rows = append(rows, ui.Box.Style(
-			sheet.Row, rowChildren...))
+		rows = append(rows, ui.Box(
+			ui.BoxProps{
+				Style: sheet.Row,
+				OnClick: func(ev *event.MouseEvent) {
+					if ev.Button == event.ButtonLeft && props.OnOpenTasks != nil {
+						props.OnOpenTasks()
+					}
+				},
+			}, rowChildren...))
 	}
 
-	return ui.Box.Style(
-		sheet.Container, rows...)
+	onMouseDown, onMouseMove, onMouseUp := useKeepComposerFocus(false)
+
+	return ui.Box(
+		ui.BoxProps{
+			Style:       sheet.Container,
+			OnMouseDown: onMouseDown,
+			OnMouseMove: onMouseMove,
+			OnMouseUp:   onMouseUp,
+		}, rows...)
 })
 
 // subagentActivityText describes what a running subagent is doing. The daemon

@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/masterkeysrd/kite/core/event"
+	"github.com/masterkeysrd/kite/kites"
 	kx "github.com/masterkeysrd/kite/kitex"
 	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/kite/term/ui"
@@ -33,14 +34,19 @@ func NewScrollTranscriptStyles(s *theme.Scheme) ScrollTranscriptStyles {
 		Outer: col,
 		Viewport: col.
 			OverflowY(style.OverflowAuto).
-			ScrollbarY(true),
+			Scrollbar(uicomponents.StyledScrollbar(s)),
 		JumpBar: common.Row.
 			Display(style.DisplayFlex).
 			Width(style.Pct(100)).
-			JustifyContent(style.JustifyCenter),
+			JustifyContent(style.JustifyCenter).
+			Hover(style.S().Background(styles.HoverBackground(s))),
 		JumpText: common.Accent.Bold(true),
 	}
 }
+
+// TranscriptInteractiveCtx enables click-to-expand on live transcript items
+// (such as fullscreen [ScrollTranscript]), leaving inline scrollback items static.
+var TranscriptInteractiveCtx = kx.CreateContext(false)
 
 // ScrollTranscript renders the header, finalized transcript items, and active
 // stream inside a flex-expanding scrollable viewport for fullscreen mode.
@@ -58,12 +64,18 @@ var ScrollTranscript = kx.FC("ScrollTranscript", func(_ kx.NoProps) kx.Node {
 		return s.Active != nil
 	})
 	following, setFollowing := kx.UseState(true)
+	linesBelowStore, _ := kx.UseStateFunc(func() *kites.Store[int] {
+		return kites.Create(0)
+	})
 
 	scroll := uicomponents.UseScroll(uicomponents.ScrollOptions{
 		FollowTail:     true,
 		PageOnly:       true,
 		RefOnly:        true,
 		OnFollowChange: setFollowing,
+		OnLinesBelowChange: func(n int) {
+			linesBelowStore().Set(func(int) int { return n })
+		},
 	})
 
 	prevEpoch := kx.UseRef(epoch)
@@ -95,32 +107,52 @@ var ScrollTranscript = kx.FC("ScrollTranscript", func(_ kx.NoProps) kx.Node {
 
 	children = append(children, scrollFollowContext.Provider(scroll.Follow, ActiveStream()))
 
-	return ui.Box.Style(
-		sheet.Outer,
-		ui.Box(ui.BoxProps{
+	onMouseDown, onMouseMove, onMouseUp := useKeepComposerFocus(slotActive)
+
+	return ui.Box(
+		ui.BoxProps{
+			Style:       sheet.Outer,
+			OnMouseDown: onMouseDown,
+			OnMouseMove: onMouseMove,
+			OnMouseUp:   onMouseUp,
+		},
+		TranscriptInteractiveCtx.Provider(true, ui.Box(ui.BoxProps{
 			Key:      fmt.Sprintf("scroll-transcript-%d", epoch),
 			Ref:      scroll.Ref,
 			OnScroll: scroll.OnScroll,
 			Style:    sheet.Viewport,
-		}, children...),
+		}, children...)),
 		kx.If(!following(), func() kx.Node {
 			return NewOutputIndicator.Props(NewOutputIndicatorProps{
-				OnJump: scroll.JumpToBottom,
+				LinesBelowStore: linesBelowStore(),
+				OnJump:          scroll.JumpToBottom,
 			})
 		}),
 	)
 })
 
 type NewOutputIndicatorProps struct {
-	OnJump func()
+	LinesBelowStore *kites.Store[int]
+	OnJump          func()
 }
 
 var NewOutputIndicator = kx.FC("NewOutputIndicator", func(props NewOutputIndicatorProps) kx.Node {
 	sheet := styles.Use(NewScrollTranscriptStyles)
 	streaming := state.UseStream(state.StreamState.IsActive)
+	linesBelow := kites.Use(props.LinesBelowStore, func(n int) int { return n })
 
 	if !streaming {
 		return nil
+	}
+
+	label := "↓ New output · End to jump"
+
+	switch linesBelow {
+	case 0:
+	case 1:
+		label = "↓ New output · 1 line below · End to jump"
+	default:
+		label = fmt.Sprintf("↓ New output · %d lines below · End to jump", linesBelow)
 	}
 
 	return ui.Box(ui.BoxProps{
@@ -130,5 +162,5 @@ var NewOutputIndicator = kx.FC("NewOutputIndicator", func(props NewOutputIndicat
 				props.OnJump()
 			}
 		},
-	}, ui.Span.Style(sheet.JumpText, kx.Text("↓ New output · End to jump")))
+	}, ui.Span.Style(sheet.JumpText, kx.Text(label)))
 })
