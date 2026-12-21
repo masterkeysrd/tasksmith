@@ -94,6 +94,7 @@ Optional JSON settings for daemon-wide runtime preferences and global CLI user p
   },
   "cli": {
     "tips": true,
+    "copy_on_select": true,
     "icons": "auto"
   },
   "shell": {
@@ -116,6 +117,7 @@ Optional JSON settings for daemon-wide runtime preferences and global CLI user p
 | `attribution.commit` | string (optional) | `""` (disabled) | Trailer appended to `git commit` guidance in the `bash` tool. Omit to inherit from global; set to `""` to explicitly disable and instruct agents not to add AI co-author trailers. |
 | `attribution.pr` | string (optional) | `""` (disabled) | Footer appended below a `---` rule in `gh pr create` guidance. Omit to inherit from global; set to `""` to explicitly disable PR attribution footers. |
 | `cli.tips` | boolean (optional) | `true` (enabled) | Global CLI preference controlling interactive tips above the composer (draft/streaming workflow hints plus idle-session `/compact` after 3m and `/clear` after 1h nudges). Toggled live with `/tips [on\|off]`. |
+| `cli.copy_on_select` | boolean (optional) | `true` (enabled) | Global CLI preference controlling whether dragging to select transcript text automatically copies the selection to the clipboard on release, showing a transient right-aligned `copied N chars to clipboard` notice above the composer. |
 | `cli.icons` | string (optional) | `"auto"` | Global CLI preference controlling terminal icon rendering: `"auto"`, `"nerd"`, `"unicode"`, or `"ascii"`. `"auto"` detects built-in Nerd Font terminals (Ghostty, WezTerm), Windows Terminal / kitty / Alacritty font configs, and locally installed Nerd Fonts, falling back to single-cell BMP Unicode over SSH, on `dumb`/`linux` terminals, or when no Nerd Font is found. |
 | `cli.bell` | string (optional) | `"unfocused"` | Global CLI preference controlling terminal bell alerts on `blocked`, `done`, or `error` transitions: `"unfocused"` (only when the terminal window is unfocused), `"always"` (regardless of focus; useful in tmux without `focus-events on`), or `"off"`. |
 | `shell.program` | string (optional) | `"auto"` | Shell executable preference used by the `bash` tool: `"auto"`, `"pwsh"`, `"powershell"`, `"git-bash"`, or a custom executable name/path. On Windows, `"auto"` probes `pwsh.exe` → `powershell.exe` → Git Bash (excluding WSL `System32\bash.exe`); on Unix, `"auto"` uses `sh -c`. Can be overridden per process with `TASKSMITH_SHELL`. |

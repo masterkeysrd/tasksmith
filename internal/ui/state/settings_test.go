@@ -180,3 +180,70 @@ func TestCLISettingsBellLoadAndDefault(t *testing.T) {
 		t.Fatalf("SelectBellMode() after load = %q, want always", got)
 	}
 }
+
+func TestCLISettingsCopyOnSelectLoadAndDefault(t *testing.T) {
+	testutils.SetupXDG(t, "cli-settings-copy-on-select")
+
+	if !state.LoadCopyOnSelect() {
+		t.Fatal("LoadCopyOnSelect() when absent = false, want true")
+	}
+
+	app := state.NewApp()
+	state.LoadCLISettings(app)
+
+	if !app.Get().SelectCopyOnSelect() {
+		t.Fatal("SelectCopyOnSelect() default = false, want true")
+	}
+
+	globalPath, err := workspace.GlobalSettingsPath()
+	if err != nil {
+		t.Fatalf("GlobalSettingsPath: %v", err)
+	}
+
+	if err := os.MkdirAll(filepath.Dir(globalPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(globalPath, []byte(`{"cli":{"copy_on_select":false}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if state.LoadCopyOnSelect() {
+		t.Fatal("LoadCopyOnSelect() = true, want false")
+	}
+
+	state.LoadCLISettings(app)
+
+	if app.Get().SelectCopyOnSelect() {
+		t.Fatal("SelectCopyOnSelect() after load = true, want false")
+	}
+
+	app.Update(func(s *state.AppState) {
+		s.SetCopyNotice("copied 5 chars to clipboard")
+	})
+	first := app.Get().SelectCopyNotice()
+	app.Update(func(s *state.AppState) {
+		s.SetCopyNotice("copied 5 chars to clipboard")
+	})
+	second := app.Get().SelectCopyNotice()
+
+	if second.Seq <= first.Seq {
+		t.Fatalf("expected monotonic CopyNotice seq, got %d <= %d", second.Seq, first.Seq)
+	}
+
+	app.Update(func(s *state.AppState) {
+		s.ClearCopyNotice(first.Seq)
+	})
+
+	if got := app.Get().SelectCopyNotice().Text; got == "" {
+		t.Fatal("expected stale ClearCopyNotice seq to keep active notice")
+	}
+
+	app.Update(func(s *state.AppState) {
+		s.ClearCopyNotice(second.Seq)
+	})
+
+	if got := app.Get().SelectCopyNotice().Text; got != "" {
+		t.Fatalf("expected ClearCopyNotice(current seq) to clear notice, got %q", got)
+	}
+}

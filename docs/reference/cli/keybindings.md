@@ -6,7 +6,7 @@ Keys act on the view that has focus. For command arguments and view fields, see 
 
 | Keybinding | Scope | Action |
 | :--- | :--- | :--- |
-| `Ctrl+C` | Global | First press: Clears composer input. Second press (within 2s): Exits the application. |
+| `Ctrl+C` | Global | When text is selected: Copies the selection and shows a transient `copied N chars to clipboard` notice above the composer. Otherwise: First press clears composer input; second press (within 2s) exits the application. |
 | `Esc` | Global | Cancels a running LLM turn, dismisses active autocomplete menus, or closes open modals/pickers. |
 
 ## Composer & Prompt Input
@@ -221,7 +221,7 @@ While browsing history, the composer's bottom border is replaced by a centered r
 | `Tab` / `Shift+Tab` / `←` / `→` / `1` `2` `3` `4` | Settings Editor | Switch tab (forward / reverse / direct). |
 | `s` | General / Prompts / Instructions | Switch the edited scope between `Project` and `Global`. |
 | `↑` / `↓` / `k` / `j` / `Ctrl+P` / `Ctrl+N` | General / Prompts / Instructions | Move the row cursor. |
-| `Space` / `Enter` / `t` | General / Prompts | Toggle attribution (default vs. disabled `""`), `cli.tips` (Global scope only), or the highlighted prompt feature. |
+| `Space` / `Enter` / `t` | General / Prompts | Toggle attribution (default vs. disabled `""`), `cli.tips` / `cli.copy_on_select` (Global scope only), or the highlighted prompt feature. |
 | `e` | General / Instructions | Open inline single-line input to edit custom attribution text or the highlighted `prompts.append` entry (`Enter` saves, `Esc` cancels). |
 | `a` | Instructions | Add a new `prompts.append` instruction line (inline input). |
 | `d` / `Backspace` / `Delete` | Instructions | Delete the highlighted `prompts.append` entry. |

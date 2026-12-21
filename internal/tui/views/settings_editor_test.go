@@ -407,11 +407,13 @@ func TestSettingsConfigEditorIconsCycleAndReset(t *testing.T) {
 	app.Press(key.Key{Code: 's', Text: "s"})
 	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "scope: Project · [Global]") })
 
-	// Navigate to Icons row (index 3).
+	// Navigate to Icons row (index 4).
 	app.Press(key.Key{Code: key.KeyDown})
 	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "key: attribution.pr") })
 	app.Press(key.Key{Code: key.KeyDown})
 	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "key: cli.tips") })
+	app.Press(key.Key{Code: key.KeyDown})
+	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "key: cli.copy_on_select") })
 	app.Press(key.Key{Code: key.KeyDown})
 	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "key: cli.icons") })
 
@@ -463,11 +465,13 @@ func TestSettingsConfigEditorBellCycleAndReset(t *testing.T) {
 	app.Press(key.Key{Code: 's', Text: "s"})
 	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "scope: Project · [Global]") })
 
-	// Navigate to Terminal bell row (index 4).
+	// Navigate to Terminal bell row (index 5).
 	app.Press(key.Key{Code: key.KeyDown})
 	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "key: attribution.pr") })
 	app.Press(key.Key{Code: key.KeyDown})
 	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "key: cli.tips") })
+	app.Press(key.Key{Code: key.KeyDown})
+	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "key: cli.copy_on_select") })
 	app.Press(key.Key{Code: key.KeyDown})
 	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "key: cli.icons") })
 	app.Press(key.Key{Code: key.KeyDown})
@@ -510,11 +514,13 @@ func TestSettingsConfigEditorShellCycleEditAndReset(t *testing.T) {
 		OnPatch:  rec.patch,
 	})
 
-	// Navigate to Shell row (index 5).
+	// Navigate to Shell row (index 6).
 	app.Press(key.Key{Code: key.KeyDown})
 	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "key: attribution.pr") })
 	app.Press(key.Key{Code: key.KeyDown})
 	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "key: cli.tips") })
+	app.Press(key.Key{Code: key.KeyDown})
+	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "key: cli.copy_on_select") })
 	app.Press(key.Key{Code: key.KeyDown})
 	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "key: cli.icons") })
 	app.Press(key.Key{Code: key.KeyDown})
@@ -583,5 +589,51 @@ func TestSettingsConfigEditorNarrowRender(t *testing.T) {
 
 	if !strings.Contains(out, "Settings") || !strings.Contains(out, "Commit attribution") {
 		t.Fatalf("narrow render missing expected labels:\n%s", out)
+	}
+}
+
+func TestSettingsConfigEditorCopyOnSelectToggleAndReset(t *testing.T) {
+	st := testStore(t)
+	rec := &settingsPatchRecorder{}
+
+	app := renderSettingsEditor(t, st, SettingsConfigEditorProps{
+		Response: sampleSettingsResponse(),
+		OnPatch:  rec.patch,
+	})
+
+	// Switch to Global scope so cli.copy_on_select is editable.
+	app.Press(key.Key{Code: 's', Text: "s"})
+	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "scope: Project · [Global]") })
+
+	app.Press(key.Key{Code: key.KeyDown})
+	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "key: attribution.pr") })
+	app.Press(key.Key{Code: key.KeyDown})
+	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "key: cli.tips") })
+	app.Press(key.Key{Code: key.KeyDown})
+	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "key: cli.copy_on_select") })
+
+	// Default is on; toggling sends false.
+	app.Press(key.Key{Code: ' ', Text: " "})
+	app.WaitFor(func(_ string) bool { return rec.count() == 1 })
+
+	p := rec.last()
+	if p.Scope != api.ScopeGlobal ||
+		p.CLI == nil ||
+		!p.CLI.CopyOnSelect.Set ||
+		p.CLI.CopyOnSelect.Value == nil ||
+		*p.CLI.CopyOnSelect.Value {
+		t.Fatalf("expected copy_on_select toggle to false, got %+v", p)
+	}
+
+	// Reset cli.copy_on_select with 'r'.
+	app.Press(key.Key{Code: 'r', Text: "r"})
+	app.WaitFor(func(_ string) bool { return rec.count() == 2 })
+
+	p = rec.last()
+	if p.Scope != api.ScopeGlobal ||
+		p.CLI == nil ||
+		!p.CLI.CopyOnSelect.Set ||
+		p.CLI.CopyOnSelect.Value != nil {
+		t.Fatalf("unexpected cli.copy_on_select reset patch: %+v", p)
 	}
 }

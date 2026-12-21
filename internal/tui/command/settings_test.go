@@ -279,6 +279,8 @@ func TestSettingsBrowserSyncsIconsModeLive(t *testing.T) {
 	app.Press(key.Key{Code: key.KeyDown})
 	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "key: cli.tips") })
 	app.Press(key.Key{Code: key.KeyDown})
+	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "key: cli.copy_on_select") })
+	app.Press(key.Key{Code: key.KeyDown})
 	app.WaitFor(func(txt string) bool { return strings.Contains(txt, "key: cli.icons") })
 	app.Press(key.Key{Code: ' ', Text: " "})
 

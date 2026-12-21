@@ -1021,3 +1021,87 @@ func TestSettingsCLIBellPersistenceValidationAndPruning(t *testing.T) {
 		t.Fatalf("UpdateSettings(project cli.bell) err = %v, want errs.Invalid", err)
 	}
 }
+
+func TestSettingsCLICopyOnSelectPatchAndReset(t *testing.T) {
+	testutils.SetupXDG(t, "settings-cli-copy-on-select")
+	rootDir := t.TempDir()
+
+	resp, err := workspace.GetSettings(rootDir, nil)
+	if err != nil {
+		t.Fatalf("GetSettings default: %v", err)
+	}
+
+	if !resp.Defaults.CopyOnSelectDefault {
+		t.Fatal("expected defaults.copy_on_select_default to be true")
+	}
+
+	if !resp.Effective.CLI.CopyOnSelectEnabled() {
+		t.Fatal("expected effective cli.copy_on_select default to be true")
+	}
+
+	globalPath, err := workspace.GlobalSettingsPath()
+	if err != nil {
+		t.Fatalf("GlobalSettingsPath: %v", err)
+	}
+
+	if err := os.MkdirAll(filepath.Dir(globalPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(globalPath, []byte(`{"cli":{"tips":false,"extraCLI":1}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := workspace.UpdateSettings(rootDir, api.UpdateSettingsRequest{
+		Scope: api.ScopeGlobal,
+		CLI:   &api.CLIPatch{CopyOnSelect: api.PatchSet(false)},
+	}); err != nil {
+		t.Fatalf("UpdateSettings cli.copy_on_select=false: %v", err)
+	}
+
+	resp, err = workspace.GetSettings(rootDir, nil)
+	if err != nil {
+		t.Fatalf("GetSettings after patch: %v", err)
+	}
+
+	if resp.Effective.CLI.CopyOnSelectEnabled() {
+		t.Fatal("expected effective cli.copy_on_select to be false after patch")
+	}
+
+	raw, err := os.ReadFile(globalPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	content := string(raw)
+	if !strings.Contains(content, `"copy_on_select": false`) ||
+		!strings.Contains(content, `"tips": false`) ||
+		!strings.Contains(content, `"extraCLI": 1`) {
+		t.Fatalf("unexpected settings.json after cli.copy_on_select patch:\n%s", content)
+	}
+
+	if err := workspace.UpdateSettings(rootDir, api.UpdateSettingsRequest{
+		Scope: api.ScopeGlobal,
+		CLI:   &api.CLIPatch{CopyOnSelect: api.PatchReset[bool]()},
+	}); err != nil {
+		t.Fatalf("UpdateSettings cli.copy_on_select reset: %v", err)
+	}
+
+	raw, err = os.ReadFile(globalPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	content = string(raw)
+	if strings.Contains(content, `"copy_on_select"`) || !strings.Contains(content, `"tips": false`) {
+		t.Fatalf("expected cli.copy_on_select pruned and sibling preserved:\n%s", content)
+	}
+
+	err = workspace.UpdateSettings(rootDir, api.UpdateSettingsRequest{
+		Scope: api.ScopeProject,
+		CLI:   &api.CLIPatch{CopyOnSelect: api.PatchSet(false)},
+	})
+	if err == nil || !errs.IsKind(err, errs.Invalid) {
+		t.Fatalf("UpdateSettings(project cli.copy_on_select) err = %v, want errs.Invalid", err)
+	}
+}

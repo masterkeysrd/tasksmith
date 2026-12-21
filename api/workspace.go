@@ -178,9 +178,10 @@ func (a *AttributionSettings) Clone() *AttributionSettings {
 // CLISettings configures interactive CLI user preferences stored in
 // $XDG_CONFIG_HOME/tasksmith/settings.json under "cli".
 type CLISettings struct {
-	Tips  *bool   `json:"tips,omitempty"`
-	Icons *string `json:"icons,omitempty"`
-	Bell  *string `json:"bell,omitempty"`
+	Tips         *bool   `json:"tips,omitempty"`
+	CopyOnSelect *bool   `json:"copy_on_select,omitempty"`
+	Icons        *string `json:"icons,omitempty"`
+	Bell         *string `json:"bell,omitempty"`
 }
 
 // TipsEnabled reports whether interactive CLI tips are enabled, defaulting to
@@ -191,6 +192,16 @@ func (c *CLISettings) TipsEnabled() bool {
 	}
 
 	return *c.Tips
+}
+
+// CopyOnSelectEnabled reports whether dragging to select text automatically
+// copies it to the clipboard, defaulting to true when unset.
+func (c *CLISettings) CopyOnSelectEnabled() bool {
+	if c == nil || c.CopyOnSelect == nil {
+		return DefaultCopyOnSelect
+	}
+
+	return *c.CopyOnSelect
 }
 
 // IconsMode reports the configured CLI icon mode ("auto", "nerd", "unicode",
@@ -230,7 +241,8 @@ func (c *CLISettings) Clone() *CLISettings {
 	}
 
 	out := &CLISettings{
-		Tips: cloneBoolPtr(c.Tips),
+		Tips:         cloneBoolPtr(c.Tips),
+		CopyOnSelect: cloneBoolPtr(c.CopyOnSelect),
 	}
 
 	if c.Icons != nil {

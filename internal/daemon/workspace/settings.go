@@ -477,6 +477,7 @@ func GetSettings(rootDir string, portablePath func(string) string) (*api.Setting
 	commit := effAttr.Commit
 	pr := effAttr.PR
 	tips := globalSettings.CLI.TipsEnabled()
+	copyOnSelect := globalSettings.CLI.CopyOnSelectEnabled()
 	icons := globalSettings.CLI.IconsMode()
 	bell := globalSettings.CLI.BellMode()
 
@@ -493,22 +494,24 @@ func GetSettings(rootDir string, portablePath func(string) string) (*api.Setting
 				Append:   appendOut,
 			},
 			CLI: &api.CLISettings{
-				Tips:  &tips,
-				Icons: &icons,
-				Bell:  &bell,
+				Tips:         &tips,
+				CopyOnSelect: &copyOnSelect,
+				Icons:        &icons,
+				Bell:         &bell,
 			},
 			Shell: &api.ShellSettings{
 				Program: &effShell,
 			},
 		},
 		Defaults: api.SettingsDefaults{
-			CommitAttribution: api.DefaultCommitAttribution,
-			PRAttribution:     api.DefaultPRAttribution,
-			PromptFeatures:    BuiltinPromptFeatures(),
-			TipsDefault:       api.DefaultTipsEnabled,
-			IconsDefault:      api.DefaultIconsMode,
-			BellDefault:       api.DefaultBellMode,
-			ShellDefault:      api.DefaultShell,
+			CommitAttribution:   api.DefaultCommitAttribution,
+			PRAttribution:       api.DefaultPRAttribution,
+			PromptFeatures:      BuiltinPromptFeatures(),
+			TipsDefault:         api.DefaultTipsEnabled,
+			CopyOnSelectDefault: api.DefaultCopyOnSelect,
+			IconsDefault:        api.DefaultIconsMode,
+			BellDefault:         api.DefaultBellMode,
+			ShellDefault:        api.DefaultShell,
 		},
 		Paths: api.SettingsPaths{
 			Global:  displayGlobal,
@@ -795,6 +798,19 @@ func applyCLIPatch(
 				}
 
 				sec["tips"] = raw
+			}
+		}
+
+		if patch.CopyOnSelect.Set {
+			if patch.CopyOnSelect.Value == nil {
+				delete(sec, "copy_on_select")
+			} else {
+				raw, err := fsutils.MarshalRawJSON(*patch.CopyOnSelect.Value)
+				if err != nil {
+					return fmt.Errorf("workspace: marshal cli.copy_on_select: %w", err)
+				}
+
+				sec["copy_on_select"] = raw
 			}
 		}
 

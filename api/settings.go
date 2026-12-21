@@ -8,6 +8,10 @@ import (
 // global settings.json.
 const DefaultTipsEnabled = true
 
+// DefaultCopyOnSelect is the built-in default for cli.copy_on_select when
+// unset in global settings.json.
+const DefaultCopyOnSelect = true
+
 // DefaultIconsMode is the built-in default for cli.icons when unset in
 // global settings.json.
 const DefaultIconsMode = "auto"
@@ -87,13 +91,14 @@ type PromptFeatureInfo struct {
 
 // SettingsDefaults advertises built-in defaults and toggleable prompt features.
 type SettingsDefaults struct {
-	CommitAttribution string              `json:"commit_attribution"`
-	PRAttribution     string              `json:"pr_attribution"`
-	PromptFeatures    []PromptFeatureInfo `json:"prompt_features"`
-	TipsDefault       bool                `json:"tips_default"`
-	IconsDefault      string              `json:"icons_default"`
-	BellDefault       string              `json:"bell_default"`
-	ShellDefault      string              `json:"shell_default"`
+	CommitAttribution   string              `json:"commit_attribution"`
+	PRAttribution       string              `json:"pr_attribution"`
+	PromptFeatures      []PromptFeatureInfo `json:"prompt_features"`
+	TipsDefault         bool                `json:"tips_default"`
+	CopyOnSelectDefault bool                `json:"copy_on_select_default"`
+	IconsDefault        string              `json:"icons_default"`
+	BellDefault         string              `json:"bell_default"`
+	ShellDefault        string              `json:"shell_default"`
 }
 
 // SettingsPaths reports the portable display paths for global and project
@@ -120,13 +125,14 @@ func (r SettingsResponse) Clone() SettingsResponse {
 		Project:   r.Project.Clone(),
 		Effective: r.Effective.Clone(),
 		Defaults: SettingsDefaults{
-			CommitAttribution: r.Defaults.CommitAttribution,
-			PRAttribution:     r.Defaults.PRAttribution,
-			PromptFeatures:    slices.Clone(r.Defaults.PromptFeatures),
-			TipsDefault:       r.Defaults.TipsDefault,
-			IconsDefault:      r.Defaults.IconsDefault,
-			BellDefault:       r.Defaults.BellDefault,
-			ShellDefault:      r.Defaults.ShellDefault,
+			CommitAttribution:   r.Defaults.CommitAttribution,
+			PRAttribution:       r.Defaults.PRAttribution,
+			PromptFeatures:      slices.Clone(r.Defaults.PromptFeatures),
+			TipsDefault:         r.Defaults.TipsDefault,
+			CopyOnSelectDefault: r.Defaults.CopyOnSelectDefault,
+			IconsDefault:        r.Defaults.IconsDefault,
+			BellDefault:         r.Defaults.BellDefault,
+			ShellDefault:        r.Defaults.ShellDefault,
 		},
 		Paths: r.Paths,
 	}
@@ -152,9 +158,10 @@ type PromptsPatch struct {
 
 // CLIPatch describes partial updates to global "cli" preferences.
 type CLIPatch struct {
-	Tips  PatchValue[bool]   `json:"tips,omitzero"`
-	Icons PatchValue[string] `json:"icons,omitzero"`
-	Bell  PatchValue[string] `json:"bell,omitzero"`
+	Tips         PatchValue[bool]   `json:"tips,omitzero"`
+	CopyOnSelect PatchValue[bool]   `json:"copy_on_select,omitzero"`
+	Icons        PatchValue[string] `json:"icons,omitzero"`
+	Bell         PatchValue[string] `json:"bell,omitzero"`
 }
 
 // ShellPatch describes partial updates to a scope's "shell" object.

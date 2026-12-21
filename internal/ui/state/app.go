@@ -15,6 +15,7 @@ var AppCtx = kites.NewContext(AppState{
 	Hint:         DefaultHint,
 	DaemonStatus: DaemonConnected,
 	TipsEnabled:  true,
+	CopyOnSelect: api.DefaultCopyOnSelect,
 	IconMode:     api.DefaultIconsMode,
 	BellMode:     api.DefaultBellMode,
 })
@@ -57,6 +58,9 @@ type AppState struct {
 	RecalledDraftSeq   uint64
 	RecalledDraft      *RecalledDraft
 	TipsEnabled        bool
+	CopyOnSelect       bool
+	CopyNotice         string
+	CopyNoticeSeq      uint64
 	IconMode           string
 	ResolvedIconMode   string
 	BellMode           string
@@ -141,8 +145,11 @@ func (s *AppState) ResetApp() {
 		OnboardingSeq:     s.OnboardingSeq,
 		RecalledDraftSeq:  s.RecalledDraftSeq,
 		TipsEnabled:       s.TipsEnabled,
+		CopyOnSelect:      s.CopyOnSelect,
+		CopyNoticeSeq:     s.CopyNoticeSeq,
 		IconMode:          s.IconMode,
 		ResolvedIconMode:  s.ResolvedIconMode,
+		BellMode:          s.BellMode,
 		UsingIconFallback: s.UsingIconFallback,
 	}
 }
@@ -205,6 +212,47 @@ func (s *AppState) SetTipsEnabled(enabled bool) {
 // UseTipsEnabled subscribes a component to whether interactive CLI tips are enabled.
 func UseTipsEnabled() bool {
 	return UseApp(AppState.SelectTipsEnabled)
+}
+
+func (s AppState) SelectCopyOnSelect() bool { return s.CopyOnSelect }
+
+func (s *AppState) SetCopyOnSelect(enabled bool) {
+	s.CopyOnSelect = enabled
+}
+
+// UseCopyOnSelect subscribes a component to whether drag selection copies to the clipboard.
+func UseCopyOnSelect() bool {
+	return UseApp(AppState.SelectCopyOnSelect)
+}
+
+// CopyNoticeState holds a transient clipboard copy confirmation and its
+// monotonic sequence number so repeated identical notices re-arm auto-clear.
+type CopyNoticeState struct {
+	Text string
+	Seq  uint64
+}
+
+func (s AppState) SelectCopyNotice() CopyNoticeState {
+	return CopyNoticeState{
+		Text: s.CopyNotice,
+		Seq:  s.CopyNoticeSeq,
+	}
+}
+
+func (s *AppState) SetCopyNotice(text string) {
+	s.CopyNoticeSeq++
+	s.CopyNotice = text
+}
+
+func (s *AppState) ClearCopyNotice(seq uint64) {
+	if s.CopyNoticeSeq == seq {
+		s.CopyNotice = ""
+	}
+}
+
+// UseCopyNotice subscribes a component to the transient clipboard copy notice.
+func UseCopyNotice() CopyNoticeState {
+	return UseApp(AppState.SelectCopyNotice)
 }
 
 func (s *AppState) SetIconState(configured, resolved string, usingFallback bool) {

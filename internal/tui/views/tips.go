@@ -1,9 +1,12 @@
 package components
 
 import (
+	"fmt"
 	"time"
+	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/masterkeysrd/kite/kites"
 	kx "github.com/masterkeysrd/kite/kitex"
 	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/kite/term/ui"
@@ -19,6 +22,8 @@ import (
 const (
 	tipLabel                = "Tip: "
 	tipChromeWidthCells     = 2 // 1-cell left border + 1-cell left padding
+	copyNoticeGapCells      = 1
+	copyNoticeDuration      = 2500 * time.Millisecond
 	defaultIdleTickInterval = 30 * time.Second
 	defaultTurnTickInterval = time.Second
 	minTipContentWidthCells = 8
@@ -26,8 +31,12 @@ const (
 
 // TipBarStyles holds themed styles for TipBar.
 type TipBarStyles struct {
-	Label style.Style
-	Text  style.Style
+	Row           style.Style
+	NoticeOnlyRow style.Style
+	TipFill       style.Style
+	Label         style.Style
+	Text          style.Style
+	CopyNotice    style.Style
 }
 
 // NewTipBarStyles constructs TipBarStyles from the active theme scheme.
@@ -35,21 +44,40 @@ func NewTipBarStyles(s *theme.Scheme) TipBarStyles {
 	common := styles.NewCommon(s)
 
 	return TipBarStyles{
+		Row: style.S().
+			Display(style.DisplayFlex).
+			FlexDirection(style.FlexRow).
+			Width(style.Pct(100)).
+			AlignItems(style.AlignStart),
+		NoticeOnlyRow: style.S().
+			Display(style.DisplayFlex).
+			FlexDirection(style.FlexRow).
+			Width(style.Pct(100)).
+			JustifyContent(style.JustifyEnd),
+		TipFill: style.S().
+			Display(style.DisplayFlex).
+			Flex(1).
+			MinWidth(style.Cells(0)),
 		Label: common.Secondary.
 			Bold(true).
 			WhiteSpace(style.WhiteSpacePre).
 			Flex(0, 0),
 		Text: common.Muted.
 			WhiteSpace(style.WhiteSpacePre),
+		CopyNotice: common.Accent.
+			WhiteSpace(style.WhiteSpaceNoWrap).
+			Flex(0, 0).
+			PaddingLeft(copyNoticeGapCells),
 	}
 }
 
 // TipBarProps configures optional clock, selector, and polling interval
 // overrides for TipBar. Zero values use production defaults.
 type TipBarProps struct {
-	Now      func() time.Time
-	Selector *tips.Selector
-	Interval time.Duration
+	Now                func() time.Time
+	Selector           *tips.Selector
+	Interval           time.Duration
+	CopyNoticeDuration time.Duration
 }
 
 type tipStreamSnapshot struct {
@@ -80,8 +108,10 @@ type cachedTurnTip struct {
 // prompt-cache nudges, draft empty states, and long-running streaming turns.
 var TipBar = kx.FC("TipBar", func(props TipBarProps) kx.Node {
 	sheet := styles.Use(NewTipBarStyles)
+	appStore := state.AppCtx.Store()
 	width := int(ui.UseViewportSize().Width)
 	tipsEnabled := state.UseTipsEnabled()
+	copyNotice := state.UseCopyNotice()
 	hasSlot := state.UseHasActiveSlot()
 	frozen := state.UseTranscript(func(s state.TranscriptState) bool {
 		return s.Frozen
@@ -122,12 +152,20 @@ var TipBar = kx.FC("TipBar", func(props TipBarProps) kx.Node {
 		nowFn = time.Now
 	}
 
-	hidden := !tipsEnabled || hasSlot || stream.WaitingPrompt
+	noticeDelay := copyNoticeTimeout(copyNotice.Text, props.CopyNoticeDuration)
+	kx.UseTimeout(func() {
+		if copyNotice.Text != "" {
+			appStore.Update(kites.Bind((*state.AppState).ClearCopyNotice, copyNotice.Seq))
+		}
+	}, noticeDelay, appStore, copyNotice.Seq, copyNotice.Text)
+
+	suppressAll := hasSlot || stream.WaitingPrompt
+	showTips := tipsEnabled && !suppressAll
 	isIdleStatus := stream.Status == "" || stream.Status == api.StatusIdle
 	hasHistory := hasSession && frozen && !lastActivityAt.IsZero()
-	isIdleWithHistory := !hidden && hasHistory && !stream.Streaming && isIdleStatus
-	isDraft := !hidden && !frozen && !stream.Streaming
-	isActiveStreaming := !hidden && stream.Streaming && !stream.TurnStartedAt.IsZero()
+	isIdleWithHistory := showTips && hasHistory && !stream.Streaming && isIdleStatus
+	isDraft := showTips && !frozen && !stream.Streaming
+	isActiveStreaming := showTips && stream.Streaming && !stream.TurnStartedAt.IsZero()
 
 	now := nowFn()
 
@@ -196,8 +234,9 @@ var TipBar = kx.FC("TipBar", func(props TipBarProps) kx.Node {
 	var tipText string
 
 	switch {
-	case hidden:
+	case suppressAll:
 		return nil
+	case !tipsEnabled:
 	case isIdleWithHistory:
 		tipText = tips.IdleTip(idleElapsed)
 	case isDraft:
@@ -210,16 +249,33 @@ var TipBar = kx.FC("TipBar", func(props TipBarProps) kx.Node {
 		}
 	}
 
-	if tipText == "" {
+	noticeText := fitCopyNotice(copyNotice.Text, width)
+
+	tipMaxWidth := width
+	if width > 0 && noticeText != "" {
+		tipMaxWidth = width - ansi.StringWidth(noticeText) - copyNoticeGapCells
+	}
+
+	if tipText != "" {
+		if width > 0 && tipMaxWidth <= 0 {
+			tipText = ""
+		} else {
+			tipText = fitTipLine(tipText, tipMaxWidth)
+		}
+	}
+
+	if tipText == "" && noticeText == "" {
 		return nil
 	}
 
-	tipText = fitTipLine(tipText, width)
 	if tipText == "" {
-		return nil
+		return ui.Box.Style(
+			sheet.NoticeOnlyRow,
+			ui.Span.Style(sheet.CopyNotice, kx.Text(noticeText)),
+		)
 	}
 
-	return uicomponents.Alert.Props(
+	tipNode := uicomponents.Alert.Props(
 		uicomponents.AlertProps{
 			Tone:   uicomponents.ToneAccent,
 			Inline: true,
@@ -227,7 +283,53 @@ var TipBar = kx.FC("TipBar", func(props TipBarProps) kx.Node {
 		ui.Span.Style(sheet.Label, kx.Text(tipLabel)),
 		ui.Span.Style(sheet.Text, kx.Text(tipText)),
 	)
+
+	if noticeText == "" {
+		return tipNode
+	}
+
+	return ui.Box.Style(
+		sheet.Row,
+		ui.Box.Style(sheet.TipFill, tipNode),
+		ui.Span.Style(sheet.CopyNotice, kx.Text(noticeText)),
+	)
 })
+
+// FormatCopyNotice formats the transient right-aligned clipboard copy confirmation.
+func FormatCopyNotice(text string) string {
+	n := utf8.RuneCountInString(text)
+	if n == 1 {
+		return "copied 1 char to clipboard"
+	}
+
+	return fmt.Sprintf("copied %d chars to clipboard", n)
+}
+
+func copyNoticeTimeout(text string, override time.Duration) time.Duration {
+	if text == "" {
+		return 0
+	}
+
+	if override > 0 {
+		return override
+	}
+
+	return copyNoticeDuration
+}
+
+func fitCopyNotice(text string, viewportWidth int) string {
+	if text == "" || viewportWidth <= 0 {
+		return text
+	}
+
+	if ansi.StringWidth(text) <= viewportWidth {
+		return text
+	}
+
+	truncated, _ := strutils.TruncateLine(text, max(1, viewportWidth-1), "…")
+
+	return truncated
+}
 
 func resolveTipTickInterval(needStreamTick, needIdleTick bool, override time.Duration) time.Duration {
 	if !needStreamTick && !needIdleTick {

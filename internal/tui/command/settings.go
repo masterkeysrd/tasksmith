@@ -62,6 +62,7 @@ var SettingsBrowser = kx.FC("SettingsBrowser", func(props SlotProps) kx.Node {
 
 		setErrMsg("")
 		st.App.Update(kites.Bind((*state.AppState).SetTipsEnabled, resp.Effective.CLI.TipsEnabled()))
+		st.App.Update(kites.Bind((*state.AppState).SetCopyOnSelect, resp.Effective.CLI.CopyOnSelectEnabled()))
 		st.App.Update(kites.Bind((*state.AppState).SetBellMode, resp.Effective.CLI.BellMode()))
 		components.ApplyIconMode(st.App, resp.Effective.CLI.IconsMode())
 
@@ -98,6 +99,10 @@ var SettingsBrowser = kx.FC("SettingsBrowser", func(props SlotProps) kx.Node {
 		}
 
 		st.App.Update(kites.Bind((*state.AppState).SetTipsEnabled, settingsQuery.Data.Effective.CLI.TipsEnabled()))
+		st.App.Update(kites.Bind(
+			(*state.AppState).SetCopyOnSelect,
+			settingsQuery.Data.Effective.CLI.CopyOnSelectEnabled(),
+		))
 		st.App.Update(kites.Bind((*state.AppState).SetBellMode, settingsQuery.Data.Effective.CLI.BellMode()))
 		components.ApplyIconMode(st.App, settingsQuery.Data.Effective.CLI.IconsMode())
 	},
@@ -107,6 +112,7 @@ var SettingsBrowser = kx.FC("SettingsBrowser", func(props SlotProps) kx.Node {
 		settingsQuery.IsError,
 		settingsQuery.Error,
 		settingsQuery.Data.Effective.CLI.TipsEnabled(),
+		settingsQuery.Data.Effective.CLI.CopyOnSelectEnabled(),
 		settingsQuery.Data.Effective.CLI.BellMode(),
 		settingsQuery.Data.Effective.CLI.IconsMode(),
 	)

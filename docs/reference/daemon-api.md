@@ -155,14 +155,14 @@ Settings endpoints manage global (`$XDG_CONFIG_HOME/tasksmith/settings.json`) an
 
 | Method | Path | Description |
 | :--- | :--- | :--- |
-| `GET` | `/v1/settings` | Returns `SettingsResponse`: `global` and `project` `Settings` (`attribution`, `prompts`, `shell`, and global-only `cli`), resolved `effective` settings, `defaults` (including `commit_attribution`, `pr_attribution`, `prompt_features[]` metadata, `tips_default`, `icons_default`, `bell_default`, and `shell_default`), and portable `paths`. |
+| `GET` | `/v1/settings` | Returns `SettingsResponse`: `global` and `project` `Settings` (`attribution`, `prompts`, `shell`, and global-only `cli`), resolved `effective` settings, `defaults` (including `commit_attribution`, `pr_attribution`, `prompt_features[]` metadata, `tips_default`, `copy_on_select_default`, `icons_default`, `bell_default`, and `shell_default`), and portable `paths`. |
 | `PATCH` | `/v1/settings` | Validates and atomically patches one `scope` (`global` or `project`), preserves unknown keys and unescaped angle brackets, refreshes live workspace/catalog settings and active sessions, and returns the updated `SettingsResponse`. Rejects unknown scopes, `cli` patches on `project` scope, invalid `cli.icons` modes (must be `auto`, `nerd`, `unicode`, or `ascii`), invalid `cli.bell` modes (must be `unfocused`, `always`, or `off`), unknown `prompts.features` keys, blank/control-char `shell.program` values, and blank `prompts.append` entries with `400` `bad_request`. |
 
 `PATCH /v1/settings` uses merge-patch semantics per field:
 
 - Omitting a field leaves it untouched in that scope.
 - Setting a concrete value (including `""` for `attribution.commit` / `attribution.pr`, or `[]` for `prompts.append`) writes that value into the scope.
-- Passing JSON `null` for `attribution.commit`, `attribution.pr`, `shell.program`, a `prompts.features` entry, `prompts.append`, `cli.tips`, `cli.icons`, or `cli.bell` deletes that key from the target scope (and removes empty parent objects) so lower-precedence settings or defaults apply again.
+- Passing JSON `null` for `attribution.commit`, `attribution.pr`, `shell.program`, a `prompts.features` entry, `prompts.append`, `cli.tips`, `cli.copy_on_select`, `cli.icons`, or `cli.bell` deletes that key from the target scope (and removes empty parent objects) so lower-precedence settings or defaults apply again.
 
 ## See Also
 

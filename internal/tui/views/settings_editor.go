@@ -142,6 +142,7 @@ var SettingsGeneralPage = kx.FC("SettingsGeneralPage", func(p settingsPageData) 
 	)
 
 	tipsItem := buildTipsItem(p.Response, p.Ctx.Scope, submitPatch)
+	copyOnSelectItem := buildCopyOnSelectItem(p.Response, p.Ctx.Scope, submitPatch)
 	iconsItem := buildIconsItem(p.Response, p.Ctx.Scope, p.ResolvedIconMode, submitPatch)
 	bellItem := buildBellItem(p.Response, p.Ctx.Scope, submitPatch)
 	shellItem := buildShellItem(p.Doc, p.Response, p.Ctx, submitPatch)
@@ -158,6 +159,7 @@ var SettingsGeneralPage = kx.FC("SettingsGeneralPage", func(p settingsPageData) 
 				commitItem,
 				prItem,
 				tipsItem,
+				copyOnSelectItem,
 				iconsItem,
 				bellItem,
 				shellItem,
@@ -429,6 +431,59 @@ func buildTipsItem(
 			submitPatch(api.UpdateSettingsRequest{
 				Scope: api.ScopeGlobal,
 				CLI:   &api.CLIPatch{Tips: api.PatchReset[bool]()},
+			})
+		},
+	}
+}
+
+func buildCopyOnSelectItem(
+	resp api.SettingsResponse,
+	scope api.PermissionScope,
+	submitPatch func(api.UpdateSettingsRequest),
+) uicomponents.SettingItem {
+	effOn := resp.Effective.CLI.CopyOnSelectEnabled()
+
+	effCell, effTone := "○ off", uicomponents.ToneMuted
+	preview := "effective: disabled"
+
+	if effOn {
+		effCell, effTone = "● on", uicomponents.ToneSuccess
+		preview = "effective: enabled"
+	}
+
+	overCell := "default (on)"
+	if scope != api.ScopeGlobal {
+		overCell = "global-only (press s)"
+	} else if resp.Global.CLI != nil && resp.Global.CLI.CopyOnSelect != nil {
+		overCell = fmt.Sprintf("%v", *resp.Global.CLI.CopyOnSelect)
+	}
+
+	var lockedReason string
+	if scope != api.ScopeGlobal {
+		lockedReason = "global-only (press s to switch to Global)"
+	}
+
+	return uicomponents.SettingItem{
+		ID:            "copy_on_select",
+		Label:         "Copy on select",
+		Description:   "Automatically copy selected transcript text to the clipboard on drag release.",
+		Key:           "cli.copy_on_select",
+		Effective:     effCell,
+		EffectiveTone: effTone,
+		Override:      overCell,
+		Preview:       preview,
+		LockedReason:  lockedReason,
+		OnToggle: func() {
+			next := !effOn
+			submitPatch(api.UpdateSettingsRequest{
+				Scope: api.ScopeGlobal,
+				CLI:   &api.CLIPatch{CopyOnSelect: api.PatchSet(next)},
+			})
+		},
+		OnReset: func() {
+			submitPatch(api.UpdateSettingsRequest{
+				Scope: api.ScopeGlobal,
+				CLI:   &api.CLIPatch{CopyOnSelect: api.PatchReset[bool]()},
 			})
 		},
 	}
@@ -805,6 +860,11 @@ func resolvedSettingsSections(resp api.SettingsResponse, resolvedMode icon.Mode)
 		tipsVal, tipsTone = "on", uicomponents.ToneSuccess
 	}
 
+	copyVal, copyTone := "off", uicomponents.ToneMuted
+	if resp.Effective.CLI.CopyOnSelectEnabled() {
+		copyVal, copyTone = "on", uicomponents.ToneSuccess
+	}
+
 	iconsMode := resp.Effective.CLI.IconsMode()
 	iconsVal := iconsMode
 	iconsTone := uicomponents.ToneSuccess
@@ -876,6 +936,7 @@ func resolvedSettingsSections(resp api.SettingsResponse, resolvedMode icon.Mode)
 			Title: "CLI",
 			Rows: []uicomponents.SectionRow{
 				{Key: "Interactive tips:", Value: tipsVal, Tone: tipsTone},
+				{Key: "Copy on select:", Value: copyVal, Tone: copyTone},
 				{Key: "Icons:", Value: iconsVal, Tone: iconsTone},
 				{
 					Key:   "Terminal bell:",

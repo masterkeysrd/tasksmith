@@ -52,6 +52,7 @@ func loadCLISettingsDoc() *api.CLISettings {
 func LoadCLISettings(appStore *kites.Store[AppState]) {
 	cliCfg := loadCLISettingsDoc()
 	appStore.Update(kites.Bind((*AppState).SetTipsEnabled, cliCfg.TipsEnabled()))
+	appStore.Update(kites.Bind((*AppState).SetCopyOnSelect, cliCfg.CopyOnSelectEnabled()))
 	appStore.Update(kites.Bind((*AppState).SetBellMode, cliCfg.BellMode()))
 	appStore.Update(func(s *AppState) {
 		s.IconMode = cliCfg.IconsMode()
@@ -62,6 +63,12 @@ func LoadCLISettings(appStore *kites.Store[AppState]) {
 // defaulting to true when the file or field is absent or cannot be parsed.
 func LoadTipsEnabled() bool {
 	return loadCLISettingsDoc().TipsEnabled()
+}
+
+// LoadCopyOnSelect reads cli.copy_on_select from $XDG_CONFIG_HOME/tasksmith/settings.json,
+// defaulting to true when the file or field is absent or cannot be parsed.
+func LoadCopyOnSelect() bool {
+	return loadCLISettingsDoc().CopyOnSelectEnabled()
 }
 
 // LoadIconsMode reads cli.icons from $XDG_CONFIG_HOME/tasksmith/settings.json,

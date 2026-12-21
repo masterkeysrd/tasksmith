@@ -333,3 +333,72 @@ func TestTipBarNoIdleNudgeWithoutActiveSession(t *testing.T) {
 		}
 	})
 }
+
+func TestTipBarCopyNoticeLayoutAndAutoClear(t *testing.T) {
+	if got := components.FormatCopyNotice("a"); got != "copied 1 char to clipboard" {
+		t.Fatalf("FormatCopyNotice(single) = %q", got)
+	}
+
+	if got := components.FormatCopyNotice("héllo"); got != "copied 5 chars to clipboard" {
+		t.Fatalf("FormatCopyNotice(multibyte) = %q", got)
+	}
+
+	sel := tips.NewSelector(
+		tips.WithCatalog([]tips.Tip{
+			{ID: "first", Text: "Run /review for a clean code review."},
+		}),
+		tips.WithRand(func(int) int { return 0 }),
+	)
+
+	// Alongside tip: tip stays on the left, copy notice aligns on the right.
+	st := newTestController(t)
+	st.App.Update(kites.Bind((*state.AppState).SetCopyNotice, components.FormatCopyNotice("hello world")))
+
+	node := controller.Provider(st, components.TipBar.Props(components.TipBarProps{
+		Selector:           sel,
+		CopyNoticeDuration: 80 * time.Millisecond,
+	}))
+
+	app := testutils.NewApp(t, node, 80, 5)
+	out := app.Text()
+
+	lines := testutils.TrimmedLines(out)
+	if len(lines) != 1 {
+		t.Fatalf("expected single line with tip + copy notice, got:\n%s", out)
+	}
+
+	if !strings.Contains(lines[0], "┃ Tip: Run /review") ||
+		!strings.HasSuffix(lines[0], "copied 11 chars to clipboard") {
+		t.Fatalf("expected left tip and right-aligned copy notice, got %q", lines[0])
+	}
+
+	// Auto-clears after CopyNoticeDuration.
+	waitForCondition(t, func() bool {
+		return !strings.Contains(app.Text(), "copied 11 chars to clipboard")
+	}, "copy notice auto-clear")
+
+	// Still shows copy notice right-aligned when tips are disabled.
+	stDisabled := newTestController(t)
+	stDisabled.App.Update(kites.Bind((*state.AppState).SetTipsEnabled, false))
+	stDisabled.App.Update(kites.Bind((*state.AppState).SetCopyNotice, components.FormatCopyNotice("abc")))
+
+	disabledOut := testutils.Render(t, controller.Provider(stDisabled, components.TipBar.Props(components.TipBarProps{
+		Selector: sel,
+	})), 60, 5)
+
+	disabledLines := testutils.TrimmedLines(disabledOut)
+	if len(disabledLines) != 1 ||
+		strings.Contains(disabledLines[0], "Tip:") ||
+		!strings.HasSuffix(disabledLines[0], "copied 3 chars to clipboard") {
+		t.Fatalf("expected notice-only right-aligned line when tips disabled, got:\n%s", disabledOut)
+	}
+
+	// On narrow terminals, copy notice takes priority over Tip:.
+	narrowOut := testutils.Render(t, controller.Provider(stDisabled, components.TipBar.Props(components.TipBarProps{
+		Selector: sel,
+	})), 32, 5)
+
+	if strings.Contains(narrowOut, "Tip:") || !strings.Contains(narrowOut, "copied 3 chars to clipboard") {
+		t.Fatalf("expected narrow terminal to prioritize copy notice, got:\n%s", narrowOut)
+	}
+}
