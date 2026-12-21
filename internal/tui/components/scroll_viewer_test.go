@@ -490,3 +490,35 @@ func TestUseScrollPageDownReengagesFollowTail(t *testing.T) {
 		t.Fatalf("expected FollowTail active after PageDown reached bottom:\n%s", out)
 	}
 }
+
+func TestScrollViewerExpandsHeightInFullscreen(t *testing.T) {
+	var body strings.Builder
+	for i := range 45 {
+		fmt.Fprintf(&body, "Row %02d\n", i)
+	}
+
+	inlineOut := testutils.Render(t, components.ScrollViewer.Props(components.ScrollViewerProps{
+		Header: []kx.Node{kx.Text("Header")},
+	}, ui.Span.Style(style.S().WhiteSpace(style.WhiteSpacePre), kx.Text(body.String()))), 40, 50)
+
+	if strings.Contains(inlineOut, "Row 28") {
+		t.Fatalf("expected inline ScrollViewer capped at 28 rows, got:\n%s", inlineOut)
+	}
+
+	fullscreenOut := testutils.Render(
+		t,
+		components.FullscreenCtx.Provider(true, components.ScrollViewer.Props(components.ScrollViewerProps{
+			Header: []kx.Node{kx.Text("Header")},
+		}, ui.Span.Style(style.S().WhiteSpace(style.WhiteSpacePre), kx.Text(body.String())))),
+		40,
+		50,
+	)
+
+	if !strings.Contains(fullscreenOut, "Row 34") {
+		t.Fatalf("expected fullscreen ScrollViewer at 50 rows to show 35 rows, got:\n%s", fullscreenOut)
+	}
+
+	if strings.Contains(fullscreenOut, "Row 35") {
+		t.Fatalf("expected fullscreen ScrollViewer at 50 rows capped at 35 rows, got:\n%s", fullscreenOut)
+	}
+}

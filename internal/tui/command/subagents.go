@@ -309,6 +309,8 @@ var SubagentViewer = kx.FC("SubagentViewer", func(props SubagentViewerProps) kx.
 	st := controller.Use()
 	sheet := styles.Use(NewSubagentViewerStyles)
 	scheme := theme.UseTheme()
+	fullscreen := uicomponents.UseFullscreen()
+	winSize := ui.UseViewportSize()
 	liveSub := state.UseSession(kites.Select(state.SessionState.SubagentByID, props.SubagentID))
 
 	c := st.Client()
@@ -487,9 +489,10 @@ var SubagentViewer = kx.FC("SubagentViewer", func(props SubagentViewerProps) kx.
 		chatChildren = append(chatChildren, components.Spinner.Props(spinnerProps))
 	}
 
+	chatMaxHeight := uicomponents.InspectorMaxHeight(int(winSize.Height), fullscreen, 18, 18)
 	chatBox := ui.Box(ui.BoxProps{
 		Ref:   scroll.Ref,
-		Style: sheet.Chat,
+		Style: sheet.Chat.MaxHeight(style.Cells(chatMaxHeight)),
 	}, chatChildren...)
 
 	var promptNode kx.Node

@@ -122,8 +122,10 @@ var MCPToolDetail = kx.FC("MCPToolDetail", func(props MCPToolDetailProps) kx.Nod
 	params := mcpToolParameters(props.Tool)
 	description := strings.TrimSpace(props.Tool.Description)
 
+	fullscreen := uicomponents.UseFullscreen()
+
 	return uicomponents.ScrollViewer.Props(uicomponents.ScrollViewerProps{
-		MaxHeight:  mcpInspectorHeight(int(size.Height)),
+		MaxHeight:  mcpInspectorHeight(int(size.Height), fullscreen),
 		OuterStyle: &common.Panel,
 		Bindings:   bindings,
 	},

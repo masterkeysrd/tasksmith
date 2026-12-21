@@ -87,12 +87,14 @@ var WarningsView = kx.FC("WarningsView", func(props WarningsViewProps) kx.Node {
 	title := ui.Span.Style(
 		sheet.Heading,
 		kx.Textf("Warnings · %d unresolved", len(warnings)))
+	fullscreen := uicomponents.UseFullscreen()
+
 	if inspecting {
 		return uicomponents.ScrollViewer.Props(uicomponents.ScrollViewerProps{
 			Header: []kx.Node{title},
 			Meta: []kx.Node{ui.Span.Style(
 				sheet.Meta, kx.Text("Source: "+detail.Source))},
-			MaxHeight: max(1, min(20, int(window.Height)-6)),
+			MaxHeight: uicomponents.InspectorMaxHeight(int(window.Height), fullscreen, 20, 20),
 			Bindings: []uicomponents.KeyBinding{
 				{Key: warningNavigationKeys, Label: "Scroll"},
 				{Key: "esc", Label: "Back"},
@@ -117,6 +119,13 @@ var WarningsView = kx.FC("WarningsView", func(props WarningsViewProps) kx.Node {
 		}
 	}
 
+	listCap := uicomponents.PickerMaxVisible(int(window.Height), fullscreen)
+	margin := 6
+
+	if fullscreen {
+		margin = 8
+	}
+
 	return ui.Box.Style(sheet.Column,
 		title,
 		uicomponents.OptionList.Props(uicomponents.OptionListProps{
@@ -124,7 +133,7 @@ var WarningsView = kx.FC("WarningsView", func(props WarningsViewProps) kx.Node {
 			Selected:   cursor.Index,
 			EmptyText:  "No unresolved warnings.",
 			Columns:    []uicomponents.Column{{Width: 4}, {}},
-			MaxVisible: max(1, min(uicomponents.DefaultPickerMaxVisible, (int(window.Height)-6)/4)),
+			MaxVisible: max(1, min(listCap, (int(window.Height)-margin)/4)),
 		}),
 		uicomponents.KeyboardHint.Props(uicomponents.KeyboardHintProps{Bindings: bindings}),
 	)

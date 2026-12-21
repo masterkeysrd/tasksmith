@@ -678,3 +678,73 @@ func TestQuotaLinesErrorsAndMixedProviders(t *testing.T) {
 		}
 	})
 }
+
+func TestReportBodyStableHeightAndFullscreenScaling(t *testing.T) {
+	st := testStore(t)
+
+	footerRow := func(out string) int {
+		for i, line := range strings.Split(out, "\n") {
+			if strings.Contains(line, "Keyboard:") {
+				return i
+			}
+		}
+
+		return -1
+	}
+
+	makeLines := func(n int) []usageLine {
+		lines := make([]usageLine, n)
+		for i := range n {
+			lines[i] = usageLine{Text: fmt.Sprintf("Row %02d", i)}
+		}
+
+		return lines
+	}
+
+	renderReport := func(lines []usageLine, fullscreen bool, h int) string {
+		node := controller.Provider(st, uicomponents.FullscreenCtx.Provider(fullscreen, ReportPanel.Props(
+			ReportPanelProps{
+				Title: "Usage",
+				Tabs: []uicomponents.Tab{{
+					Label: "Global",
+					Content: func() kx.Node {
+						return ReportBody.Props(ReportBodyProps{Lines: lines})
+					},
+				}},
+			},
+		)))
+
+		return testutils.Render(t, node, 80, h)
+	}
+
+	loadingOut := renderReport([]usageLine{{Text: "Loading usage...", Style: lineDim}}, false, 40)
+	fullOut := renderReport(makeLines(45), false, 40)
+
+	loadingFooter := footerRow(loadingOut)
+	fullFooter := footerRow(fullOut)
+
+	if loadingFooter < 0 || loadingFooter != fullFooter {
+		t.Fatalf(
+			"expected identical footer row while loading (%d) vs full (%d):\nLOADING:\n%s\nFULL:\n%s",
+			loadingFooter, fullFooter, loadingOut, fullOut,
+		)
+	}
+
+	if !strings.Contains(fullOut, "lines 1-21 of 45") {
+		t.Fatalf("expected inline paginated report to fit 21 rows + footer inside 22 rows:\n%s", fullOut)
+	}
+
+	fsLoadingOut := renderReport([]usageLine{{Text: "Loading usage...", Style: lineDim}}, true, 50)
+	fsFullOut := renderReport(makeLines(45), true, 50)
+
+	if footerRow(fsLoadingOut) != footerRow(fsFullOut) {
+		t.Fatalf(
+			"expected identical fullscreen footer row while loading (%d) vs full (%d)",
+			footerRow(fsLoadingOut), footerRow(fsFullOut),
+		)
+	}
+
+	if !strings.Contains(fsFullOut, "lines 1-34 of 45") {
+		t.Fatalf("expected fullscreen report at 50 rows to show 34 rows + footer inside 35 rows:\n%s", fsFullOut)
+	}
+}

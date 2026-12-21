@@ -284,9 +284,19 @@ var ReportPanel = kx.FC("ReportPanel", func(p ReportPanelProps) kx.Node {
 
 var ReportBody = kx.FC("ReportBody", func(p ReportBodyProps) kx.Node {
 	st := styles.Use(NewReportPanelStyles)
-	maxOffset := max(0, len(p.Lines)-usageViewRows)
+	fullscreen := uicomponents.UseFullscreen()
+	winSize := ui.UseViewportSize()
+	viewRows := uicomponents.InspectorMaxHeight(int(winSize.Height), fullscreen, usageViewRows, usageViewRows)
+	paginated := len(p.Lines) > viewRows
+
+	visibleRows := viewRows
+	if paginated {
+		visibleRows = max(1, viewRows-1)
+	}
+
+	maxOffset := max(0, len(p.Lines)-visibleRows)
 	pos := min(p.Offset, maxOffset)
-	end := min(len(p.Lines), pos+usageViewRows)
+	end := min(len(p.Lines), pos+visibleRows)
 	scroll := func(delta int) func() {
 		return func() {
 			if p.SetOffset != nil {
@@ -298,10 +308,10 @@ var ReportBody = kx.FC("ReportBody", func(p ReportBodyProps) kx.Node {
 	actions := []uicomponents.KeyAction{
 		{Keys: []string{"up", "k", "ctrl+p"}, Hint: "↑/↓", Label: "Scroll", OnPress: scroll(-1)},
 		{Keys: []string{"down", "j", "ctrl+n"}, OnPress: scroll(1)},
-		{Keys: []string{"pgup", "b", "ctrl+u", "ctrl+b"}, OnPress: scroll(-usageViewRows)},
+		{Keys: []string{"pgup", "b", "ctrl+u", "ctrl+b"}, OnPress: scroll(-visibleRows)},
 		{
 			Keys:    []string{"pgdown", "space", "f", "ctrl+d", "ctrl+f"},
-			OnPress: scroll(usageViewRows),
+			OnPress: scroll(visibleRows),
 		},
 	}
 
@@ -319,9 +329,11 @@ var ReportBody = kx.FC("ReportBody", func(p ReportBodyProps) kx.Node {
 	actions = append(actions, uicomponents.KeyAction{Keys: []string{"r"}, Label: "Refresh", OnPress: p.Refresh})
 	uicomponents.UseTabChrome(uicomponents.TabChrome{Actions: actions, Meta: p.Meta})
 
-	return ui.Box.Style(st.Body,
+	bodyStyle := st.Body.MinHeight(style.Cells(viewRows))
+
+	return ui.Box.Style(bodyStyle,
 		kx.Map(p.Lines[pos:end], func(l usageLine, _ int) kx.Node { return renderUsageLine(st, l) }),
-		kx.If(maxOffset > 0, func() kx.Node {
+		kx.If(paginated, func() kx.Node {
 			return renderUsageLine(st, usageLine{
 				Text:  fmt.Sprintf("lines %d-%d of %d", pos+1, end, len(p.Lines)),
 				Style: lineMuted,

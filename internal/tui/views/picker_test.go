@@ -1,6 +1,7 @@
 package components
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -500,5 +501,35 @@ func TestPickerDisabledReasonNotice(t *testing.T) {
 	out = testutils.SurfaceText(b)
 	if !strings.Contains(out, "Kill task Option Two?") {
 		t.Errorf("expected confirm prompt for opt2: %s", out)
+	}
+}
+
+func TestPickerExpandsVisibleRowsInFullscreen(t *testing.T) {
+	opts := make([]uicomponents.Option, 20)
+	for i := range opts {
+		label := fmt.Sprintf("Item %02d", i)
+		opts[i] = uicomponents.Option{Value: label, Label: label}
+	}
+
+	inlineOut := testutils.Render(t, Picker.Props(PickerProps{
+		Title:   "Pick:",
+		Options: opts,
+	}), 60, 50)
+
+	if strings.Contains(inlineOut, "Item 08") {
+		t.Fatalf("expected inline picker capped at %d rows, got:\n%s", uicomponents.DefaultPickerMaxVisible, inlineOut)
+	}
+
+	fullscreenOut := testutils.Render(t, uicomponents.FullscreenCtx.Provider(true, Picker.Props(PickerProps{
+		Title:   "Pick:",
+		Options: opts,
+	})), 60, 50)
+
+	if !strings.Contains(fullscreenOut, "Item 15") {
+		t.Fatalf("expected fullscreen picker at 50 rows to show 16 items, got:\n%s", fullscreenOut)
+	}
+
+	if strings.Contains(fullscreenOut, "Item 16") {
+		t.Fatalf("expected fullscreen picker capped at 16 rows, got:\n%s", fullscreenOut)
 	}
 }

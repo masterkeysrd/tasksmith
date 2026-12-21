@@ -118,12 +118,15 @@ var ScrollViewer = kx.FCC("ScrollViewer", func(props ScrollViewerProps, bodyChil
 		scroll.HandleKey(input, k)
 	}, trail.InputOptions{IsActive: !props.Disabled})
 
+	fullscreen := UseFullscreen()
 	maxHeight := props.MaxHeight
+
 	if maxHeight <= 0 {
-		if winHeight := int(winSize.Height); winHeight > 0 {
-			maxHeight = max(10, min(28, winHeight-6))
-		} else {
-			maxHeight = 18
+		winHeight := int(winSize.Height)
+		maxHeight = InspectorMaxHeight(winHeight, fullscreen, 18, 28)
+
+		if !fullscreen && winHeight > 0 && maxHeight < 10 {
+			maxHeight = 10
 		}
 	}
 

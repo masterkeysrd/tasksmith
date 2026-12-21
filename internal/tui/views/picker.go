@@ -236,9 +236,11 @@ var Picker = kx.FC("Picker", func(props PickerProps) kx.Node {
 		}
 	})
 
+	fullscreen := components.UseFullscreen()
+
 	maxVis := props.MaxVisible
 	if maxVis <= 0 {
-		maxVis = components.DefaultPickerMaxVisible
+		maxVis = components.PickerMaxVisible(int(winSize.Height), fullscreen)
 	}
 
 	return ui.Box.Style(sheet.Panel,

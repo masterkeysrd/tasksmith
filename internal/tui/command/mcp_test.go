@@ -3552,18 +3552,25 @@ func transcriptText(st *controller.Controller) string {
 
 func TestMCPInspectorHeight(t *testing.T) {
 	tests := []struct {
-		name     string
-		termRows int
-		want     int
+		name       string
+		termRows   int
+		fullscreen bool
+		want       int
 	}{
-		{name: "unknown terminal size falls back", termRows: 0, want: 22},
-		{name: "tiny terminal keeps a usable window", termRows: 4, want: 8},
-		{name: "typical terminal", termRows: 32, want: 22},
-		{name: "tall terminal is capped", termRows: 200, want: 28},
+		{name: "unknown terminal size falls back", termRows: 0, fullscreen: false, want: 22},
+		{name: "tiny terminal keeps a usable window", termRows: 4, fullscreen: false, want: 8},
+		{name: "typical terminal", termRows: 32, fullscreen: false, want: 22},
+		{name: "tall terminal is capped inline", termRows: 200, fullscreen: false, want: 28},
+		{name: "fullscreen unknown falls back", termRows: 0, fullscreen: true, want: 22},
+		{name: "fullscreen tiny keeps floor", termRows: 4, fullscreen: true, want: 8},
+		{name: "fullscreen scales past inline cap", termRows: 50, fullscreen: true, want: 35},
 	}
 	for _, tt := range tests {
-		if got := mcpInspectorHeight(tt.termRows); got != tt.want {
-			t.Errorf("%s: mcpInspectorHeight(%d) = %d, want %d", tt.name, tt.termRows, got, tt.want)
+		if got := mcpInspectorHeight(tt.termRows, tt.fullscreen); got != tt.want {
+			t.Errorf(
+				"%s: mcpInspectorHeight(%d, %v) = %d, want %d",
+				tt.name, tt.termRows, tt.fullscreen, got, tt.want,
+			)
 		}
 	}
 }

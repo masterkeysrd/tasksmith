@@ -817,12 +817,14 @@ var MCPServerInspector = kx.FC("MCPServerInspector", func(props MCPServerInspect
 		scroll.HandleKey(input, k)
 	})
 
+	fullscreen := uicomponents.UseFullscreen()
+
 	return uicomponents.Panel.Props(
 		uicomponents.PanelProps{},
 		ui.Box(
 			ui.BoxProps{
 				Ref:   scroll.Ref,
-				Style: st.Viewport.MaxHeight(style.Cells(mcpInspectorHeight(int(winSize.Height)))),
+				Style: st.Viewport.MaxHeight(style.Cells(mcpInspectorHeight(int(winSize.Height), fullscreen))),
 			},
 			MCPOverviewCard.Props(MCPOverviewCardProps{Server: props.Server}),
 			MCPBlankRow(),
@@ -2014,13 +2016,16 @@ func mcpHintWidth(bindings []uicomponents.KeyBinding) int {
 	return width
 }
 
-// mcpInspectorHeight sizes the overview's scroll region from the terminal so a
-// long failure reason stays readable instead of pushing the menu off screen. An
-// unknown terminal height falls back to the roomy default.
-func mcpInspectorHeight(termHeight int) int {
-	const fallback, minRows, maxRows = 22, 8, 28
+// mcpInspectorHeight sizes scrollable MCP inspector panes so long failure
+// reasons stay readable without pushing navigation chrome off screen.
+func mcpInspectorHeight(termHeight int, fullscreen bool) int {
+	const fallback, minRows, inlineMax = 22, 8, 28
 	if termHeight <= 0 {
 		return fallback
+	}
+
+	if fullscreen {
+		return max(minRows, uicomponents.InspectorMaxHeight(termHeight, true, fallback, inlineMax))
 	}
 
 	rows := termHeight - 10
@@ -2028,8 +2033,8 @@ func mcpInspectorHeight(termHeight int) int {
 		return minRows
 	}
 
-	if rows > maxRows {
-		return maxRows
+	if rows > inlineMax {
+		return inlineMax
 	}
 
 	return rows
