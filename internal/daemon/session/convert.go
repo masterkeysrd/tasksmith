@@ -680,6 +680,7 @@ func timelineEntryBytes(entry api.TimelineEntry) int {
 			len(sub.ModelLabel) +
 			len(sub.Status) +
 			len(sub.Error) +
+			len(sub.Output) +
 			64
 	}
 

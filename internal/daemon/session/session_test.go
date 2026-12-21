@@ -1924,7 +1924,8 @@ func TestSubagentCompletedTimelineEntries(t *testing.T) {
 	if rec := got[okChild.ID]; rec.Status != api.SubagentStatusCompleted ||
 		rec.Agent != "explore" ||
 		rec.Title != "Inspect auth flow" ||
-		rec.Error != "" {
+		rec.Error != "" ||
+		rec.Output != "Done inspecting." {
 		t.Errorf("completed subagent record = %+v", rec)
 	}
 

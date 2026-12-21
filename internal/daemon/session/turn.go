@@ -406,7 +406,7 @@ func (s *Session) Cancel(ctx context.Context) error {
 
 	if settledIdle {
 		s.notifyParentUpdate()
-		s.appendParentSubagentCompleted(api.SubagentStatusCanceled, "")
+		s.appendParentSubagentCompleted(api.SubagentStatusCanceled, "", "")
 	}
 
 	if isSubagent {
@@ -1011,7 +1011,9 @@ func (s *Session) killActiveTasks(ctx context.Context) {
 	}
 }
 
-func (s *Session) appendParentSubagentCompleted(status, errMsg string) {
+const maxSubagentCompletedOutputBytes = 16 * 1024
+
+func (s *Session) appendParentSubagentCompleted(status, errMsg, output string) {
 	if s.parent == nil || s.IsClosing() || s.parent.IsClosing() {
 		return
 	}
@@ -1045,6 +1047,11 @@ func (s *Session) appendParentSubagentCompleted(status, errMsg string) {
 		modelID = cmp.Or(converted.ID, modelID, converted.Name)
 	}
 
+	outText, truncated := strutils.TruncateHead(strings.TrimSpace(output), 0, maxSubagentCompletedOutputBytes)
+	if truncated {
+		outText += "\n... (truncated)"
+	}
+
 	rec := api.SubagentCompletedRecord{
 		SessionID:  s.ID,
 		Agent:      cfg.Agent,
@@ -1054,6 +1061,7 @@ func (s *Session) appendParentSubagentCompleted(status, errMsg string) {
 		Status:     status,
 		DurationMs: durationMs,
 		Error:      strings.TrimSpace(errMsg),
+		Output:     outText,
 	}
 
 	if err := s.parent.appendTimeline(s.parent.bgCtx, timeline.NewSubagentCompletedEntry(rec)); err != nil {
@@ -1070,7 +1078,7 @@ func (s *Session) notifyParentCompleted(outText string, releasePending bool) {
 	if s.parent == nil {
 		return
 	}
-	s.appendParentSubagentCompleted(api.SubagentStatusCompleted, "")
+	s.appendParentSubagentCompleted(api.SubagentStatusCompleted, "", outText)
 	text := fmt.Sprintf(
 		"<subagent_completed session_id=%q agent=%q title=%q status=\"completed\" work_dir=%q>\n"+
 			"%s\n</subagent_completed>",
@@ -1770,7 +1778,7 @@ func (s *Session) handleAsyncError(runCtx context.Context, err error) {
 	s.notifyParentUpdate()
 
 	if s.parent != nil && !canceled {
-		s.appendParentSubagentCompleted(api.SubagentStatusFailed, errMsg)
+		s.appendParentSubagentCompleted(api.SubagentStatusFailed, errMsg, "")
 		text := fmt.Sprintf(
 			"<subagent_completed session_id=%q agent=%q title=%q status=\"failed\" error=%q "+
 				"work_dir=%q>\n</subagent_completed>",
@@ -1785,7 +1793,7 @@ func (s *Session) handleAsyncError(runCtx context.Context, err error) {
 			parentPending,
 		)
 	} else if s.parent != nil && canceled {
-		s.appendParentSubagentCompleted(api.SubagentStatusCanceled, "")
+		s.appendParentSubagentCompleted(api.SubagentStatusCanceled, "", "")
 		s.parent.checkBackgroundSettlement()
 	}
 }

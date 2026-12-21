@@ -170,6 +170,7 @@ type SubagentCompletedRecord struct {
 	Status     string `json:"status"`
 	DurationMs int64  `json:"duration_ms,omitempty"`
 	Error      string `json:"error,omitempty"`
+	Output     string `json:"output,omitempty"`
 }
 
 // TaskCompletedRecord captures a background task reaching a terminal state
