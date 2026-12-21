@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -1088,6 +1089,83 @@ func (n *ToolsNode) cancelCalls(
 	}), nil
 }
 
+const maxParallelReadTools = 8
+
+type preparedReadCall struct {
+	tc   *message.ToolCall
+	plan *tools.Plan
+}
+
+func isParallelReadOnly(tc *message.ToolCall, plan *tools.Plan) bool {
+	if tc == nil || plan == nil || !plan.ReadOnly || plan.Action != api.ActionRead || plan.Unsandboxed {
+		return false
+	}
+
+	switch tc.Name {
+	case "enter_plan_mode", "exit_plan_mode", "ask_question", "todos", "bash", "manage_agents":
+		return false
+	default:
+		return true
+	}
+}
+
+func (n *ToolsNode) executeReadBatch(ctx context.Context, batch []preparedReadCall) ([]*message.Tool, error) {
+	if len(batch) == 0 {
+		return nil, nil
+	}
+
+	results := make([]*message.Tool, len(batch))
+	if len(batch) == 1 {
+		call := batch[0]
+
+		msg, err := n.executeTool(ctx, call.tc, call.plan.ReadOnly, call.plan.Unsandboxed)
+		if err != nil {
+			return nil, fmt.Errorf("harness: execute tool %q: %w", call.tc.Name, err)
+		}
+		results[0] = msg
+
+		return results, nil
+	}
+
+	sem := make(chan struct{}, min(len(batch), maxParallelReadTools))
+	errs := make([]error, len(batch))
+
+	var wg sync.WaitGroup
+
+	for i, call := range batch {
+		wg.Add(1)
+
+		go func(idx int, c preparedReadCall) {
+			defer wg.Done()
+
+			select {
+			case sem <- struct{}{}:
+				defer func() { <-sem }()
+			case <-ctx.Done():
+				errs[idx] = ctx.Err()
+				return
+			}
+
+			msg, err := n.executeTool(ctx, c.tc, c.plan.ReadOnly, c.plan.Unsandboxed)
+			if err != nil {
+				errs[idx] = fmt.Errorf("harness: execute tool %q: %w", c.tc.Name, err)
+				return
+			}
+			results[idx] = msg
+		}(i, call)
+	}
+
+	wg.Wait()
+
+	for _, err := range errs {
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	return results, nil
+}
+
 func (n *ToolsNode) evaluateCalls(
 	ctx context.Context,
 	unfulfilled []*message.ToolCall,
@@ -1095,6 +1173,7 @@ func (n *ToolsNode) evaluateCalls(
 	userIntent string,
 ) (graph.Command[State], error) {
 	toolMsgs := make(message.MessageList, 0, len(unfulfilled))
+	pendingEmits := make([]any, 0, len(unfulfilled))
 	var pending []api.PermissionRequest
 	var pendingPlans map[string]tools.Plan
 	addPending := func(req *api.PermissionRequest, plan *tools.Plan) {
@@ -1118,8 +1197,51 @@ func (n *ToolsNode) evaluateCalls(
 
 	dedupState := State{LoadedTools: loadedTools}
 
+	recordToolResult := func(toolMsg *message.Tool, review *api.PermissionReview) {
+		if review != nil {
+			SetPermissionReview(toolMsg, review)
+		}
+		deduped, msgNewTools := dedupState.DeduplicateToolBlocks(toolMsg)
+		dedupState = dedupState.RecordLoadedTools(msgNewTools...)
+		newTools = append(newTools, msgNewTools...)
+		pendingEmits = append(pendingEmits, deduped)
+
+		toolMsgs = append(toolMsgs, deduped)
+		if dedupedTool, ok := deduped.(*message.Tool); ok {
+			if todos, ok := extractTodos(dedupedTool); ok {
+				updatedTodos = todos
+				hasTodos = true
+				pendingEmits = append(pendingEmits, api.TodosUpdatedEvent{Todos: updatedTodos})
+			}
+		}
+	}
+
+	var readBatch []preparedReadCall
+	flushReadBatch := func() error {
+		if len(readBatch) == 0 {
+			return nil
+		}
+
+		results, err := n.executeReadBatch(ctx, readBatch)
+		readBatch = nil
+
+		if err != nil {
+			return err
+		}
+
+		for _, msg := range results {
+			recordToolResult(msg, nil)
+		}
+
+		return nil
+	}
+
 	for _, tc := range unfulfilled {
 		if tc.Name == "ask_question" || tc.Name == "exit_plan_mode" {
+			if err := flushReadBatch(); err != nil {
+				return nil, err
+			}
+
 			plan, err := n.tools.Prepare(ctx, tc)
 			if err == nil {
 				var access tools.AccessDecision
@@ -1178,38 +1300,74 @@ func (n *ToolsNode) evaluateCalls(
 			if msgErr != nil {
 				return nil, msgErr
 			}
-			emit(ctx, msg)
+			pendingEmits = append(pendingEmits, msg)
 			toolMsgs = append(toolMsgs, msg)
 
 			continue
 		}
 
-		toolMsg, req, review, err := n.evaluateSingleCall(ctx, tc, plans, userIntent, reviewCache)
+		plan, err := n.tools.Prepare(ctx, tc)
+		if err != nil {
+			if flushErr := flushReadBatch(); flushErr != nil {
+				return nil, flushErr
+			}
+			n.recordFailure(ctx, tc, err)
+
+			msg, msgErr := newErrorToolMessage(tc, err.Error())
+			if msgErr != nil {
+				return nil, msgErr
+			}
+			pendingEmits = append(pendingEmits, msg)
+			toolMsgs = append(toolMsgs, msg)
+
+			continue
+		}
+		plans[tc.ID] = plan
+
+		access, req, err := n.permissions.Evaluate(plan)
+		if err != nil {
+			if flushErr := flushReadBatch(); flushErr != nil {
+				return nil, flushErr
+			}
+			n.recordFailure(ctx, tc, err)
+
+			msg, msgErr := newErrorToolMessage(tc, err.Error())
+			if msgErr != nil {
+				return nil, msgErr
+			}
+			pendingEmits = append(pendingEmits, msg)
+			toolMsgs = append(toolMsgs, msg)
+
+			continue
+		}
+
+		if access == tools.AccessAllow && isParallelReadOnly(tc, plan) {
+			readBatch = append(readBatch, preparedReadCall{tc: tc, plan: plan})
+			continue
+		}
+
+		if err := flushReadBatch(); err != nil {
+			return nil, err
+		}
+
+		toolMsg, pendingReq, review, err := n.evaluatePreparedCall(ctx, tc, plan, access, req, userIntent, reviewCache)
 		if err != nil {
 			return nil, err
 		}
 
-		if req != nil {
-			addPending(req, plans[tc.ID])
+		if pendingReq != nil {
+			addPending(pendingReq, plan)
 			continue
 		}
+		recordToolResult(toolMsg, review)
+	}
 
-		if review != nil {
-			SetPermissionReview(toolMsg, review)
-		}
-		deduped, msgNewTools := dedupState.DeduplicateToolBlocks(toolMsg)
-		dedupState = dedupState.RecordLoadedTools(msgNewTools...)
-		newTools = append(newTools, msgNewTools...)
-		emit(ctx, deduped)
+	if err := flushReadBatch(); err != nil {
+		return nil, err
+	}
 
-		toolMsgs = append(toolMsgs, deduped)
-		if dedupedTool, ok := deduped.(*message.Tool); ok {
-			if todos, ok := extractTodos(dedupedTool); ok {
-				updatedTodos = todos
-				hasTodos = true
-				emit(ctx, api.TodosUpdatedEvent{Todos: updatedTodos})
-			}
-		}
+	for _, ev := range pendingEmits {
+		emit(ctx, ev)
 	}
 
 	if len(pending) > 0 || len(questions) > 0 || len(planReviews) > 0 {
@@ -1308,32 +1466,15 @@ func newQuestionRequest(tc *message.ToolCall) (api.QuestionRequest, error) {
 	}, nil
 }
 
-func (n *ToolsNode) evaluateSingleCall(
+func (n *ToolsNode) evaluatePreparedCall(
 	ctx context.Context,
 	tc *message.ToolCall,
-	plans map[string]*tools.Plan,
+	plan *tools.Plan,
+	access tools.AccessDecision,
+	req *api.PermissionRequest,
 	userIntent string,
 	reviewCache map[string]cachedAutoReview,
 ) (*message.Tool, *api.PermissionRequest, *api.PermissionReview, error) {
-	plan, err := n.tools.Prepare(ctx, tc)
-	if err != nil {
-		n.recordFailure(ctx, tc, err)
-		msg, msgErr := newErrorToolMessage(tc, err.Error())
-
-		return msg, nil, nil, msgErr
-	}
-
-	if plans != nil {
-		plans[tc.ID] = plan
-	}
-
-	access, req, err := n.permissions.Evaluate(plan)
-	if err != nil {
-		n.recordFailure(ctx, tc, err)
-		msg, msgErr := newErrorToolMessage(tc, err.Error())
-
-		return msg, nil, nil, msgErr
-	}
 	var receipt *api.PermissionReview
 
 	if access == tools.AccessAsk && req != nil {
@@ -1412,6 +1553,7 @@ func (n *ToolsNode) resumeCalls(
 	}
 
 	toolMsgs := make(message.MessageList, 0, len(unfulfilled))
+	pendingEmits := make([]any, 0, len(unfulfilled))
 	var nextQuestions []api.QuestionRequest
 	var nextPlanReviews []api.PlanReviewRequest
 	var updatedTodos []api.TodoItem
@@ -1444,7 +1586,7 @@ func (n *ToolsNode) resumeCalls(
 			if err != nil {
 				return nil, fmt.Errorf("harness: execute tool %q: %w", tc.Name, err)
 			}
-			emit(ctx, toolMsg)
+			pendingEmits = append(pendingEmits, toolMsg)
 			toolMsgs = append(toolMsgs, toolMsg)
 
 			continue
@@ -1524,7 +1666,7 @@ func (n *ToolsNode) resumeCalls(
 				StructuredContent: out,
 			}
 			n.recordTool(ctx, tc, metrics.StatusOK, "", 0)
-			emit(ctx, msg)
+			pendingEmits = append(pendingEmits, msg)
 			toolMsgs = append(toolMsgs, msg)
 
 			continue
@@ -1548,7 +1690,7 @@ func (n *ToolsNode) resumeCalls(
 				if msgErr != nil {
 					return nil, msgErr
 				}
-				emit(ctx, msg)
+				pendingEmits = append(pendingEmits, msg)
 				toolMsgs = append(toolMsgs, msg)
 
 				continue
@@ -1583,16 +1725,20 @@ func (n *ToolsNode) resumeCalls(
 		deduped, msgNewTools := dedupState.DeduplicateToolBlocks(toolMsg)
 		dedupState = dedupState.RecordLoadedTools(msgNewTools...)
 		newTools = append(newTools, msgNewTools...)
-		emit(ctx, deduped)
+		pendingEmits = append(pendingEmits, deduped)
 
 		toolMsgs = append(toolMsgs, deduped)
 		if dedupedTool, ok := deduped.(*message.Tool); ok {
 			if todos, ok := extractTodos(dedupedTool); ok {
 				updatedTodos = todos
 				hasTodos = true
-				emit(ctx, api.TodosUpdatedEvent{Todos: updatedTodos})
+				pendingEmits = append(pendingEmits, api.TodosUpdatedEvent{Todos: updatedTodos})
 			}
 		}
+	}
+
+	for _, ev := range pendingEmits {
+		emit(ctx, ev)
 	}
 
 	if len(nextQuestions) > 0 || len(nextPlanReviews) > 0 {

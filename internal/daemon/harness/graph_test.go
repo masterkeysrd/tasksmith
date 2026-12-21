@@ -7,7 +7,10 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/masterkeysrd/loom/llm"
 	"github.com/masterkeysrd/loom/message"
@@ -1648,5 +1651,211 @@ func TestAbnormalDoneReasonHandling(t *testing.T) {
 				t.Fatalf("unexpected result for %q: calls=%d completed=%+v", reason, calls, completed)
 			}
 		})
+	}
+}
+
+type probeContainer struct {
+	tools.Container
+	execFn func(ctx context.Context, tc *message.ToolCall) (*message.Tool, error)
+}
+
+func (p *probeContainer) Execute(ctx context.Context, tc *message.ToolCall) (*message.Tool, error) {
+	return p.execFn(ctx, tc)
+}
+
+func TestToolsNodeBatchesContiguousReadOnlyCallsInOrder(t *testing.T) {
+	_, baseReg, perms := newTestToolsRegistry(t)
+	perms.SetMode(api.ModeAcceptEdits)
+
+	r1Started := make(chan struct{})
+	r2Started := make(chan struct{})
+
+	var r1Done atomic.Bool
+	var r2Done atomic.Bool
+	var w1Done atomic.Bool
+	var mu sync.Mutex
+	var events []string
+
+	record := func(s string) {
+		mu.Lock()
+		events = append(events, s)
+		mu.Unlock()
+	}
+
+	probe := &probeContainer{
+		Container: baseReg,
+		execFn: func(ctx context.Context, tc *message.ToolCall) (*message.Tool, error) {
+			switch tc.ID {
+			case "r1":
+				close(r1Started)
+
+				select {
+				case <-r2Started:
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+				time.Sleep(25 * time.Millisecond)
+				r1Done.Store(true)
+				record("r1-done")
+			case "r2":
+				select {
+				case <-r1Started:
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+				close(r2Started)
+				r2Done.Store(true)
+				record("r2-done")
+			case "w1":
+				if !r1Done.Load() || !r2Done.Load() {
+					return nil, errors.New("write barrier started before preceding read batch completed")
+				}
+				w1Done.Store(true)
+				record("w1-done")
+			case "r3":
+				if !w1Done.Load() {
+					return nil, errors.New("trailing read started before write barrier completed")
+				}
+				record("r3-done")
+			}
+
+			return &message.Tool{
+				ID:         "resp-" + tc.ID,
+				ToolCallID: tc.ID,
+				Name:       tc.Name,
+				Content:    message.Content{&message.TextBlock{Text: "ok:" + tc.ID}},
+			}, nil
+		},
+	}
+
+	provider := &fakeProvider{
+		stepHandler: func(_ context.Context, _ *llm.Request, turn int) ([]message.AssistantChunk, error) {
+			if turn == 1 {
+				return []message.AssistantChunk{{
+					ID: "batch-turn",
+					Content: message.Content{
+						&message.ToolCall{ID: "r1", Name: "view", Args: map[string]any{"path": "a.txt"}},
+						&message.ToolCall{ID: "r2", Name: "view", Args: map[string]any{"path": "b.txt"}},
+						&message.ToolCall{
+							ID:   "w1",
+							Name: "write",
+							Args: map[string]any{"path": "c.txt", "content": "hi"},
+						},
+						&message.ToolCall{ID: "r3", Name: "view", Args: map[string]any{"path": "c.txt"}},
+					},
+					Done: true,
+				}}, nil
+			}
+
+			return []message.AssistantChunk{{
+				ID:      "final",
+				Content: message.Content{&message.TextBlock{Text: "done"}},
+				Done:    true,
+			}}, nil
+		},
+	}
+
+	h := newStreamHarness(t, openTestSQLite(t), probe, perms, provider)
+	if err := h.Configure(harness.NodeOptions{
+		Model:     newTestModel(t, provider),
+		ModelInfo: models.Model{ID: "test/model"},
+		Limits:    models.Limits{Context: 128000, Output: 2048},
+		Tools:     probe,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	var emittedOrder []string
+
+	for ev, err := range h.Stream(ctx, harness.Input{Message: message.NewUserText("run batch")}) {
+		if err != nil {
+			t.Fatalf("Stream failed: %v", err)
+		}
+
+		if tm, ok := ev.(*message.Tool); ok {
+			emittedOrder = append(emittedOrder, tm.ToolCallID)
+		}
+	}
+
+	wantOrder := []string{"r1", "r2", "w1", "r3"}
+	if !slices.Equal(emittedOrder, wantOrder) {
+		t.Fatalf("emitted tool order = %v, want %v (exec events=%v)", emittedOrder, wantOrder, events)
+	}
+
+	// r2 finishes before r1 even though r1 was emitted first.
+	r2Idx := slices.Index(events, "r2-done")
+	r1Idx := slices.Index(events, "r1-done")
+
+	if r2Idx < 0 || r1Idx < 0 || r2Idx > r1Idx {
+		t.Fatalf("expected r2 to complete concurrently before r1, exec events=%v", events)
+	}
+}
+
+func TestToolsNodeDefersEmitOnMidBatchCancel(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	_, reg, perm := newTestToolsRegistry(t)
+	perm.SetMode(api.ModeAuto)
+	autoPerm := &reviewingPermManager{SessionManager: perm}
+
+	provider := &fakeProvider{
+		stepHandler: func(_ context.Context, _ *llm.Request, _ int) ([]message.AssistantChunk, error) {
+			return []message.AssistantChunk{{
+				ID: "asst-mid-cancel",
+				Content: message.Content{
+					&message.ToolCall{ID: "r1", Name: "view", Args: map[string]any{"path": "a.txt"}},
+					&message.ToolCall{ID: "w2", Name: "write", Args: map[string]any{
+						"path": "blocked.txt", "content": "nope",
+					}},
+				},
+				Done: true,
+			}}, nil
+		},
+	}
+
+	reviewer := &blockingReviewer{started: make(chan struct{}), release: make(chan struct{})}
+	db := openTestSQLite(t)
+
+	h, err := harness.New(harness.Config{
+		ID:          "thread-mid-batch-cancel",
+		DB:          db,
+		Bash:        &fakeBashRunner{},
+		Spiller:     newTestSpiller(t),
+		Permissions: autoPerm,
+		Queue:       &fakeQueue{},
+		Logger:      log.Default(),
+		Reviewer:    reviewer,
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	if err := h.Configure(harness.NodeOptions{Model: newTestModel(t, provider), Tools: reg}); err != nil {
+		t.Fatalf("Configure: %v", err)
+	}
+
+	go func() {
+		<-reviewer.started
+		cancel()
+	}()
+
+	var toolEmits int
+
+	for ev, err := range h.Stream(ctx, harness.Input{Message: message.NewUserText("run")}) {
+		if err != nil {
+			break
+		}
+
+		if _, ok := ev.(*message.Tool); ok {
+			toolEmits++
+		}
+	}
+
+	if toolEmits != 0 {
+		t.Fatalf("expected 0 premature RoleTool emits when canceled mid-batch, got %d", toolEmits)
 	}
 }
