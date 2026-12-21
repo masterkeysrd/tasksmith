@@ -8,16 +8,26 @@ import (
 	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/tasksmith/internal/tui/components"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
+	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
 func TestPanel(t *testing.T) {
-	out := testutils.Render(t, components.Panel.Props(components.PanelProps{
+	env := testutils.NewEnv(t, 40, 12)
+	out := env.Render(components.Panel.Props(components.PanelProps{
 		Title: "Daemon", Subtitle: "local", Notice: "checking", Error: "failed",
 		Bindings: []components.KeyBinding{{Key: "esc", Label: "Close"}},
-	}, kx.Text("body")), 40, 12)
+	}, kx.Text("body")))
+
 	if got := strings.Fields(out); len(got) == 0 ||
 		strings.Join(got[1:], " ") != "Daemon local body checking failed Keyboard: esc Close" {
 		t.Fatalf("unexpected panel:\n%s", out)
+	}
+
+	borderCell := env.Backend.LastFrame().Surface.CellAt(0, 0)
+	wantBorder := theme.Get().Color.Border.Focus
+
+	if borderCell.Content != "─" || borderCell.Fg != wantBorder {
+		t.Fatalf("top border cell = (%q, %v), want (\"─\", %v)", borderCell.Content, borderCell.Fg, wantBorder)
 	}
 
 	plain := style.S().FlexDirection(style.FlexColumn)

@@ -31,7 +31,7 @@ func NewCommon(s *theme.Scheme) Common {
 		Bottom(false).
 		Left(false).
 		Right(false).
-		Color(s.Color.Border.Default)
+		Color(s.Color.Border.Focus)
 
 	return Common{
 		Title: style.S().
