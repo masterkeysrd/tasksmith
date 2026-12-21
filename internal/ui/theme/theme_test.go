@@ -7,6 +7,11 @@ import (
 	"strings"
 	"testing"
 
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/backend/headless"
+	"github.com/masterkeysrd/kite/term/termtest"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 )
@@ -288,5 +293,40 @@ func TestZeroFallbacksGet(t *testing.T) {
 
 	if sch.Color.Text.Primary == nil {
 		t.Fatal("expected Get().Color.Text.Primary to be non-nil")
+	}
+}
+
+func TestThemeProviderPropagatesUpdates(t *testing.T) {
+	prev := GetName()
+	t.Cleanup(func() { _ = Set(prev) })
+
+	if err := Set("dark"); err != nil {
+		t.Fatalf("Set(dark): %v", err)
+	}
+
+	probe := kx.FC("ThemeProbe", func(_ kx.NoProps) kx.Node {
+		return kx.Text(UseTheme().Name)
+	})
+
+	b := headless.New(40, 4)
+	app := term.New(b)
+	env := termtest.Bind(t, app, b)
+	root := ui.CreateRoot(app.Document().Body())
+	t.Cleanup(root.Unmount)
+
+	root.Render(ThemeProvider(probe()))
+	env.Flush()
+
+	if out := env.DumpText(); !strings.Contains(out, "dark") {
+		t.Fatalf("expected initial theme 'dark', got:\n%s", out)
+	}
+
+	if err := Set("light"); err != nil {
+		t.Fatalf("Set(light): %v", err)
+	}
+	env.Flush()
+
+	if out := env.DumpText(); !strings.Contains(out, "light") {
+		t.Fatalf("expected updated theme 'light' from ThemeProvider, got:\n%s", out)
 	}
 }

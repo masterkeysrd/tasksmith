@@ -17,6 +17,7 @@ import (
 	"sync"
 
 	"github.com/masterkeysrd/kite/kites"
+	kx "github.com/masterkeysrd/kite/kitex"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 )
 
@@ -857,8 +858,26 @@ func Get() *Scheme {
 	return s
 }
 
-// UseTheme returns the current theme from the reactive store.
+var themeCtx = kx.CreateContext[*Scheme](nil)
+
+// ThemeProvider subscribes to the global theme store once and distributes the
+// active scheme to descendants via context, avoiding per-component store
+// subscriptions across large component trees.
+var ThemeProvider = kx.FCC("ThemeProvider", func(_ kx.NoProps, children ...kx.Node) kx.Node {
+	scheme := kites.Use(themeStore(), func(s state) *Scheme {
+		return s.scheme
+	})
+
+	return themeCtx.Provider(scheme, children...)
+})
+
+// UseTheme returns the current theme from ThemeProvider context when mounted
+// inside it, or subscribes to the reactive store as a fallback.
 func UseTheme() *Scheme {
+	if s := kx.UseContext(themeCtx); s != nil {
+		return s
+	}
+
 	return kites.Use(themeStore(), func(s state) *Scheme {
 		return s.scheme
 	})
