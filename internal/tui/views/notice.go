@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/masterkeysrd/kite/core/event"
 	kx "github.com/masterkeysrd/kite/kitex"
 	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/kite/term/ui"
@@ -340,9 +341,13 @@ const (
 
 type SubagentCompletedProps = api.SubagentCompletedRecord
 
-// SubagentCompleted renders a concise completion entry when a child subagent finishes.
+// SubagentCompleted renders a concise completion entry when a child subagent finishes,
+// showing a preview and click-to-expand detail view when output or error data is present.
 var SubagentCompleted = kx.FC("SubagentCompleted", func(rec SubagentCompletedProps) kx.Node {
 	sheet := styles.Use(NewMessageToolStyles)
+	interactive := kx.UseContext(TranscriptInteractiveCtx)
+	expanded, setExpanded := kx.UseState(false)
+	hovered, setHovered := kx.UseState(false)
 
 	dotChar, dotStyle, statusLabel := completionStatusStyle(sheet, rec.Status)
 
@@ -376,19 +381,101 @@ var SubagentCompleted = kx.FC("SubagentCompleted", func(rec SubagentCompletedPro
 
 	headerNodes = append(headerNodes, completionSuffixNodes(sheet, statusLabel, 0, durStr)...)
 
+	output := strings.TrimSpace(rec.Output)
+
+	var errText string
+	if rec.Status == api.SubagentStatusFailed {
+		errText = strings.TrimSpace(rec.Error)
+	}
+
+	hasData := output != "" || errText != ""
+	expandable := interactive && hasData
+
 	var sublines []*ToolSublineData
 
-	if rec.Status == api.SubagentStatusFailed {
-		if errText := format.CompactSingleLine(rec.Error, maxCompletedErrorRunes); errText != "" {
-			sublines = append(sublines, &ToolSublineData{
-				Nodes: []kx.Node{
-					ui.Span.Style(sheet.ErrorDetail, kx.Text("✗ "+errText)),
-				},
-			})
+	if !expandable || !expanded() {
+		if errText != "" {
+			if preview := format.CompactSingleLine(errText, maxCompletedErrorRunes); preview != "" {
+				sublines = append(sublines, &ToolSublineData{
+					Nodes: []kx.Node{
+						ui.Span.Style(sheet.ErrorDetail, kx.Text("✗ "+preview)),
+					},
+				})
+			}
+		} else if output != "" {
+			firstLine, rest, multiline := strings.Cut(output, "\n")
+			if preview := format.CompactSingleLine(firstLine, maxCompletedErrorRunes); preview != "" {
+				if multiline && strings.TrimSpace(rest) != "" && !strings.HasSuffix(preview, "...") {
+					preview = strings.TrimRight(preview, ". ") + "..."
+				}
+
+				sublines = append(sublines, &ToolSublineData{
+					Nodes: []kx.Node{
+						ui.Span.Style(sheet.Command, kx.Text(preview)),
+					},
+				})
+			}
 		}
 	}
 
-	return renderCompletedTimelineEntry(sheet, headerNodes, sublines)
+	headerProps := ui.BoxProps{Style: sheet.ClippedRow}
+
+	if expandable {
+		switch {
+		case hovered():
+			headerProps.Style = sheet.HeaderHover
+		case expanded():
+			headerProps.Style = sheet.HeaderActive
+		}
+
+		headerProps.OnClick = func(ev *event.MouseEvent) {
+			if ev.Button == event.ButtonLeft {
+				setExpanded.Update(func(v bool) bool { return !v })
+			}
+		}
+		headerProps.OnMouseEnter = func(*event.MouseEvent) { setHovered(true) }
+		headerProps.OnMouseLeave = func(*event.MouseEvent) { setHovered(false) }
+	}
+
+	rows := make([]kx.Node, 0, len(sublines)+2)
+	rows = append(rows, ui.Box(headerProps, headerNodes...))
+
+	for i, sub := range sublines {
+		prefix := toolSublineMidPrefix
+		if i == len(sublines)-1 {
+			prefix = toolSublineLastPrefix
+		}
+
+		rows = append(rows, ToolSubline.Props(ToolSublineProps{
+			Subline: sub,
+			Prefix:  prefix,
+		}))
+	}
+
+	if expandable && expanded() {
+		var detailNodes []kx.Node
+
+		if errText != "" {
+			detailNodes = append(detailNodes, ui.Span.Style(
+				sheet.WrappedError,
+				kx.Text("✗ "+errText),
+			))
+		}
+
+		if output != "" {
+			clipped, omitted := capExpandedText(output)
+			detailNodes = append(detailNodes,
+				uicomponents.Markdown.Props(uicomponents.MarkdownProps{Source: clipped}),
+				kx.If(omitted > 0, func() kx.Node {
+					return ui.Span.Style(sheet.DetailText, kx.Textf("... (%d more lines)", omitted))
+				}),
+			)
+		}
+
+		rows = append(rows, ui.Box.Style(sheet.ExpandedPanel, detailNodes...))
+	}
+
+	return ui.Box.Style(sheet.Column.MarginBottom(1), rows...)
 })
 
 type TaskCompletedProps = api.TaskCompletedRecord

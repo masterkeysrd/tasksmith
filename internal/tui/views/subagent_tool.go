@@ -11,6 +11,7 @@ import (
 	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/api"
+	uicomponents "github.com/masterkeysrd/tasksmith/internal/tui/components"
 	"github.com/masterkeysrd/tasksmith/internal/tui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 	"github.com/masterkeysrd/tasksmith/internal/ui/state"
@@ -22,8 +23,8 @@ var InvokeAgentToolWidget = kx.FC("InvokeAgentToolWidget", func(props MessageToo
 	tool := props.Tool
 	status := tool.Status
 
-	input := tool.Input[api.InvokeAgentInput]()
-	output := tool.Output[api.InvokeAgentOutput]()
+	input := useToolInput[api.InvokeAgentInput](tool)
+	output := useToolOutput[api.InvokeAgentOutput](tool)
 
 	isFailed := status == state.ToolFailed || (tool.Response != nil && tool.Response.IsError) ||
 		output.Status == "failed"
@@ -81,8 +82,8 @@ var ManageAgentsToolWidget = kx.FC("ManageAgentsToolWidget", func(props MessageT
 	tool := props.Tool
 	status := tool.Status
 
-	input := tool.Input[api.ManageAgentsInput]()
-	output := tool.Output[api.ManageAgentsOutput]()
+	input := useToolInput[api.ManageAgentsInput](tool)
+	output := useToolOutput[api.ManageAgentsOutput](tool)
 
 	if status == state.ToolFailed || (tool.Response != nil && tool.Response.IsError) {
 		status = state.ToolFailed
@@ -225,6 +226,165 @@ func SubagentColor(scheme *theme.Scheme, agentName string) color.Color {
 	}
 
 	return subagentPalette(scheme)[subagentIndex(agentName)]
+}
+
+func invokeAgentExpandedView(
+	input api.InvokeAgentInput,
+	output api.InvokeAgentOutput,
+	sheet *MessageToolStyles,
+) kx.Node {
+	var rows []kx.Node
+
+	var meta []string
+	if dir := strings.TrimSpace(output.WorkDir); dir != "" {
+		meta = append(meta, format.ShortenHomePath(dir))
+	}
+
+	model := cmp.Or(strings.TrimSpace(output.Model), strings.TrimSpace(input.Model))
+	if model != "" {
+		meta = append(meta, model)
+	}
+
+	if output.Status != "" {
+		meta = append(meta, output.Status)
+	}
+
+	if len(meta) > 0 {
+		rows = append(rows, ui.Span.Style(sheet.MatchLine, kx.Text(strings.Join(meta, " · "))))
+	}
+
+	if prompt := strings.TrimSpace(input.Prompt); prompt != "" {
+		rows = append(rows, expandedTextBlock(prompt, sheet))
+	} else if msg := strings.TrimSpace(output.Message); msg != "" {
+		rows = append(rows, ui.Span.Style(sheet.DetailText, kx.Text(msg)))
+	}
+
+	if len(rows) == 0 {
+		return ui.Span.Style(sheet.DetailText, kx.Text("No details available."))
+	}
+
+	return ui.Box.Style(sheet.Column, rows...)
+}
+
+func manageAgentsExpandedView(
+	input api.ManageAgentsInput,
+	output api.ManageAgentsOutput,
+	sheet *MessageToolStyles,
+) kx.Node {
+	var rows []kx.Node
+
+	switch input.Action {
+	case "list":
+		if len(output.Agents) == 0 {
+			return ui.Span.Style(sheet.DetailText, kx.Text("No active subagents."))
+		}
+
+		for _, agent := range output.Agents {
+			name := strings.TrimSpace(agent.Agent)
+			if name == "" {
+				name = "subagent"
+			}
+
+			header := []kx.Node{
+				ui.Span.Style(sheet.agentStyle(name), kx.Text("@"+name)),
+			}
+
+			if title := strings.TrimSpace(agent.Title); title != "" {
+				header = append(header, ui.Span.Style(sheet.TargetDetail, kx.Text(" "+title)))
+			}
+
+			var meta []string
+			if agent.SessionID != "" {
+				meta = append(meta, agent.SessionID)
+			}
+
+			if agent.Status != "" {
+				meta = append(meta, agent.Status)
+			}
+
+			if len(meta) > 0 {
+				header = append(header, ui.Span.Style(sheet.Secondary, kx.Text(" ("+strings.Join(meta, ", ")+")")))
+			}
+
+			rows = append(rows, ui.Box.Style(sheet.ClippedRow, header...))
+
+			if errText := strings.TrimSpace(agent.Error); errText != "" {
+				rows = append(rows, ui.Span.Style(sheet.WrappedError, kx.Text("  ✗ "+errText)))
+			}
+		}
+
+		return ui.Box.Style(sheet.Column, rows...)
+	case "models":
+		if len(output.Models) == 0 {
+			return ui.Span.Style(sheet.DetailText, kx.Text("No matching models."))
+		}
+
+		for _, model := range output.Models {
+			header := []kx.Node{
+				ui.Span.Style(sheet.MatchPath, kx.Text(model.ID)),
+			}
+
+			if model.Name != "" && model.Name != model.ID {
+				header = append(header, ui.Span.Style(sheet.Secondary, kx.Text(" "+model.Name)))
+			}
+
+			if len(model.Aliases) > 0 {
+				aliases := " (" + strings.Join(model.Aliases, ", ") + ")"
+				header = append(header, ui.Span.Style(sheet.MatchLine, kx.Text(aliases)))
+			}
+
+			rows = append(rows, ui.Box.Style(sheet.ClippedRow, header...))
+
+			if desc := strings.TrimSpace(model.Description); desc != "" {
+				rows = append(rows, ui.Span.Style(sheet.DetailText, kx.Text("  "+desc)))
+			}
+		}
+
+		return ui.Box.Style(sheet.Column, rows...)
+	case "send":
+		if msg := strings.TrimSpace(input.Message); msg != "" {
+			rows = append(rows, expandedTextBlock(msg, sheet))
+		}
+
+		if summary := strings.TrimSpace(output.Message); summary != "" && summary != strings.TrimSpace(input.Message) {
+			rows = append(rows, ui.Span.Style(sheet.MatchLine, kx.Text(summary)))
+		}
+	default:
+		var meta []string
+		if output.Agent != "" {
+			meta = append(meta, "@"+output.Agent)
+		}
+
+		if output.Title != "" {
+			meta = append(meta, output.Title)
+		}
+
+		if dir := strings.TrimSpace(output.WorkDir); dir != "" {
+			meta = append(meta, format.ShortenHomePath(dir))
+		}
+
+		if len(meta) > 0 {
+			rows = append(rows, ui.Span.Style(sheet.MatchLine, kx.Text(strings.Join(meta, " · "))))
+		}
+
+		if out := strings.TrimSpace(output.Output); out != "" {
+			clipped, omitted := capExpandedText(out)
+			rows = append(rows,
+				uicomponents.Markdown.Props(uicomponents.MarkdownProps{Source: clipped}),
+				kx.If(omitted > 0, func() kx.Node {
+					return ui.Span.Style(sheet.DetailText, kx.Textf("... (%d more lines)", omitted))
+				}),
+			)
+		} else if summary := strings.TrimSpace(output.Message); summary != "" {
+			rows = append(rows, ui.Span.Style(sheet.DetailText, kx.Text(summary)))
+		}
+	}
+
+	if len(rows) == 0 {
+		return ui.Span.Style(sheet.DetailText, kx.Text("No details available."))
+	}
+
+	return ui.Box.Style(sheet.Column, rows...)
 }
 
 func subagentIndex(agentName string) int {

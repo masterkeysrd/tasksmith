@@ -17,8 +17,8 @@ import (
 var ToolSearchToolWidget = kx.FC("ToolSearchToolWidget", func(props MessageToolProps) kx.Node {
 	sheet := styles.Use(NewMessageToolStyles)
 	tool := props.Tool
-	input := tool.Input[api.ToolSearchInput]()
-	output := tool.Output[api.ToolSearchOutput]()
+	input := useToolInput[api.ToolSearchInput](tool)
+	output := useToolOutput[api.ToolSearchOutput](tool)
 
 	query := strings.TrimSpace(input.Query)
 	completed := tool.Response != nil

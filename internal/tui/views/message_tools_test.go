@@ -5,10 +5,18 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/masterkeysrd/kite/core/mouse"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/backend"
+	"github.com/masterkeysrd/kite/term/backend/headless"
+	"github.com/masterkeysrd/kite/term/termtest"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/controller"
 	"github.com/masterkeysrd/tasksmith/internal/ui/state"
+	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
 func TestToolCardAutoApprovedSucceeded(t *testing.T) {
@@ -466,5 +474,538 @@ func TestToolCardsRenderTheSameAfterTranscriptCompaction(t *testing.T) {
 				t.Fatalf("compacted card differs from original\nwant:\n%s\ngot:\n%s", want, got)
 			}
 		})
+	}
+}
+
+func TestToolWidgetsClickToExpand(t *testing.T) {
+	mustJSON := func(v any) []byte {
+		data, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return data
+	}
+
+	tests := []struct {
+		name string
+		tool state.ToolPart
+		want string
+	}{
+		{
+			name: "bash shows full command and output",
+			tool: state.ToolPart{
+				ID:     "b-1",
+				Status: state.ToolSucceeded,
+				Call: &api.ToolCall{
+					ID:   "b-1",
+					Name: "bash",
+					Args: map[string]any{
+						"description": "List files",
+						"command":     "ls -la",
+					},
+				},
+				Response: &api.Message{
+					Role:              api.RoleTool,
+					StructuredContent: mustJSON(api.BashOutput{Output: "README.md\nmain.go", ExitCode: 0}),
+				},
+			},
+			want: "README.md",
+		},
+		{
+			name: "edit shows diff",
+			tool: state.ToolPart{
+				ID:     "e-1",
+				Status: state.ToolSucceeded,
+				Call: &api.ToolCall{
+					ID:   "e-1",
+					Name: "edit",
+					Args: map[string]any{"path": "main.go"},
+				},
+				Response: &api.Message{
+					Role: api.RoleTool,
+					StructuredContent: mustJSON(api.EditOutput{
+						Path:      "main.go",
+						Additions: 1,
+						Diff:      "@@ -1 +1 @@\n-oldLine()\n+newLine()",
+					}),
+				},
+			},
+			want: "newLine()",
+		},
+		{
+			name: "write shows content",
+			tool: state.ToolPart{
+				ID:     "w-1",
+				Status: state.ToolSucceeded,
+				Call: &api.ToolCall{
+					ID:   "w-1",
+					Name: "write",
+					Args: map[string]any{"path": "note.txt", "content": "hello written"},
+				},
+				Response: &api.Message{
+					Role:              api.RoleTool,
+					StructuredContent: mustJSON(api.WriteOutput{Path: "note.txt", Additions: 1}),
+				},
+			},
+			want: "hello written",
+		},
+		{
+			name: "grep shows matches",
+			tool: state.ToolPart{
+				ID:     "g-1",
+				Status: state.ToolSucceeded,
+				Call: &api.ToolCall{
+					ID:   "g-1",
+					Name: "grep",
+					Args: map[string]any{"pattern": "needle"},
+				},
+				Response: &api.Message{
+					Role: api.RoleTool,
+					StructuredContent: mustJSON(api.GrepOutput{
+						Pattern: "needle",
+						Matches: []api.GrepMatch{{Path: "a.go", Line: 7, Text: "found needle here"}},
+					}),
+				},
+			},
+			want: "a.go:7: found needle here",
+		},
+		{
+			name: "view shows content",
+			tool: state.ToolPart{
+				ID:     "v-1",
+				Status: state.ToolSucceeded,
+				Call: &api.ToolCall{
+					ID:   "v-1",
+					Name: "view",
+					Args: map[string]any{"path": "a.go"},
+				},
+				Response: &api.Message{
+					Role: api.RoleTool,
+					StructuredContent: mustJSON(api.ViewOutput{
+						Path:       "a.go",
+						Content:    "package demo",
+						StartLine:  1,
+						EndLine:    1,
+						TotalLines: 1,
+					}),
+				},
+			},
+			want: "package demo",
+		},
+		{
+			name: "invoke_agent shows prompt without json box",
+			tool: state.ToolPart{
+				ID:     "ia-1",
+				Status: state.ToolSucceeded,
+				Call: &api.ToolCall{
+					ID:   "ia-1",
+					Name: "invoke_agent",
+					Args: map[string]any{
+						"agent":  "explore",
+						"title":  "Scan router",
+						"prompt": "Find all route registrations",
+					},
+				},
+				Response: &api.Message{
+					Role: api.RoleTool,
+					StructuredContent: mustJSON(api.InvokeAgentOutput{
+						SessionID: "sub-1",
+						Agent:     "explore",
+						Title:     "Scan router",
+						WorkDir:   "repo/api",
+						Status:    "running",
+					}),
+				},
+			},
+			want: "Find all route registrations",
+		},
+		{
+			name: "manage_agents list shows borderless agents",
+			tool: state.ToolPart{
+				ID:     "ma-1",
+				Status: state.ToolSucceeded,
+				Call: &api.ToolCall{
+					ID:   "ma-1",
+					Name: "manage_agents",
+					Args: map[string]any{"action": "list"},
+				},
+				Response: &api.Message{
+					Role: api.RoleTool,
+					StructuredContent: mustJSON(api.ManageAgentsOutput{
+						Agents: []api.ManageAgentsAgent{{
+							SessionID: "sub-1",
+							Agent:     "explore",
+							Title:     "Scan router",
+							Status:    "idle",
+						}},
+					}),
+				},
+			},
+			want: "@explore Scan router (sub-1, idle)",
+		},
+		{
+			name: "manage_agents status shows markdown output",
+			tool: state.ToolPart{
+				ID:     "ma-2",
+				Status: state.ToolSucceeded,
+				Call: &api.ToolCall{
+					ID:   "ma-2",
+					Name: "manage_agents",
+					Args: map[string]any{"action": "status", "session_id": "sub-1"},
+				},
+				Response: &api.Message{
+					Role: api.RoleTool,
+					StructuredContent: mustJSON(api.ManageAgentsOutput{
+						SessionID: "sub-1",
+						Agent:     "explore",
+						Status:    "idle",
+						Output:    "Found three routes in router.go",
+					}),
+				},
+			},
+			want: "Found three routes in router.go",
+		},
+		{
+			name: "tasks list shows borderless tasks",
+			tool: state.ToolPart{
+				ID:     "tk-1",
+				Status: state.ToolSucceeded,
+				Call: &api.ToolCall{
+					ID:   "tk-1",
+					Name: "tasks",
+					Args: map[string]any{"action": "list"},
+				},
+				Response: &api.Message{
+					Role: api.RoleTool,
+					StructuredContent: mustJSON(api.TasksOutput{
+						Tasks: []api.TasksTask{{
+							ID:         "task-7",
+							Kind:       "bash",
+							Title:      "Run tests",
+							Command:    "go test ./...",
+							Status:     string(api.TaskStatusCompleted),
+							DurationMs: 2500,
+						}},
+					}),
+				},
+			},
+			want: "task-7 Run tests (completed, 2.5s)",
+		},
+		{
+			name: "tasks status shows borderless output",
+			tool: state.ToolPart{
+				ID:     "tk-2",
+				Status: state.ToolSucceeded,
+				Call: &api.ToolCall{
+					ID:   "tk-2",
+					Name: "tasks",
+					Args: map[string]any{"action": "status", "task_id": "task-7"},
+				},
+				Response: &api.Message{
+					Role: api.RoleTool,
+					StructuredContent: mustJSON(api.TasksOutput{
+						Status:   string(api.TaskStatusFailed),
+						ExitCode: 2,
+						Output:   "FAIL: TestRouter",
+					}),
+				},
+			},
+			want: "FAIL: TestRouter",
+		},
+		{
+			name: "todos shows borderless checklist",
+			tool: state.ToolPart{
+				ID:     "td-1",
+				Status: state.ToolSucceeded,
+				Call: &api.ToolCall{
+					ID:   "td-1",
+					Name: "todos",
+					Args: map[string]any{
+						"todos": []any{
+							map[string]any{"content": "Write code", "status": "completed"},
+							map[string]any{"content": "Verify tests", "status": "in_progress"},
+						},
+					},
+				},
+				Response: &api.Message{
+					Role: api.RoleTool,
+					StructuredContent: mustJSON(api.TodosOutput{
+						Todos: []api.TodoItem{
+							{Content: "Write code", Status: "completed"},
+							{Content: "Verify tests", Status: "in_progress"},
+						},
+						Total:      2,
+						Completed:  1,
+						InProgress: 1,
+					}),
+				},
+			},
+			want: "Verify tests",
+		},
+		{
+			name: "default shows args and response",
+			tool: state.ToolPart{
+				ID:     "d-1",
+				Status: state.ToolSucceeded,
+				Call: &api.ToolCall{
+					ID:   "d-1",
+					Name: "custom_tool",
+					Args: map[string]any{"flag": "yes"},
+				},
+				Response: &api.Message{
+					Role: api.RoleTool,
+					Content: []api.Block{{
+						Type: api.BlockText,
+						Text: `{"ok":true}`,
+					}},
+				},
+			},
+			want: `"flag": "yes"`,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			b := headless.New(100, 24)
+			app := term.New(b, term.WithMouseMode(term.MouseModeTrack))
+			env := termtest.Bind(t, app, b)
+			root := ui.CreateRoot(app.Document().Body())
+			t.Cleanup(root.Unmount)
+
+			root.Render(TranscriptInteractiveCtx.Provider(true, MessageTool(MessageToolProps{
+				Key:  tc.tool.ID,
+				Tool: tc.tool,
+			})))
+			env.Flush()
+
+			if out := env.DumpText(); strings.Contains(out, tc.want) {
+				t.Fatalf("expected collapsed tool to hide %q, got:\n%s", tc.want, out)
+			}
+
+			click := func() {
+				app.ProcessRawEvent(&backend.RawMouseEvent{
+					X:      4,
+					Y:      0,
+					Button: mouse.ButtonLeft,
+					Action: mouse.ActionDown,
+				})
+				app.ProcessRawEvent(&backend.RawMouseEvent{
+					X:      4,
+					Y:      0,
+					Button: mouse.ButtonLeft,
+					Action: mouse.ActionUp,
+				})
+				env.Flush()
+			}
+
+			click()
+
+			out := env.DumpText()
+			if !strings.Contains(out, tc.want) {
+				t.Fatalf("expected expanded tool to show %q, got:\n%s", tc.want, out)
+			}
+
+			switch tc.tool.Call.Name {
+			case "bash":
+				if strings.Count(out, "ls -la") != 1 {
+					t.Fatalf("expected expanded bash command shown once, got:\n%s", out)
+				}
+
+				if strings.Contains(out, "READONLY") ||
+					strings.Contains(out, "COMMAND") ||
+					strings.Contains(out, "OUTPUT") {
+					t.Fatalf("expected borderless bash expansion without box headers, got:\n%s", out)
+				}
+			case "grep":
+				if strings.Contains(out, "READONLY") {
+					t.Fatalf("expected borderless grep expansion without box header, got:\n%s", out)
+				}
+
+				surf := b.LastFrame().Surface
+				foundBold := false
+
+				for y, line := range strings.Split(out, "\n") {
+					if idx := strings.Index(line, "found needle here"); idx >= 0 {
+						matchX := idx + len("found ")
+						foundBold = surf.CellAt(matchX, y).Style&backend.CellBold != 0
+
+						break
+					}
+				}
+
+				if !foundBold {
+					t.Fatalf("expected grep match 'needle' highlighted in bold:\n%s", out)
+				}
+			case "view":
+				if strings.Contains(out, "READONLY") ||
+					strings.Contains(out, "CONTENT") ||
+					strings.Contains(out, "LINES 1-1") {
+					t.Fatalf("expected borderless view expansion without box header, got:\n%s", out)
+				}
+			case "invoke_agent", "manage_agents", "tasks", "todos":
+				if strings.Contains(out, "ARGS") ||
+					strings.Contains(out, "RESPONSE") ||
+					strings.Contains(out, "READONLY") {
+					t.Fatalf("expected borderless %s expansion without json box, got:\n%s", tc.tool.Call.Name, out)
+				}
+			case "custom_tool":
+				if strings.Contains(out, "READONLY") || strings.Contains(out, "COPY") {
+					t.Fatalf("expected borderless default tool expansion without box header, got:\n%s", out)
+				}
+			case "edit":
+				surf := b.LastFrame().Surface
+
+				for y, line := range strings.Split(out, "\n") {
+					if strings.Contains(line, "@@ -1 +1 @@") {
+						if bg := surf.CellAt(4, y).Bg; bg != nil {
+							t.Fatalf("expected hunk header without background, got %v", bg)
+						}
+					}
+				}
+			}
+
+			click()
+
+			if out := env.DumpText(); strings.Contains(out, tc.want) {
+				t.Fatalf("expected second click to collapse tool and hide %q, got:\n%s", tc.want, out)
+			}
+		})
+	}
+}
+
+func TestToolWidgetHeaderHoverVisibleInTransparentMode(t *testing.T) {
+	prevClient := theme.GetClient()
+	prevTransparent := theme.IsTransparent()
+	theme.SetClient(theme.ClientCLI)
+	theme.SetTransparent(true)
+	t.Cleanup(func() {
+		theme.SetClient(prevClient)
+		theme.SetTransparent(prevTransparent)
+	})
+
+	if got := theme.Get().Color.Surface.Hover; got != nil {
+		t.Fatalf("expected Surface.Hover nil in transparent ClientCLI mode, got %v", got)
+	}
+
+	tool := state.ToolPart{
+		ID:     "hover-1",
+		Status: state.ToolSucceeded,
+		Call: &api.ToolCall{
+			ID:   "hover-1",
+			Name: "view",
+			Args: map[string]any{"path": "a.go"},
+		},
+	}
+
+	b := headless.New(80, 12)
+	app := term.New(b, term.WithMouseMode(term.MouseModeTrack))
+	env := termtest.Bind(t, app, b)
+	root := ui.CreateRoot(app.Document().Body())
+	t.Cleanup(root.Unmount)
+
+	root.Render(TranscriptInteractiveCtx.Provider(true, MessageTool(MessageToolProps{
+		Key:  tool.ID,
+		Tool: tool,
+	})))
+	env.Flush()
+
+	if bg := b.LastFrame().Surface.CellAt(2, 0).Bg; bg != nil {
+		t.Fatalf("expected nil header background before hover, got %v", bg)
+	}
+
+	app.ProcessRawEvent(&backend.RawMouseEvent{
+		X:      2,
+		Y:      0,
+		Action: mouse.ActionMove,
+	})
+	env.Flush()
+
+	if bg := b.LastFrame().Surface.CellAt(2, 0).Bg; bg == nil {
+		t.Fatalf("expected visible hover background in transparent ClientCLI mode, got nil")
+	}
+}
+
+func TestUseToolInputAndOutputCache(t *testing.T) {
+	type probeProps struct {
+		Tool  state.ToolPart
+		Frame int
+	}
+
+	probe := kx.FC("ToolCacheProbe", func(props probeProps) kx.Node {
+		in := useToolInput[api.ViewInput](props.Tool)
+		out := useToolOutput[viewHeaderOutput](props.Tool)
+
+		return kx.Textf("%s|%d|%d", in.Path, out.TotalLines, props.Frame)
+	})
+
+	call := &api.ToolCall{
+		ID:   "c-1",
+		Name: "view",
+		Args: map[string]any{"path": "first.go"},
+	}
+
+	firstJSON, err := json.Marshal(api.ViewOutput{Path: "first.go", TotalLines: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	resp := &api.Message{
+		Role:              api.RoleTool,
+		StructuredContent: firstJSON,
+	}
+
+	b := headless.New(60, 4)
+	app := term.New(b)
+	env := termtest.Bind(t, app, b)
+	root := ui.CreateRoot(app.Document().Body())
+	t.Cleanup(root.Unmount)
+
+	root.Render(probe.Props(probeProps{
+		Tool:  state.ToolPart{ID: "c-1", Call: call, Response: resp},
+		Frame: 1,
+	}))
+	env.Flush()
+
+	if out := env.DumpText(); !strings.Contains(out, "first.go|10|1") {
+		t.Fatalf("unexpected initial render:\n%s", out)
+	}
+
+	// Mutating in place with same pointer and length hits cache.
+	call.Args["path"] = "mutated.go"
+	root.Render(probe.Props(probeProps{
+		Tool:  state.ToolPart{ID: "c-1", Call: call, Response: resp},
+		Frame: 2,
+	}))
+	env.Flush()
+
+	if out := env.DumpText(); !strings.Contains(out, "first.go|10|2") {
+		t.Fatalf("expected cached input on same call pointer & len, got:\n%s", out)
+	}
+
+	// Replacing call and StructuredContent invalidates cache.
+	nextCall := &api.ToolCall{
+		ID:   "c-1",
+		Name: "view",
+		Args: map[string]any{"path": "second.go"},
+	}
+
+	secondJSON, err := json.Marshal(api.ViewOutput{Path: "second.go", TotalLines: 25})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	nextResp := &api.Message{
+		Role:              api.RoleTool,
+		StructuredContent: secondJSON,
+	}
+	root.Render(probe.Props(probeProps{
+		Tool:  state.ToolPart{ID: "c-1", Call: nextCall, Response: nextResp},
+		Frame: 3,
+	}))
+	env.Flush()
+
+	if out := env.DumpText(); !strings.Contains(out, "second.go|25|3") {
+		t.Fatalf("expected refreshed input/output after replacement, got:\n%s", out)
 	}
 }

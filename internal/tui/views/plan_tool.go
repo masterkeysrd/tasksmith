@@ -35,11 +35,12 @@ var ExitPlanToolWidget = kx.FC("ExitPlanToolWidget", func(props MessageToolProps
 	sheet := styles.Use(NewMessageToolStyles)
 	tool := props.Tool
 
-	input := tool.Input[api.ExitPlanModeInput]()
+	input := useToolInput[api.ExitPlanModeInput](tool)
+	decodedOutput := useToolOutput[api.ExitPlanModeOutput](tool)
 
 	var output api.ExitPlanModeOutput
 	if tool.Response != nil && !tool.Response.IsError {
-		output = tool.Output[api.ExitPlanModeOutput]()
+		output = decodedOutput
 	}
 
 	targetPath := strings.TrimSpace(output.PlanPath)

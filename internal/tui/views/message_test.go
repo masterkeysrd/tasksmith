@@ -5,6 +5,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/masterkeysrd/kite/core/mouse"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/backend"
+	"github.com/masterkeysrd/kite/term/backend/headless"
+	"github.com/masterkeysrd/kite/term/termtest"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/controller"
@@ -1660,5 +1666,75 @@ func TestMessageUserWithAttachmentsRendersPills(t *testing.T) {
 
 	if strings.Contains(got, "@composer.go") {
 		t.Fatalf("expected raw @composer.go to be replaced with pill in %q", got)
+	}
+}
+
+func TestMessageThoughtClickExpandsAndHighlights(t *testing.T) {
+	b := headless.New(80, 12)
+	app := term.New(b, term.WithMouseMode(term.MouseModeTrack))
+	env := termtest.Bind(t, app, b)
+	root := ui.CreateRoot(app.Document().Body())
+	t.Cleanup(root.Unmount)
+
+	root.Render(TranscriptInteractiveCtx.Provider(true, MessageThought.Props(MessageThoughtProps{
+		Key:  "th-1",
+		Text: "First thought line.\nSecond thought detail.",
+	})))
+	env.Flush()
+
+	if out := env.DumpText(); !strings.Contains(out, "● Thought (First thought line...)") ||
+		strings.Contains(out, "Second thought detail.") {
+		t.Fatalf("expected collapsed thought with ● icon, got:\n%s", out)
+	}
+
+	surf := b.LastFrame().Surface
+	idleFG := surf.CellAt(2, 0).Fg
+
+	// Hover turns header text white.
+	app.ProcessRawEvent(&backend.RawMouseEvent{
+		X:      2,
+		Y:      0,
+		Action: mouse.ActionMove,
+	})
+	env.Flush()
+
+	hoverFG := b.LastFrame().Surface.CellAt(2, 0).Fg
+	if hoverFG == idleFG {
+		t.Fatalf("expected header FG to highlight on hover (stayed %v)", hoverFG)
+	}
+
+	// Click expands and keeps the ● icon with white header.
+	click := func() {
+		app.ProcessRawEvent(&backend.RawMouseEvent{
+			X:      2,
+			Y:      0,
+			Button: mouse.ButtonLeft,
+			Action: mouse.ActionDown,
+		})
+		app.ProcessRawEvent(&backend.RawMouseEvent{
+			X:      2,
+			Y:      0,
+			Button: mouse.ButtonLeft,
+			Action: mouse.ActionUp,
+		})
+		env.Flush()
+	}
+
+	click()
+
+	out := env.DumpText()
+	if !strings.Contains(out, "● Thought") || !strings.Contains(out, "Second thought detail.") {
+		t.Fatalf("expected expanded thought keeping ● icon, got:\n%s", out)
+	}
+
+	if got := b.LastFrame().Surface.CellAt(2, 0).Fg; got != hoverFG {
+		t.Fatalf("expected expanded header FG %v, got %v", hoverFG, got)
+	}
+
+	// Second click collapses back.
+	click()
+
+	if out := env.DumpText(); strings.Contains(out, "Second thought detail.") {
+		t.Fatalf("expected second click to collapse thought, got:\n%s", out)
 	}
 }

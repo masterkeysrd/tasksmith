@@ -3,6 +3,7 @@ package components
 import (
 	"strings"
 
+	"github.com/masterkeysrd/kite/core/event"
 	kx "github.com/masterkeysrd/kite/kitex"
 	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/kite/term/ui"
@@ -124,15 +125,23 @@ var MessageSources = kx.FC("MessageSources", func(props MessageSourcesProps) kx.
 })
 
 type MessageThoughtStyles struct {
-	Row     style.Style
-	Label   style.Style
-	Details style.Style
+	Column        style.Style
+	Row           style.Style
+	Label         style.Style
+	LabelActive   style.Style
+	Details       style.Style
+	DetailsActive style.Style
+	Body          style.Style
 }
 
 func NewMessageThoughtStyles(s *theme.Scheme) *MessageThoughtStyles {
 	common := styles.NewCommon(s)
 
 	return &MessageThoughtStyles{
+		Column: common.Column.
+			Display(style.DisplayFlex).
+			Width(style.Pct(100)).
+			MinWidth(style.Cells(0)),
 		Row: style.S().
 			Display(style.DisplayFlex).
 			FlexDirection(style.FlexRow).
@@ -143,12 +152,25 @@ func NewMessageThoughtStyles(s *theme.Scheme) *MessageThoughtStyles {
 		Label: common.Secondary.
 			WhiteSpace(style.WhiteSpaceNoWrap).
 			Flex(0, 0),
+		LabelActive: common.Primary.
+			WhiteSpace(style.WhiteSpaceNoWrap).
+			Flex(0, 0),
 		Details: common.Secondary.
 			WhiteSpace(style.WhiteSpaceNoWrap).
 			Flex(0, 1).
 			MinWidth(style.Cells(0)).
 			Overflow(style.OverflowHidden).
 			TextOverflow(style.TextOverflowEllipsis),
+		DetailsActive: common.Primary.
+			WhiteSpace(style.WhiteSpaceNoWrap).
+			Flex(0, 1).
+			MinWidth(style.Cells(0)).
+			Overflow(style.OverflowHidden).
+			TextOverflow(style.TextOverflowEllipsis),
+		Body: common.Secondary.
+			PaddingLeft(2).
+			WhiteSpace(style.WhiteSpacePreWrap).
+			OverflowWrap(style.OverflowWrapAnywhere),
 	}
 }
 
@@ -160,6 +182,9 @@ type MessageThoughtProps struct {
 
 var MessageThought = kx.FC("MessageThought", func(props MessageThoughtProps) kx.Node {
 	sheet := styles.Use(NewMessageThoughtStyles)
+	interactive := kx.UseContext(TranscriptInteractiveCtx)
+	expanded, setExpanded := kx.UseState(false)
+	hovered, setHovered := kx.UseState(false)
 
 	text := strings.TrimSpace(props.Text)
 	if text == "" {
@@ -172,14 +197,50 @@ var MessageThought = kx.FC("MessageThought", func(props MessageThoughtProps) kx.
 		line = strings.TrimRight(line, ". ") + "..."
 	}
 
-	prefix := "● Thought ("
+	prefix := "● Thought"
 	if props.Streaming {
-		prefix = "○ Thinking ("
+		prefix = "○ Thinking"
 	}
 
-	return ui.Box.Style(sheet.Row,
-		ui.Span.Style(sheet.Label, kx.Text(prefix)),
-		ui.Span.Style(sheet.Details, kx.Text(line)),
-		ui.Span.Style(sheet.Label, kx.Text(")")),
+	active := interactive && (expanded() || hovered())
+	labelStyle := sheet.Label
+	detailsStyle := sheet.Details
+
+	if active {
+		labelStyle = sheet.LabelActive
+		detailsStyle = sheet.DetailsActive
+	}
+
+	if interactive && expanded() {
+		return ui.Box.Style(sheet.Column,
+			ui.Box(ui.BoxProps{
+				Style: sheet.Row,
+				OnClick: func(ev *event.MouseEvent) {
+					if ev.Button == event.ButtonLeft {
+						setExpanded.Update(func(v bool) bool { return !v })
+					}
+				},
+				OnMouseEnter: func(*event.MouseEvent) { setHovered(true) },
+				OnMouseLeave: func(*event.MouseEvent) { setHovered(false) },
+			}, ui.Span.Style(labelStyle, kx.Text(prefix))),
+			ui.Box.Style(sheet.Body, kx.Text(text)),
+		)
+	}
+
+	headerProps := ui.BoxProps{Style: sheet.Row}
+	if interactive {
+		headerProps.OnClick = func(ev *event.MouseEvent) {
+			if ev.Button == event.ButtonLeft {
+				setExpanded.Update(func(v bool) bool { return !v })
+			}
+		}
+		headerProps.OnMouseEnter = func(*event.MouseEvent) { setHovered(true) }
+		headerProps.OnMouseLeave = func(*event.MouseEvent) { setHovered(false) }
+	}
+
+	return ui.Box(headerProps,
+		ui.Span.Style(labelStyle, kx.Text(prefix+" (")),
+		ui.Span.Style(detailsStyle, kx.Text(line)),
+		ui.Span.Style(labelStyle, kx.Text(")")),
 	)
 })

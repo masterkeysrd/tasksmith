@@ -7,8 +7,8 @@ import (
 
 var LoadSkillToolWidget = kx.FC("LoadSkillToolWidget", func(props MessageToolProps) kx.Node {
 	tool := props.Tool
-	input := tool.Input[api.LoadSkillInput]()
-	output := tool.Output[api.LoadSkillOutput]()
+	input := useToolInput[api.LoadSkillInput](tool)
+	output := useToolOutput[api.LoadSkillOutput](tool)
 
 	return LoadResourceToolWidget.Props(LoadResourceToolWidgetProps{
 		Key:        props.Key,

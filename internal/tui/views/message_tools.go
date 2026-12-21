@@ -1,12 +1,16 @@
 package components
 
 import (
+	"encoding/json"
 	"fmt"
 	"image/color"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"unsafe"
 
+	"github.com/masterkeysrd/kite/core/event"
 	kx "github.com/masterkeysrd/kite/kitex"
 	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/kite/term/ui"
@@ -24,8 +28,11 @@ type MessageToolStyles struct {
 	Fixed, Verb, Primary, Secondary, Info             style.Style
 	Success, Running, Error, Added, Removed           style.Style
 	ErrorDetail, WarningDetail, TargetDetail, Command style.Style
-	TargetName, WrappedDetail                         style.Style
+	TargetName, WrappedDetail, WrappedError           style.Style
 	Row, ClippedRow, Column                           style.Style
+	HeaderHover, HeaderActive                         style.Style
+	ExpandedPanel, DetailLabel, DetailText            style.Style
+	MatchPath, MatchLine, MatchHighlight, BashOutput  style.Style
 }
 
 func NewMessageToolStyles(s *theme.Scheme) *MessageToolStyles {
@@ -75,6 +82,11 @@ func NewMessageToolStyles(s *theme.Scheme) *MessageToolStyles {
 			MinWidth(style.Cells(0)).
 			WhiteSpace(style.WhiteSpacePreWrap).
 			OverflowWrap(style.OverflowWrapAnywhere),
+		WrappedError: common.Error.
+			Flex(1, 1).
+			MinWidth(style.Cells(0)).
+			WhiteSpace(style.WhiteSpacePreWrap).
+			OverflowWrap(style.OverflowWrapAnywhere),
 		Command:    detail.Foreground(s.Color.Text.Secondary),
 		Row:        row,
 		ClippedRow: row.Overflow(style.OverflowHidden),
@@ -82,6 +94,38 @@ func NewMessageToolStyles(s *theme.Scheme) *MessageToolStyles {
 			Display(style.DisplayFlex).
 			Width(style.Pct(100)).
 			MinWidth(style.Cells(0)),
+		HeaderHover: row.
+			Overflow(style.OverflowHidden).
+			Background(styles.HoverBackground(s)).
+			Foreground(s.Color.Text.Primary),
+		HeaderActive: row.
+			Overflow(style.OverflowHidden).
+			Foreground(s.Color.Text.Primary),
+		ExpandedPanel: common.Column.
+			Display(style.DisplayFlex).
+			Width(style.Pct(100)).
+			MinWidth(style.Cells(0)).
+			PaddingLeft(2).
+			MarginBottom(1),
+		DetailLabel: common.Muted.
+			Bold(true).
+			WhiteSpace(style.WhiteSpacePre),
+		DetailText: common.Secondary.
+			WhiteSpace(style.WhiteSpacePreWrap).
+			OverflowWrap(style.OverflowWrapAnywhere),
+		MatchPath: common.Primary.
+			Flex(0, 0).
+			WhiteSpace(style.WhiteSpaceNoWrap),
+		MatchLine: common.Muted.
+			Flex(0, 0).
+			WhiteSpace(style.WhiteSpaceNoWrap),
+		MatchHighlight: style.S().
+			Bold(true).
+			Foreground(s.Color.Text.Warning),
+		BashOutput: common.Secondary.
+			MarginTop(1).
+			WhiteSpace(style.WhiteSpacePreWrap).
+			OverflowWrap(style.OverflowWrapAnywhere),
 	}
 }
 
@@ -95,14 +139,39 @@ var ToolWidgetFrame = kx.FCC("ToolWidgetFrame", func(
 	headerNodes ...kx.Node,
 ) kx.Node {
 	sheet := styles.Use(NewMessageToolStyles)
+	interactive := kx.UseContext(TranscriptInteractiveCtx)
+	expanded, setExpanded := kx.UseState(false)
+	hovered, setHovered := kx.UseState(false)
+
 	headerNodes = append(headerNodes, ToolAutoApprovedBadge.Props(MessageToolProps{Tool: props.Tool}))
-	headerRow := ui.Box.Style(sheet.ClippedRow, headerNodes...)
+
+	headerProps := ui.BoxProps{Style: sheet.ClippedRow}
+
+	if interactive {
+		switch {
+		case hovered():
+			headerProps.Style = sheet.HeaderHover
+		case expanded():
+			headerProps.Style = sheet.HeaderActive
+		}
+		headerProps.OnClick = func(ev *event.MouseEvent) {
+			if ev.Button == event.ButtonLeft {
+				setExpanded.Update(func(v bool) bool { return !v })
+			}
+		}
+		headerProps.OnMouseEnter = func(*event.MouseEvent) { setHovered(true) }
+		headerProps.OnMouseLeave = func(*event.MouseEvent) { setHovered(false) }
+	}
+
+	headerRow := ui.Box(headerProps, headerNodes...)
 
 	var activeSubs []*ToolSublineData
 
-	for _, sub := range props.Sublines {
-		if sub != nil && len(sub.Nodes) > 0 {
-			activeSubs = append(activeSubs, sub)
+	if !interactive || !expanded() || toolCallName(props.Tool) != "bash" {
+		for _, sub := range props.Sublines {
+			if sub != nil && len(sub.Nodes) > 0 {
+				activeSubs = append(activeSubs, sub)
+			}
 		}
 	}
 
@@ -110,11 +179,17 @@ var ToolWidgetFrame = kx.FCC("ToolWidgetFrame", func(
 		activeSubs = append(activeSubs, errSubline)
 	}
 
-	if len(activeSubs) == 0 {
+	var expandedNode kx.Node
+
+	if interactive && expanded() {
+		expandedNode = toolExpandedView(props.Tool, sheet)
+	}
+
+	if len(activeSubs) == 0 && expandedNode == nil {
 		return headerRow
 	}
 
-	rows := make([]kx.Node, 0, len(activeSubs)+1)
+	rows := make([]kx.Node, 0, len(activeSubs)+2)
 	rows = append(rows, headerRow)
 
 	for i, sub := range activeSubs {
@@ -131,6 +206,10 @@ var ToolWidgetFrame = kx.FCC("ToolWidgetFrame", func(
 			Prefix:     prefix,
 			ContPrefix: contPrefix,
 		}))
+	}
+
+	if expandedNode != nil {
+		rows = append(rows, ui.Box.Style(sheet.ExpandedPanel, expandedNode))
 	}
 
 	return ui.Box.Style(sheet.Column, rows...)
@@ -261,8 +340,8 @@ var ViewToolWidget = kx.FC("ViewToolWidget", func(props MessageToolProps) kx.Nod
 	scheme := theme.UseTheme()
 	sheet := styles.Use(NewMessageToolStyles)
 	tool := props.Tool
-	input := tool.Input[api.ViewInput]()
-	output := tool.Output[api.ViewOutput]()
+	input := useToolInput[api.ViewInput](tool)
+	output := useToolOutput[viewHeaderOutput](tool)
 
 	path := input.Path
 	if output.Path != "" {
@@ -325,12 +404,15 @@ var ViewToolWidget = kx.FC("ViewToolWidget", func(props MessageToolProps) kx.Nod
 	headerNodes = append(headerNodes, ToolSuffix.Props(ToolSuffixProps{Text: stateSuffixText(tool.Status)}))
 
 	var warnSubline *ToolSublineData
-	if toolErrorSubline(tool, sheet) == nil && output.Omitted && output.Content != "" {
-		warnSubline = &ToolSublineData{
-			PrefixColor: scheme.Color.Text.Warning,
-			Nodes: []kx.Node{
-				ui.Span.Style(sheet.WarningDetail, kx.Text(output.Content)),
-			},
+
+	if toolErrorSubline(tool, sheet) == nil && output.Omitted {
+		if omittedText := tool.Output[api.ViewOutput]().Content; omittedText != "" {
+			warnSubline = &ToolSublineData{
+				PrefixColor: scheme.Color.Text.Warning,
+				Nodes: []kx.Node{
+					ui.Span.Style(sheet.WarningDetail, kx.Text(omittedText)),
+				},
+			}
 		}
 	}
 
@@ -343,8 +425,8 @@ var ViewToolWidget = kx.FC("ViewToolWidget", func(props MessageToolProps) kx.Nod
 var LsToolWidget = kx.FC("LsToolWidget", func(props MessageToolProps) kx.Node {
 	sheet := styles.Use(NewMessageToolStyles)
 	tool := props.Tool
-	input := tool.Input[api.LsInput]()
-	output := tool.Output[api.LsOutput]()
+	input := useToolInput[api.LsInput](tool)
+	output := useToolOutput[api.LsOutput](tool)
 
 	path := input.Path
 	if output.Path != "" {
@@ -403,8 +485,8 @@ var LsToolWidget = kx.FC("LsToolWidget", func(props MessageToolProps) kx.Node {
 var GlobToolWidget = kx.FC("GlobToolWidget", func(props MessageToolProps) kx.Node {
 	sheet := styles.Use(NewMessageToolStyles)
 	tool := props.Tool
-	input := tool.Input[api.GlobInput]()
-	output := tool.Output[api.GlobOutput]()
+	input := useToolInput[api.GlobInput](tool)
+	output := useToolOutput[api.GlobOutput](tool)
 
 	failed := tool.Status == state.ToolFailed || (tool.Response != nil && tool.Response.IsError)
 
@@ -458,8 +540,8 @@ var GlobToolWidget = kx.FC("GlobToolWidget", func(props MessageToolProps) kx.Nod
 var GrepToolWidget = kx.FC("GrepToolWidget", func(props MessageToolProps) kx.Node {
 	sheet := styles.Use(NewMessageToolStyles)
 	tool := props.Tool
-	input := tool.Input[api.GrepInput]()
-	output := tool.Output[api.GrepOutput]()
+	input := useToolInput[api.GrepInput](tool)
+	output := useToolOutput[grepHeaderOutput](tool)
 
 	failed := tool.Status == state.ToolFailed || (tool.Response != nil && tool.Response.IsError)
 
@@ -606,8 +688,8 @@ func generatedImageSublines(sheet *MessageToolStyles, tool state.ToolPart) []*To
 var WriteToolWidget = kx.FC("WriteToolWidget", func(props MessageToolProps) kx.Node {
 	sheet := styles.Use(NewMessageToolStyles)
 	tool := props.Tool
-	input := tool.Input[api.WriteInput]()
-	output := tool.Output[api.WriteOutput]()
+	input := useToolInput[pathHeaderInput](tool)
+	output := useToolOutput[writeHeaderOutput](tool)
 
 	path := input.Path
 	if output.Path != "" {
@@ -648,8 +730,8 @@ var WriteToolWidget = kx.FC("WriteToolWidget", func(props MessageToolProps) kx.N
 var EditToolWidget = kx.FC("EditToolWidget", func(props MessageToolProps) kx.Node {
 	sheet := styles.Use(NewMessageToolStyles)
 	tool := props.Tool
-	input := tool.Input[api.EditInput]()
-	output := tool.Output[api.EditOutput]()
+	input := useToolInput[pathHeaderInput](tool)
+	output := useToolOutput[editHeaderOutput](tool)
 
 	path := input.Path
 	if output.Path != "" {
@@ -691,8 +773,8 @@ var EditToolWidget = kx.FC("EditToolWidget", func(props MessageToolProps) kx.Nod
 var RemoveToolWidget = kx.FC("RemoveToolWidget", func(props MessageToolProps) kx.Node {
 	sheet := styles.Use(NewMessageToolStyles)
 	tool := props.Tool
-	input := tool.Input[api.RemoveInput]()
-	output := tool.Output[api.RemoveOutput]()
+	input := useToolInput[pathHeaderInput](tool)
+	output := useToolOutput[removeHeaderOutput](tool)
 
 	path := input.Path
 	if output.Path != "" {
@@ -736,8 +818,8 @@ var BashToolWidget = kx.FC("BashToolWidget", func(props MessageToolProps) kx.Nod
 	sheet := styles.Use(NewMessageToolStyles)
 	shellFlavor := state.UseWorkspace(state.WorkspaceState.SelectShellFlavor)
 	tool := props.Tool
-	input := tool.Input[api.BashInput]()
-	output := tool.Output[api.BashOutput]()
+	input := useToolInput[api.BashInput](tool)
+	output := useToolOutput[bashHeaderOutput](tool)
 
 	failed := tool.Status == state.ToolFailed || (tool.Response != nil && tool.Response.IsError) ||
 		output.ExitCode != 0 ||
@@ -827,8 +909,8 @@ var BashToolWidget = kx.FC("BashToolWidget", func(props MessageToolProps) kx.Nod
 var WebFetchToolWidget = kx.FC("WebFetchToolWidget", func(props MessageToolProps) kx.Node {
 	sheet := styles.Use(NewMessageToolStyles)
 	tool := props.Tool
-	input := tool.Input[api.WebFetchInput]()
-	output := tool.Output[api.WebFetchOutput]()
+	input := useToolInput[api.WebFetchInput](tool)
+	output := useToolOutput[webFetchHeaderOutput](tool)
 
 	rawURL := input.URL
 	if output.URL != "" {
@@ -883,8 +965,8 @@ var WebFetchToolWidget = kx.FC("WebFetchToolWidget", func(props MessageToolProps
 var WebSearchToolWidget = kx.FC("WebSearchToolWidget", func(props MessageToolProps) kx.Node {
 	sheet := styles.Use(NewMessageToolStyles)
 	tool := props.Tool
-	input := tool.Input[api.WebSearchInput]()
-	output := tool.Output[api.WebSearchOutput]()
+	input := useToolInput[api.WebSearchInput](tool)
+	output := useToolOutput[api.WebSearchOutput](tool)
 
 	query := strings.TrimSpace(input.Query)
 	if output.Query != "" {
@@ -929,8 +1011,8 @@ var WebSearchToolWidget = kx.FC("WebSearchToolWidget", func(props MessageToolPro
 var DownloadToolWidget = kx.FC("DownloadToolWidget", func(props MessageToolProps) kx.Node {
 	sheet := styles.Use(NewMessageToolStyles)
 	tool := props.Tool
-	input := tool.Input[api.DownloadInput]()
-	output := tool.Output[api.DownloadOutput]()
+	input := useToolInput[api.DownloadInput](tool)
+	output := useToolOutput[api.DownloadOutput](tool)
 
 	path := input.Path
 	if output.Path != "" {
@@ -972,8 +1054,8 @@ var DownloadToolWidget = kx.FC("DownloadToolWidget", func(props MessageToolProps
 var TasksToolWidget = kx.FC("TasksToolWidget", func(props MessageToolProps) kx.Node {
 	sheet := styles.Use(NewMessageToolStyles)
 	tool := props.Tool
-	input := tool.Input[api.TasksInput]()
-	output := tool.Output[api.TasksOutput]()
+	input := useToolInput[api.TasksInput](tool)
+	output := useToolOutput[api.TasksOutput](tool)
 
 	failed := tool.Status == state.ToolFailed || (tool.Response != nil && tool.Response.IsError)
 	isDone := tool.Status == state.ToolSucceeded || failed
@@ -1060,8 +1142,8 @@ var TodosToolWidget = kx.FC("TodosToolWidget", func(props MessageToolProps) kx.N
 	status := tool.Status
 	isDone := status == state.ToolSucceeded || status == state.ToolFailed
 
-	input := tool.Input[api.TodosInput]()
-	output := tool.Output[api.TodosOutput]()
+	input := useToolInput[api.TodosInput](tool)
+	output := useToolOutput[api.TodosOutput](tool)
 
 	verb := "Updating todos"
 	if isDone {
@@ -1251,4 +1333,600 @@ func toolPrimaryArg(call *api.ToolCall) string {
 	}
 
 	return ""
+}
+
+const maxToolExpandedLines = 120
+
+func toolCallName(tool state.ToolPart) string {
+	if tool.Call != nil && tool.Call.Name != "" {
+		return tool.Call.Name
+	}
+
+	if tool.Response != nil {
+		return tool.Response.Name
+	}
+
+	return ""
+}
+
+func toolExpandedView(tool state.ToolPart, sheet *MessageToolStyles) kx.Node {
+	switch toolCallName(tool) {
+	case "bash":
+		return BashExpandedView.Props(BashExpandedViewProps{
+			Input:  tool.Input[api.BashInput](),
+			Output: tool.Output[api.BashOutput](),
+		})
+	case "edit":
+		input := tool.Input[api.EditInput]()
+		output := tool.Output[api.EditOutput]()
+
+		filePath := input.Path
+		if output.Path != "" {
+			filePath = output.Path
+		}
+
+		return editExpandedView(filePath, input, output, sheet)
+	case "write":
+		input := tool.Input[api.WriteInput]()
+		output := tool.Output[api.WriteOutput]()
+
+		filePath := input.Path
+		if output.Path != "" {
+			filePath = output.Path
+		}
+
+		return writeExpandedView(filePath, input, output, sheet)
+	case "grep":
+		return grepExpandedView(tool.Input[api.GrepInput](), tool.Output[api.GrepOutput](), sheet)
+	case "view":
+		input := tool.Input[api.ViewInput]()
+		output := tool.Output[api.ViewOutput]()
+
+		filePath := input.Path
+		if output.Path != "" {
+			filePath = output.Path
+		}
+
+		return viewExpandedView(filePath, output, sheet)
+	case "invoke_agent":
+		return invokeAgentExpandedView(
+			tool.Input[api.InvokeAgentInput](),
+			tool.Output[api.InvokeAgentOutput](),
+			sheet,
+		)
+	case "manage_agents":
+		return manageAgentsExpandedView(
+			tool.Input[api.ManageAgentsInput](),
+			tool.Output[api.ManageAgentsOutput](),
+			sheet,
+		)
+	case "tasks":
+		return tasksExpandedView(
+			tool.Input[api.TasksInput](),
+			tool.Output[api.TasksOutput](),
+			sheet,
+		)
+	case "todos":
+		return todosExpandedView(
+			tool.Input[api.TodosInput](),
+			tool.Output[api.TodosOutput](),
+			sheet,
+		)
+	default:
+		return defaultToolExpandedView(tool, sheet)
+	}
+}
+
+func capExpandedText(text string) (string, int) {
+	lines := strings.Split(text, "\n")
+	if len(lines) <= maxToolExpandedLines {
+		return text, 0
+	}
+
+	return strings.Join(lines[:maxToolExpandedLines], "\n"), len(lines) - maxToolExpandedLines
+}
+
+func toolCodeLang(filePath string) string {
+	ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(filePath)), ".")
+	if ext == "" {
+		return "text"
+	}
+
+	return ext
+}
+
+func toolCodeSection(label, lang, content string, sheet *MessageToolStyles) kx.Node {
+	if strings.TrimSpace(content) == "" {
+		return nil
+	}
+
+	clipped, omitted := capExpandedText(content)
+
+	return ui.Box.Style(sheet.Column,
+		kx.If(label != "", func() kx.Node {
+			return ui.Span.Style(sheet.DetailLabel, kx.Text(label))
+		}),
+		components.CodeBlock.Props(components.CodeBlockProps{
+			Code:       clipped,
+			Lang:       lang,
+			HideHeader: true,
+			Compact:    true,
+			Wrap:       true,
+		}),
+		kx.If(omitted > 0, func() kx.Node {
+			return ui.Span.Style(sheet.DetailText, kx.Textf("... (%d more lines)", omitted))
+		}),
+	)
+}
+
+type BashExpandedViewProps struct {
+	Input  api.BashInput
+	Output api.BashOutput
+}
+
+var BashExpandedView = kx.FC("BashExpandedView", func(props BashExpandedViewProps) kx.Node {
+	sheet := styles.Use(NewMessageToolStyles)
+	scheme := theme.UseTheme()
+	shellFlavor := state.UseWorkspace(state.WorkspaceState.SelectShellFlavor)
+	input := props.Input
+	output := props.Output
+	var sections []kx.Node
+
+	if cmd := strings.TrimSpace(input.Command); cmd != "" {
+		cmdNodes := []kx.Node{
+			ui.Span.Style(sheet.Secondary, icon.FontAwesomeTerminal(), kx.Text(" ")),
+			components.ShellHighlight.Props(components.ShellHighlightProps{
+				Command: cmd,
+				Flavor:  shellFlavor,
+				Style:   sheet.WrappedDetail,
+				Base:    scheme.Color.Text.Primary,
+			}),
+		}
+
+		if input.Dir != "" && input.Dir != "." {
+			cmdNodes = append(cmdNodes, ui.Span.Style(sheet.Secondary, kx.Text(" (in "+input.Dir+")")))
+		}
+
+		sections = append(sections, ui.Box.Style(sheet.Row, cmdNodes...))
+	}
+
+	if out := strings.TrimSpace(output.Output); out != "" {
+		clipped, omitted := capExpandedText(out)
+		sections = append(sections, ui.Box.Style(sheet.Column,
+			ui.Span.Style(sheet.BashOutput, kx.Text(clipped)),
+			kx.If(omitted > 0, func() kx.Node {
+				return ui.Span.Style(sheet.DetailText, kx.Textf("... (%d more lines)", omitted))
+			}),
+		))
+	}
+
+	if len(sections) == 0 {
+		return ui.Span.Style(sheet.DetailText, kx.Text("No output captured."))
+	}
+
+	return ui.Box.Style(sheet.Column, sections...)
+})
+
+func editExpandedView(filePath string, input api.EditInput, output api.EditOutput, sheet *MessageToolStyles) kx.Node {
+	if strings.TrimSpace(output.Diff) != "" {
+		return DiffView.Props(DiffProps{
+			Text: output.Diff,
+			Path: filePath,
+			Lang: toolCodeLang(filePath),
+		})
+	}
+
+	lang := toolCodeLang(filePath)
+	var sections []kx.Node
+
+	if input.OldText != "" {
+		sections = append(sections, toolCodeSection("OLD TEXT", lang, input.OldText, sheet))
+	}
+
+	if input.NewText != "" {
+		sections = append(sections, toolCodeSection("NEW TEXT", lang, input.NewText, sheet))
+	}
+
+	if len(sections) == 0 {
+		return ui.Span.Style(sheet.DetailText, kx.Text("No diff available."))
+	}
+
+	return ui.Box.Style(sheet.Column, sections...)
+}
+
+func writeExpandedView(
+	filePath string,
+	input api.WriteInput,
+	output api.WriteOutput,
+	sheet *MessageToolStyles,
+) kx.Node {
+	if strings.TrimSpace(output.Diff) != "" {
+		return DiffView.Props(DiffProps{
+			Text: output.Diff,
+			Path: filePath,
+			Lang: toolCodeLang(filePath),
+		})
+	}
+
+	if input.Content != "" {
+		return toolCodeSection("CONTENT", toolCodeLang(filePath), input.Content, sheet)
+	}
+
+	return ui.Span.Style(sheet.DetailText, kx.Text("No content captured."))
+}
+
+func grepExpandedView(input api.GrepInput, output api.GrepOutput, sheet *MessageToolStyles) kx.Node {
+	if len(output.Matches) == 0 {
+		return ui.Span.Style(sheet.DetailText, kx.Textf("No matches for %q.", input.Pattern))
+	}
+
+	var re *regexp.Regexp
+
+	if input.Pattern != "" {
+		pattern := input.Pattern
+		if input.CaseInsensitive {
+			pattern = "(?i)" + pattern
+		}
+		re, _ = regexp.Compile(pattern)
+	}
+
+	matches := output.Matches
+	omitted := 0
+
+	if len(matches) > maxToolExpandedLines {
+		omitted = len(matches) - maxToolExpandedLines
+		matches = matches[:maxToolExpandedLines]
+	}
+
+	rows := make([]kx.Node, 0, len(matches)+1)
+
+	for _, m := range matches {
+		rowNodes := []kx.Node{
+			ui.Span.Style(sheet.MatchPath, kx.Text(m.Path)),
+			ui.Span.Style(sheet.MatchLine, kx.Textf(":%d: ", m.Line)),
+			ui.Span.Style(sheet.WrappedDetail, highlightedMatchNodes(m.Text, re, sheet)...),
+		}
+		rows = append(rows, ui.Box.Style(sheet.Row, rowNodes...))
+	}
+
+	if omitted > 0 || output.Truncated {
+		note := "truncated"
+		if omitted > 0 {
+			note = fmt.Sprintf("%d more matches", omitted)
+		}
+		rows = append(rows, ui.Span.Style(sheet.DetailText, kx.Text("... ("+note+")")))
+	}
+
+	return ui.Box.Style(sheet.Column, rows...)
+}
+
+func highlightedMatchNodes(text string, re *regexp.Regexp, sheet *MessageToolStyles) []kx.Node {
+	if re == nil {
+		return []kx.Node{kx.Text(text)}
+	}
+
+	locs := re.FindAllStringIndex(text, -1)
+	if len(locs) == 0 {
+		return []kx.Node{kx.Text(text)}
+	}
+
+	nodes := make([]kx.Node, 0, len(locs)*2+1)
+	last := 0
+
+	for _, loc := range locs {
+		if loc[0] > last {
+			nodes = append(nodes, kx.Text(text[last:loc[0]]))
+		}
+		nodes = append(nodes, ui.Span.Style(sheet.MatchHighlight, kx.Text(text[loc[0]:loc[1]])))
+		last = loc[1]
+	}
+
+	if last < len(text) {
+		nodes = append(nodes, kx.Text(text[last:]))
+	}
+
+	return nodes
+}
+
+func viewExpandedView(filePath string, output api.ViewOutput, sheet *MessageToolStyles) kx.Node {
+	if strings.TrimSpace(output.Content) != "" {
+		return toolCodeSection("", toolCodeLang(filePath), output.Content, sheet)
+	}
+
+	if output.MimeType != "" {
+		return ui.Span.Style(sheet.DetailText, kx.Textf("%s (%s)", output.MimeType, format.Bytes(output.ByteSize)))
+	}
+
+	return ui.Span.Style(sheet.DetailText, kx.Text("No content captured."))
+}
+
+func defaultToolExpandedView(tool state.ToolPart, sheet *MessageToolStyles) kx.Node {
+	var sections []kx.Node
+
+	if tool.Call != nil && len(tool.Call.Args) > 0 {
+		if data, err := json.MarshalIndent(tool.Call.Args, "", "  "); err == nil {
+			sections = append(sections, toolCodeSection("ARGS", "json", string(data), sheet))
+		}
+	}
+
+	if tool.Response != nil && len(tool.Response.Content) > 0 {
+		var parts []string
+
+		for _, block := range tool.Response.Content {
+			if block.Text != "" {
+				parts = append(parts, block.Text)
+			}
+		}
+
+		if text := strings.Join(parts, "\n"); strings.TrimSpace(text) != "" {
+			lang := "text"
+			if strings.HasPrefix(strings.TrimSpace(text), "{") || strings.HasPrefix(strings.TrimSpace(text), "[") {
+				lang = "json"
+			}
+			sections = append(sections, toolCodeSection("RESPONSE", lang, text, sheet))
+		}
+	}
+
+	if len(sections) == 0 {
+		return ui.Span.Style(sheet.DetailText, kx.Text("No details available."))
+	}
+
+	return ui.Box.Style(sheet.Column, sections...)
+}
+
+func tasksExpandedView(input api.TasksInput, output api.TasksOutput, sheet *MessageToolStyles) kx.Node {
+	var rows []kx.Node
+
+	switch input.Action {
+	case "list":
+		if len(output.Tasks) == 0 {
+			return ui.Span.Style(sheet.DetailText, kx.Text("No background tasks."))
+		}
+
+		for _, task := range output.Tasks {
+			dotChar, dotStyle := taskRowDot(sheet, task.Status)
+
+			title := strings.TrimSpace(task.Title)
+			cmd := format.CompactSingleLine(task.Command, maxBashCommandRunes)
+
+			if title == "" {
+				title = cmd
+				cmd = ""
+			}
+
+			var meta []string
+			if task.Status != "" {
+				meta = append(meta, task.Status)
+			}
+
+			if task.ExitCode != 0 {
+				meta = append(meta, fmt.Sprintf("exit %d", task.ExitCode))
+			}
+
+			if task.DurationMs > 0 {
+				meta = append(meta, format.DurationMilis(task.DurationMs))
+			}
+
+			header := []kx.Node{
+				ui.Span.Style(dotStyle, kx.Text(dotChar+" ")),
+				ui.Span.Style(sheet.MatchLine, kx.Text(task.ID)),
+			}
+
+			if title != "" {
+				header = append(header, ui.Span.Style(sheet.TargetDetail, kx.Text(" "+title)))
+			}
+
+			if len(meta) > 0 {
+				header = append(header, ui.Span.Style(sheet.Secondary, kx.Text(" ("+strings.Join(meta, ", ")+")")))
+			}
+
+			rows = append(rows, ui.Box.Style(sheet.ClippedRow, header...))
+
+			if cmd != "" && cmd != title {
+				rows = append(rows, ui.Span.Style(sheet.DetailText, kx.Text("  "+cmd)))
+			}
+
+			if errText := strings.TrimSpace(task.Error); errText != "" {
+				rows = append(rows, ui.Span.Style(sheet.WrappedError, kx.Text("  ✗ "+errText)))
+			}
+		}
+
+		return ui.Box.Style(sheet.Column, rows...)
+	case "send_input":
+		if text := strings.TrimSpace(input.Input); text != "" {
+			rows = append(rows, expandedTextBlock(text, sheet))
+		}
+
+		if msg := strings.TrimSpace(output.Message); msg != "" {
+			rows = append(rows, ui.Span.Style(sheet.DetailText, kx.Text(msg)))
+		}
+	default:
+		var meta []string
+		if output.ExitCode != 0 {
+			meta = append(meta, fmt.Sprintf("exit %d", output.ExitCode))
+		}
+
+		if p := strings.TrimSpace(output.LogPath); p != "" {
+			meta = append(meta, filepath.ToSlash(format.ShortenHomePath(p)))
+		}
+
+		if len(meta) > 0 {
+			rows = append(rows, ui.Span.Style(sheet.MatchLine, kx.Text(strings.Join(meta, " · "))))
+		}
+
+		if out := strings.TrimSpace(output.Output); out != "" {
+			rows = append(rows, expandedTextBlock(out, sheet))
+		} else if msg := strings.TrimSpace(output.Message); msg != "" {
+			rows = append(rows, ui.Span.Style(sheet.DetailText, kx.Text(msg)))
+		}
+	}
+
+	if len(rows) == 0 {
+		return ui.Span.Style(sheet.DetailText, kx.Text("No details available."))
+	}
+
+	return ui.Box.Style(sheet.Column, rows...)
+}
+
+func taskRowDot(sheet *MessageToolStyles, status string) (string, style.Style) {
+	switch status {
+	case string(api.TaskStatusCompleted):
+		return "●", sheet.Success
+	case string(api.TaskStatusFailed):
+		return "●", sheet.Error
+	case string(api.TaskStatusCanceled):
+		return "○", sheet.Secondary
+	default:
+		return "○", sheet.Running
+	}
+}
+
+func expandedTextBlock(text string, sheet *MessageToolStyles) kx.Node {
+	clipped, omitted := capExpandedText(text)
+
+	return ui.Box.Style(sheet.Column,
+		ui.Span.Style(sheet.DetailText, kx.Text(clipped)),
+		kx.If(omitted > 0, func() kx.Node {
+			return ui.Span.Style(sheet.DetailText, kx.Textf("... (%d more lines)", omitted))
+		}),
+	)
+}
+
+func todosExpandedView(input api.TodosInput, output api.TodosOutput, sheet *MessageToolStyles) kx.Node {
+	items := output.Todos
+	if len(items) == 0 {
+		items = input.Todos
+	}
+
+	if len(items) == 0 {
+		return ui.Span.Style(sheet.DetailText, kx.Text("No todos."))
+	}
+
+	rows := make([]kx.Node, 0, len(items))
+	for _, item := range items {
+		rows = append(rows, ChecklistRow.Props(ChecklistRowProps{Item: item}))
+	}
+
+	return ui.Box.Style(sheet.Column, rows...)
+}
+
+type cachedToolInput[T any] struct {
+	call    *api.ToolCall
+	argsLen int
+	value   T
+	ready   bool
+}
+
+func useToolInput[T any](tool state.ToolPart) T {
+	ref := kx.UseRef(cachedToolInput[T]{})
+	argsLen := 0
+
+	if tool.Call != nil {
+		argsLen = len(tool.Call.Args)
+	}
+
+	if ref.Current.ready && ref.Current.call == tool.Call && ref.Current.argsLen == argsLen {
+		return ref.Current.value
+	}
+
+	value := tool.Input[T]()
+	ref.Current = cachedToolInput[T]{
+		call:    tool.Call,
+		argsLen: argsLen,
+		value:   value,
+		ready:   true,
+	}
+
+	return value
+}
+
+type cachedToolOutput[T any] struct {
+	resp    *api.Message
+	dataLen int
+	dataPtr *byte
+	value   T
+	ready   bool
+}
+
+func useToolOutput[T any](tool state.ToolPart) T {
+	ref := kx.UseRef(cachedToolOutput[T]{})
+
+	var (
+		dataLen int
+		dataPtr *byte
+	)
+
+	if tool.Response != nil && len(tool.Response.StructuredContent) > 0 {
+		dataLen = len(tool.Response.StructuredContent)
+		dataPtr = unsafe.SliceData(tool.Response.StructuredContent)
+	}
+
+	if ref.Current.ready &&
+		ref.Current.resp == tool.Response &&
+		ref.Current.dataLen == dataLen &&
+		ref.Current.dataPtr == dataPtr {
+		return ref.Current.value
+	}
+
+	value := tool.Output[T]()
+	ref.Current = cachedToolOutput[T]{
+		resp:    tool.Response,
+		dataLen: dataLen,
+		dataPtr: dataPtr,
+		value:   value,
+		ready:   true,
+	}
+
+	return value
+}
+
+type pathHeaderInput struct {
+	Path string `json:"path"`
+}
+
+type viewHeaderOutput struct {
+	Path       string `json:"path"`
+	StartLine  int    `json:"start_line"`
+	EndLine    int    `json:"end_line"`
+	TotalLines int    `json:"total_lines"`
+	ByteSize   int64  `json:"byte_size,omitempty"`
+	MimeType   string `json:"mime_type,omitempty"`
+	Omitted    bool   `json:"omitted,omitempty"`
+	Pages      string `json:"pages,omitempty"`
+}
+
+type grepHeaderOutput struct {
+	Matches   []struct{} `json:"matches"`
+	Truncated bool       `json:"truncated,omitempty"`
+}
+
+type writeHeaderOutput struct {
+	Path      string `json:"path"`
+	Additions int    `json:"additions"`
+	Deletions int    `json:"deletions"`
+}
+
+type editHeaderOutput struct {
+	Path         string `json:"path"`
+	Replacements int    `json:"replacements"`
+	Additions    int    `json:"additions"`
+	Deletions    int    `json:"deletions"`
+}
+
+type removeHeaderOutput struct {
+	Path      string `json:"path"`
+	Deletions int    `json:"deletions"`
+}
+
+type bashHeaderOutput struct {
+	ExitCode   int    `json:"exit_code"`
+	DurationMs int64  `json:"duration_ms"`
+	Status     string `json:"status,omitempty"`
+	TaskID     string `json:"task_id,omitempty"`
+}
+
+type webFetchHeaderOutput struct {
+	URL         string `json:"url"`
+	StatusCode  int    `json:"status_code"`
+	ContentType string `json:"content_type,omitempty"`
 }

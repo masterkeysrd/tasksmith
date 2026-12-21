@@ -57,12 +57,13 @@ var QuestionToolWidget = kx.FC("QuestionToolWidget", func(props MessageToolProps
 	sheet := styles.Use(NewQuestionToolStyles)
 	tools := styles.Use(NewMessageToolStyles)
 	tool := props.Tool
-	input := tool.Input[api.AskQuestionInput]()
+	input := useToolInput[api.AskQuestionInput](tool)
+	decodedOutput := useToolOutput[api.AskQuestionOutput](tool)
 	var output api.AskQuestionOutput
 
 	answered := tool.Response != nil && !tool.Response.IsError
 	if answered {
-		output = tool.Output[api.AskQuestionOutput]()
+		output = decodedOutput
 	}
 
 	if tool.Question != nil {

@@ -5,7 +5,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/masterkeysrd/kite/core/mouse"
 	"github.com/masterkeysrd/kite/kites"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/backend"
+	"github.com/masterkeysrd/kite/term/backend/headless"
+	"github.com/masterkeysrd/kite/term/termtest"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/controller"
@@ -432,6 +438,69 @@ func TestSubagentCompletedTimelineRendering(t *testing.T) {
 
 		if strings.Contains(got, "⎿") {
 			t.Fatalf("canceled subagent should not render sublines:\n%s", got)
+		}
+	})
+
+	t.Run("completed with output shows preview and expands on click", func(t *testing.T) {
+		entry := api.TimelineEntry{
+			ID:   "tl-sub-out",
+			Kind: api.TimelineKindSubagentCompleted,
+			SubagentCompleted: &api.SubagentCompletedRecord{
+				SessionID:  "sub-4",
+				Agent:      "explore",
+				Title:      "Map routes",
+				Status:     api.SubagentStatusCompleted,
+				DurationMs: 5000,
+				Output:     "Summary line one\nDetailed finding two",
+			},
+		}
+
+		b := headless.New(100, 16)
+		app := term.New(b, term.WithMouseMode(term.MouseModeTrack))
+		env := termtest.Bind(t, app, b)
+		root := ui.CreateRoot(app.Document().Body())
+		t.Cleanup(root.Unmount)
+
+		root.Render(TranscriptInteractiveCtx.Provider(true, TimelineEvent.Props(entry)))
+		env.Flush()
+
+		out := env.DumpText()
+		if !strings.Contains(out, "⎿  Summary line one") {
+			t.Fatalf("expected preview subline when collapsed, got:\n%s", out)
+		}
+
+		if strings.Contains(out, "Detailed finding two") {
+			t.Fatalf("expected second line hidden when collapsed, got:\n%s", out)
+		}
+
+		click := func() {
+			app.ProcessRawEvent(&backend.RawMouseEvent{
+				X:      4,
+				Y:      0,
+				Button: mouse.ButtonLeft,
+				Action: mouse.ActionDown,
+			})
+			app.ProcessRawEvent(&backend.RawMouseEvent{
+				X:      4,
+				Y:      0,
+				Button: mouse.ButtonLeft,
+				Action: mouse.ActionUp,
+			})
+			env.Flush()
+		}
+
+		click()
+
+		out = env.DumpText()
+		if !strings.Contains(out, "Summary line one") || !strings.Contains(out, "Detailed finding two") {
+			t.Fatalf("expected full subagent output when expanded, got:\n%s", out)
+		}
+
+		click()
+
+		out = env.DumpText()
+		if strings.Contains(out, "Detailed finding two") {
+			t.Fatalf("expected subagent output collapsed on second click, got:\n%s", out)
 		}
 	})
 }
