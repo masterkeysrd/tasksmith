@@ -80,11 +80,18 @@ func (acc *conversationAccumulator) discardDraftLocked() {
 
 func (acc *conversationAccumulator) markFlushedLocked(msg uistate.Message) {
 	acc.flushedIDs[msg.ID] = true
+
 	for _, part := range msg.Parts {
-		if tool := part.Tool; tool != nil && tool.Response != nil {
-			delete(acc.questionRecords, tool.ID)
-			delete(acc.permissionReviews, tool.ID)
-			acc.flushedIDs[acc.identities[tool.Response.ID]] = true
+		if tool := part.Tool; tool != nil {
+			if tool.ID != "" {
+				acc.flushedToolCalls[tool.ID] = true
+			}
+
+			if tool.Response != nil {
+				delete(acc.questionRecords, tool.ID)
+				delete(acc.permissionReviews, tool.ID)
+				acc.flushedIDs[acc.identities[tool.Response.ID]] = true
+			}
 		}
 	}
 }
@@ -101,9 +108,10 @@ func (acc *conversationAccumulator) publishLocked() {
 		}
 	}
 
-	if acc.hooks.onTranscript != nil && len(history) > 0 {
+	if acc.hooks.onTranscript != nil && (len(history) > 0 || len(acc.flushedToolCalls) > 0) {
 		acc.messages = slices.DeleteFunc(acc.messages, func(record conversationMessage) bool {
-			return acc.flushedIDs[record.id]
+			return acc.flushedIDs[record.id] ||
+				(record.message.Role == api.RoleTool && acc.flushedToolCalls[record.message.ToolCallID])
 		})
 		if acc.draft >= 0 {
 			acc.draft = slices.IndexFunc(acc.messages, func(record conversationMessage) bool { return record.draft })
@@ -260,6 +268,8 @@ func (acc *conversationAccumulator) projectLocked() (history []uistate.Message, 
 		if tool := tools[response.ToolCallID]; tool != nil {
 			tool.Response = &response
 			tool.PermissionReview = response.PermissionReview
+		} else if acc.flushedToolCalls[response.ToolCallID] {
+			continue
 		} else {
 			messages[i].Parts = []uistate.MessagePart{
 				{

@@ -3039,3 +3039,127 @@ func TestConversationQueueFiltersActiveCommandAndMarksParentTurn(t *testing.T) {
 		t.Fatalf("expected empty Queue after SeedQueue with only active command, got %+v", st.Queue)
 	}
 }
+
+func TestConversationDuplicateToolResponseDoesNotResurrectOrphan(t *testing.T) {
+	uiStore := testStore(t)
+	uiStore.FreezeTranscript()
+
+	acc := uiStore.conversation
+	acc.setSessionID("sess-dup-tool")
+
+	base := time.Date(2026, 12, 20, 17, 41, 0, 0, time.UTC)
+	entries := []api.TimelineEntry{
+		{
+			ID:        "m-call",
+			SessionID: "sess-dup-tool",
+			Kind:      api.TimelineKindMessage,
+			CreatedAt: base,
+			Message: &api.Message{
+				ID:        "m-call",
+				Role:      api.RoleAssistant,
+				CreatedAt: base,
+				Content: []api.Block{{
+					Type: api.BlockToolCall,
+					ToolCall: &api.ToolCall{
+						ID:   "call-go-mod",
+						Name: "view",
+						Args: map[string]any{"path": "go.mod", "offset": 1, "limit": 60},
+					},
+				}},
+			},
+		},
+		{
+			ID:        "m-resp-ok",
+			SessionID: "sess-dup-tool",
+			Kind:      api.TimelineKindMessage,
+			CreatedAt: base.Add(10 * time.Millisecond),
+			Message: &api.Message{
+				ID:                "m-resp-ok",
+				Role:              api.RoleTool,
+				ToolCallID:        "call-go-mod",
+				Name:              "view",
+				CreatedAt:         base.Add(10 * time.Millisecond),
+				StructuredContent: []byte(`{"path":"go.mod","start_line":1,"end_line":60,"total_lines":169}`),
+			},
+		},
+		{
+			ID:        "e-int",
+			SessionID: "sess-dup-tool",
+			Kind:      api.TimelineKindInterrupted,
+			CreatedAt: base.Add(20 * time.Millisecond),
+		},
+		{
+			ID:        "m-resp-cancel",
+			SessionID: "sess-dup-tool",
+			Kind:      api.TimelineKindMessage,
+			CreatedAt: base.Add(30 * time.Millisecond),
+			Message: &api.Message{
+				ID:         "m-resp-cancel",
+				Role:       api.RoleTool,
+				ToolCallID: "call-go-mod",
+				Name:       "view",
+				IsError:    true,
+				CreatedAt:  base.Add(30 * time.Millisecond),
+				Content:    []api.Block{{Type: api.BlockText, Text: "tool execution canceled"}},
+			},
+		},
+	}
+
+	acc.loadTimelineSnapshot(&api.Session{ID: "sess-dup-tool", Status: api.StatusIdle}, entries, nil)
+
+	// Start a later turn and verify the earlier succeeded tool response does not
+	// resurrect in ActiveStream or get appended to Transcript again.
+	acc.applyEvent(api.Event{
+		Type:    api.EventStatusChanged,
+		Payload: api.StatusChangedEvent{SessionID: "sess-dup-tool", Status: api.StatusThinking},
+	})
+
+	if got := uiStore.FlushStreamSnapshot().Messages; len(got) != 0 {
+		t.Fatalf("expected no resurrected orphan tool message in stream, got %+v", got)
+	}
+
+	// A late duplicate tool response arriving live after flush must also be dropped.
+	acc.applyEvent(api.Event{
+		Type: api.EventEntryAdded,
+		Payload: api.EntryAddedEvent{
+			SessionID: "sess-dup-tool",
+			Entry: api.TimelineEntry{
+				ID:        "m-resp-late",
+				SessionID: "sess-dup-tool",
+				Kind:      api.TimelineKindMessage,
+				CreatedAt: base.Add(time.Second),
+				Message: &api.Message{
+					ID:         "m-resp-late",
+					Role:       api.RoleTool,
+					ToolCallID: "call-go-mod",
+					Name:       "view",
+					IsError:    true,
+					CreatedAt:  base.Add(time.Second),
+					Content:    []api.Block{{Type: api.BlockText, Text: "late duplicate"}},
+				},
+			},
+		},
+	})
+
+	if got := uiStore.FlushStreamSnapshot().Messages; len(got) != 0 {
+		t.Fatalf("expected late duplicate tool response ignored, got %+v", got)
+	}
+
+	if len(acc.messages) != 0 {
+		t.Fatalf("expected duplicate tool messages pruned from acc.messages, got %d remaining", len(acc.messages))
+	}
+
+	var toolItems int
+
+	for _, it := range uiStore.Transcript.Get().Items {
+		if it.Kind == uistate.TranscriptKindMessage {
+			if m, ok := it.Data.(uistate.Message); ok && m.Role == api.RoleTool {
+				toolItems++
+			}
+		}
+	}
+
+	if toolItems != 0 {
+		t.Fatalf("expected zero standalone RoleTool items in transcript, got %d", toolItems)
+	}
+}

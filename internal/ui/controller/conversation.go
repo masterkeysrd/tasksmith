@@ -106,6 +106,7 @@ type conversationAccumulator struct {
 	textBuilder         strings.Builder
 	signatureBuilder    strings.Builder
 	flushedIDs          map[string]bool
+	flushedToolCalls    map[string]bool
 	identities          map[string]string
 	nextDraft           uint64
 	hooks               conversationHooks
@@ -165,13 +166,14 @@ func (acc *conversationAccumulator) applyTimelineMetadata(entry api.TimelineEntr
 
 func (s *Controller) newConversationAccumulator() *conversationAccumulator {
 	acc := &conversationAccumulator{
-		store:         s,
-		draft:         -1,
-		status:        uistate.StreamIdle,
-		sessionStatus: api.StatusIdle,
-		resolvedTools: make(map[string]bool),
-		flushedIDs:    make(map[string]bool),
-		identities:    make(map[string]string),
+		store:            s,
+		draft:            -1,
+		status:           uistate.StreamIdle,
+		sessionStatus:    api.StatusIdle,
+		resolvedTools:    make(map[string]bool),
+		flushedIDs:       make(map[string]bool),
+		flushedToolCalls: make(map[string]bool),
+		identities:       make(map[string]string),
 	}
 	acc.hooks = conversationHooks{
 		onTranscript:  s.AppendTranscript,
@@ -260,14 +262,15 @@ func (s *Controller) newConversationAccumulator() *conversationAccumulator {
 
 func (s *Controller) newIsolatedConversationAccumulator(sessionID string) *conversationAccumulator {
 	return &conversationAccumulator{
-		store:         s,
-		sessionID:     sessionID,
-		draft:         -1,
-		status:        uistate.StreamIdle,
-		sessionStatus: api.StatusIdle,
-		resolvedTools: make(map[string]bool),
-		flushedIDs:    make(map[string]bool),
-		identities:    make(map[string]string),
+		store:            s,
+		sessionID:        sessionID,
+		draft:            -1,
+		status:           uistate.StreamIdle,
+		sessionStatus:    api.StatusIdle,
+		resolvedTools:    make(map[string]bool),
+		flushedIDs:       make(map[string]bool),
+		flushedToolCalls: make(map[string]bool),
+		identities:       make(map[string]string),
 	}
 }
 
@@ -332,6 +335,7 @@ func (acc *conversationAccumulator) reset() {
 	acc.stopFrameLocked()
 	clear(acc.resolvedTools)
 	acc.flushedIDs = make(map[string]bool)
+	acc.flushedToolCalls = make(map[string]bool)
 	acc.identities = make(map[string]string)
 	acc.nextDraft = 0
 	acc.endTurnLocked()
