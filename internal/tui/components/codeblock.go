@@ -4,9 +4,11 @@ import (
 	"fmt"
 	"image/color"
 	"strings"
+	"time"
 
 	"github.com/alecthomas/chroma/v3"
 	"github.com/alecthomas/chroma/v3/lexers"
+	"github.com/masterkeysrd/kite/core/event"
 	kx "github.com/masterkeysrd/kite/kitex"
 	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/kite/term/ui"
@@ -18,6 +20,7 @@ type CodeBlockStyles struct {
 	Title, Wrapper, Frame, Background, WrapWrapper          style.Style
 	Code, CodeBox, WrapCode, Token, WrapToken               style.Style
 	Row, Gutter, Separator, Compact, CompactY, CompactSides style.Style
+	HeaderActions, CopyAction, CopyActionDone               style.Style
 }
 
 func NewCodeBlockStyles(s *theme.Scheme) CodeBlockStyles {
@@ -75,6 +78,16 @@ func NewCodeBlockStyles(s *theme.Scheme) CodeBlockStyles {
 		Compact:      style.S().Padding(0),
 		CompactY:     style.S().PaddingVertical(0),
 		CompactSides: style.S().Padding(0, 1, 0, 1),
+		HeaderActions: common.Row.
+			Display(style.DisplayFlex).
+			Gap(0, 2),
+		CopyAction: common.Muted.
+			Hover(style.S().
+				Foreground(s.Color.Text.Primary).
+				Background(styles.HoverBackground(s))),
+		CopyActionDone: style.S().
+			Bold(true).
+			Foreground(s.Color.Text.Success),
 	}
 }
 
@@ -129,7 +142,12 @@ var CodeBlock = kx.FC("CodeBlock", func(props CodeBlockProps) kx.Node {
 			kx.If(!props.HideHeader, func() kx.Node {
 				return ui.Box.Style(sheet.Title,
 					ui.Span(ui.SpanProps{}, kx.Text(strings.ToUpper(lang))),
-					ui.Span(ui.SpanProps{}, kx.Text("READONLY")),
+					ui.Box.Style(sheet.HeaderActions,
+						ui.Span(ui.SpanProps{}, kx.Text("READONLY")),
+						CodeBlockCopyButton.Props(CodeBlockCopyButtonProps{
+							Code: props.Code,
+						}),
+					),
 				)
 			}),
 			codeContainer,
@@ -146,6 +164,43 @@ var CodeBlock = kx.FC("CodeBlock", func(props CodeBlockProps) kx.Node {
 		props.GutterMinWidth,
 		props.Style,
 	)
+})
+
+type CodeBlockCopyButtonProps struct {
+	Code string
+}
+
+var CodeBlockCopyButton = kx.FC("CodeBlockCopyButton", func(props CodeBlockCopyButtonProps) kx.Node {
+	sheet := styles.Use(NewCodeBlockStyles)
+	clip := ui.UseClipboard()
+	copied, setCopied := kx.UseState(false)
+	copyTick, setCopyTick := kx.UseState(0)
+
+	kx.UseTimeout(func() {
+		if copied() {
+			setCopied(false)
+		}
+	}, 2*time.Second, copyTick())
+
+	label := "COPY"
+	copyStyle := sheet.CopyAction
+
+	if copied() {
+		label = "COPIED"
+		copyStyle = sheet.CopyActionDone
+	}
+
+	return ui.Span(ui.SpanProps{
+		Style: copyStyle,
+		OnClick: func(ev *event.MouseEvent) {
+			if ev.Button != event.ButtonLeft || clip == nil {
+				return
+			}
+			clip.WriteText(props.Code)
+			setCopied(true)
+			setCopyTick.Update(func(n int) int { return n + 1 })
+		},
+	}, kx.Text(label))
 })
 
 type NumberedCodeProps struct {

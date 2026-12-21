@@ -281,6 +281,21 @@ var Picker = kx.FC("Picker", func(props PickerProps) kx.Node {
 				Description: sheet.Muted,
 			},
 			GroupLabel: props.GroupLabel,
+			OnHover: func(index int, _ components.Option) {
+				if st.mode == pickerModeBrowse {
+					cursor.Set(index)
+				}
+			},
+			OnSelect: func(index int, opt components.Option) {
+				if st.mode != pickerModeBrowse {
+					return
+				}
+				cursor.Set(index)
+
+				if props.OnSelect != nil {
+					props.OnSelect(opt)
+				}
+			},
 		}),
 		PickerFooter.Props(PickerFooterProps{
 			Footer:   props.Footer,

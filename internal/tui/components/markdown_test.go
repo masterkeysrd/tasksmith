@@ -3,13 +3,21 @@ package components_test
 import (
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
+	"github.com/masterkeysrd/kite/core/clipboard"
+	"github.com/masterkeysrd/kite/core/mouse"
+	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/backend"
+	"github.com/masterkeysrd/kite/term/backend/headless"
+	"github.com/masterkeysrd/kite/term/termtest"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/tui/components"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
+	"github.com/masterkeysrd/tasksmith/test/testutil"
 )
 
 func TestMarkdownRenderMath(t *testing.T) {
@@ -508,5 +516,58 @@ func TestMarkdownRender_ListCodeBlockWrapsLongLines(t *testing.T) {
 
 	if !strings.Contains(out, "• Run this:") || !strings.Contains(out, "target.app") {
 		t.Fatalf("expected wrapped list code block to preserve tail, got:\n%s", out)
+	}
+}
+
+func TestMarkdownLinkClickCopiesURL(t *testing.T) {
+	clip := clipboard.NewMemory(clipboard.AllFormats)
+	b := headless.New(60, 6)
+	app := term.New(b, term.WithClipboard(clip))
+	env := termtest.Bind(t, app, b)
+	root := ui.CreateRoot(app.Document().Body())
+	t.Cleanup(root.Unmount)
+
+	root.Render(components.Markdown.Props(components.MarkdownProps{
+		Source: "See [docs](https://example.com/guide) for details.",
+	}))
+	env.Flush()
+
+	linkX, linkY := -1, -1
+
+	for y, line := range strings.Split(env.DumpText(), "\n") {
+		if idx := strings.Index(line, "docs"); idx >= 0 {
+			linkX, linkY = idx+1, y
+			break
+		}
+	}
+
+	if linkY < 0 {
+		t.Fatalf("missing link label in:\n%s", env.DumpText())
+	}
+
+	app.ProcessRawEvent(&backend.RawMouseEvent{
+		X:      linkX,
+		Y:      linkY,
+		Button: mouse.ButtonLeft,
+		Action: mouse.ActionDown,
+	})
+	app.ProcessRawEvent(&backend.RawMouseEvent{
+		X:      linkX,
+		Y:      linkY,
+		Button: mouse.ButtonLeft,
+		Action: mouse.ActionUp,
+	})
+	env.Flush()
+
+	if !testutil.WaitUntil(2*time.Second, func() bool {
+		env.Flush()
+		return len(clip.RawItems()) == 1
+	}) {
+		t.Fatalf("timed out waiting for clipboard write; items = %v", clip.RawItems())
+	}
+
+	items := clip.RawItems()
+	if string(items[0]["text/plain"]) != "https://example.com/guide" {
+		t.Fatalf("clipboard items = %v, want %q", items, "https://example.com/guide")
 	}
 }

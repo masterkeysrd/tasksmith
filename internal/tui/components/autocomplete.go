@@ -30,11 +30,20 @@ var defaultAutocompleteBindings = []KeyBinding{
 	{Key: "Esc", Label: "Dismiss"},
 }
 
+type autocompleteActions struct {
+	onSelect func(index int)
+	onHover  func(index int)
+}
+
+var autocompleteActionsCtx = kx.CreateContext(autocompleteActions{})
+
 // AutocompleteProps presents the state resolved by UseAutocomplete.
 type AutocompleteProps struct {
 	State    AutocompleteState
 	Views    map[string]AutocompleteView
 	Bindings []KeyBinding // optional keyboard hint footer; falls back to defaultAutocompleteBindings
+	OnSelect func(index int)
+	OnHover  func(index int)
 }
 
 // Autocomplete renders suggestions without resolving or executing them.
@@ -58,8 +67,10 @@ var Autocomplete = kx.FC("Autocomplete", func(props AutocompleteProps) kx.Node {
 	}
 
 	var content kx.Node
+	actions := autocompleteActions{onSelect: props.OnSelect, onHover: props.OnHover}
+
 	if view := props.Views[state.Result.Source]; view != nil {
-		content = view(state.Result, state.Selected)
+		content = autocompleteActionsCtx.Provider(actions, view(state.Result, state.Selected))
 	} else {
 		options := make([]Option, len(state.Result.Candidates))
 		for i, candidate := range state.Result.Candidates {
@@ -74,11 +85,28 @@ var Autocomplete = kx.FC("Autocomplete", func(props AutocompleteProps) kx.Node {
 				Cells:       []string{label, candidate.Description},
 			}
 		}
+
+		var onSelect func(int, Option)
+
+		if props.OnSelect != nil {
+			cb := props.OnSelect
+			onSelect = func(index int, _ Option) { cb(index) }
+		}
+
+		var onHover func(int, Option)
+
+		if props.OnHover != nil {
+			cb := props.OnHover
+			onHover = func(index int, _ Option) { cb(index) }
+		}
+
 		content = OptionList.Props(OptionListProps{
 			Options:    options,
 			Selected:   state.Selected,
 			MaxVisible: DefaultAutocompleteMaxVisible,
 			Columns:    AutocompleteDescriptionColumns(options),
+			OnSelect:   onSelect,
+			OnHover:    onHover,
 		})
 	}
 

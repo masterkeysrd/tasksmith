@@ -67,7 +67,7 @@ func NewDiffStyles(s *theme.Scheme) *DiffStyles {
 			MaxWidth(style.Cells(width)).
 			Flex(0, 0)
 	}
-	hunk := line(s.Color.Diff.HunkBg)
+	hunk := line(nil)
 
 	return &DiffStyles{
 		Root: common.Row.

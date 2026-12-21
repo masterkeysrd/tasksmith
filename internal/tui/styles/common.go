@@ -1,6 +1,8 @@
 package styles
 
 import (
+	"image/color"
+
 	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
@@ -60,4 +62,14 @@ func NewCommon(s *theme.Scheme) Common {
 
 func UseCommon() Common {
 	return Use(NewCommon)
+}
+
+// HoverBackground returns a visible hover surface color even in transparent CLI
+// mode where Surface.Hover is cleared to nil.
+func HoverBackground(s *theme.Scheme) color.Color {
+	if s.Color.Surface.Hover != nil {
+		return s.Color.Surface.Hover
+	}
+
+	return s.Color.Border.Default
 }

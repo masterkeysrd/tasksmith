@@ -6,6 +6,7 @@ import (
 	kx "github.com/masterkeysrd/kite/kitex"
 	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/kite/term/ui"
+	"github.com/masterkeysrd/tasksmith/internal/tui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
@@ -122,11 +123,11 @@ var Button = kx.FCC("Button", func(props ButtonProps, children ...kx.Node) kx.No
 		s = s.
 			Border(style.SingleBorder().Color(borderCol))
 		hover = hover.
-			Background(t.Color.Surface.Hover).
+			Background(styles.HoverBackground(t)).
 			Border(style.SingleBorder().Color(t.Color.Border.Focus))
 		disabled = disabled.Border(style.SingleBorder().Color(t.Color.Border.Subtle))
 	case ButtonText:
-		hover = hover.Background(t.Color.Surface.Hover)
+		hover = hover.Background(styles.HoverBackground(t))
 	default:
 		s = s.Background(bgCol)
 		disabled = disabled.Background(t.Color.Surface.Disabled)

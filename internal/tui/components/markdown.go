@@ -7,7 +7,9 @@ import (
 	"unicode"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/masterkeysrd/kite/core/event"
 	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/api"
@@ -53,7 +55,9 @@ func NewMarkdownStyles(s *theme.Scheme) MarkdownStyles {
 		Mono:   mono,
 		CodeSpan: mono.Merge(wrap).
 			Display(style.DisplayInlineBlock),
-		Link: common.Accent.Underline(true),
+		Link: common.Accent.
+			Underline(true).
+			Hover(style.S().Foreground(s.Color.Icon.Primary)),
 		Document: block.Merge(wrap).
 			Merge(common.Primary),
 		Block:    block,
@@ -77,6 +81,7 @@ func NewMarkdownStyles(s *theme.Scheme) MarkdownStyles {
 			Display(style.DisplayFlex).
 			AlignItems(style.AlignCenter).
 			Background(s.Color.Surface.Elevated).
+			Hover(style.S().Background(styles.HoverBackground(s))).
 			PaddingHorizontal(1).
 			Gap(1),
 		Label:  common.Title,
@@ -125,6 +130,8 @@ type MarkdownProps struct {
 var Markdown = kx.FC("Markdown", func(props MarkdownProps) kx.Node {
 	sheet := styles.Use(NewMarkdownStyles)
 	t := theme.UseTheme() // *theme.Scheme
+	clipRef := kx.UseRef[term.Clipboard](nil)
+	clipRef.Current = ui.UseClipboard()
 
 	// Only re-parse when Source changes.
 	node := kx.UseMemo(func() kx.Node {
@@ -145,10 +152,11 @@ var Markdown = kx.FC("Markdown", func(props MarkdownProps) kx.Node {
 		doc := markdownEngine.Parser().Parse(text.NewReader(src), parser.WithContext(pc))
 
 		r := markdownRenderer{
-			sheet:  &sheet,
-			scheme: t,
-			props:  props,
-			src:    src,
+			sheet:   &sheet,
+			scheme:  t,
+			props:   props,
+			src:     src,
+			clipRef: clipRef,
 		}
 
 		return r.block(doc)
@@ -209,6 +217,7 @@ var AttachmentRefPill = kx.FC("AttachmentRefPill", func(p AttachmentRefPillProps
 	}
 
 	labelNode := ui.Span.Style(p.Sheet.Label, kx.Text(labelText))
+	clip := ui.UseClipboard()
 	var contentNode kx.Node
 
 	if p.OnClick != nil {
@@ -228,7 +237,15 @@ var AttachmentRefPill = kx.FC("AttachmentRefPill", func(p AttachmentRefPillProps
 			labelNode,
 		)
 	} else {
-		contentNode = ui.Box.Style(p.Sheet.Pill,
+		copyVal := cmp.Or(p.Ref.Target, p.Ref.Label)
+		contentNode = ui.Box(ui.BoxProps{
+			Style: p.Sheet.Pill,
+			OnClick: func(ev *event.MouseEvent) {
+				if ev.Button == event.ButtonLeft && clip != nil && copyVal != "" {
+					clip.WriteText(copyVal)
+				}
+			},
+		},
 			iconNode,
 			labelNode,
 		)
@@ -379,10 +396,11 @@ var markdownEngine = goldmark.New(
 )
 
 type markdownRenderer struct {
-	sheet  *MarkdownStyles
-	scheme *theme.Scheme
-	props  MarkdownProps
-	src    []byte
+	sheet   *MarkdownStyles
+	scheme  *theme.Scheme
+	props   MarkdownProps
+	src     []byte
+	clipRef kx.Ref[term.Clipboard]
 }
 
 func mathSpan(seg mathSegment, sheet *MarkdownStyles) kx.Node {
@@ -509,9 +527,28 @@ func (r *markdownRenderer) inline(n ast.Node) kx.Node {
 			return nil
 		}
 
-		return ui.Span.Style(sheet.Link, children...)
+		dest := string(node.Destination)
+
+		return ui.Span(ui.SpanProps{
+			Style: sheet.Link,
+			OnClick: func(ev *event.MouseEvent) {
+				if ev.Button == event.ButtonLeft && r.clipRef.Current != nil && dest != "" {
+					r.clipRef.Current.WriteText(dest)
+				}
+			},
+		}, children...)
 	case *ast.AutoLink:
-		return kx.Text(string(node.Label(r.src)))
+		label := string(node.Label(r.src))
+		dest := string(node.URL(r.src))
+
+		return ui.Span(ui.SpanProps{
+			Style: sheet.Link,
+			OnClick: func(ev *event.MouseEvent) {
+				if ev.Button == event.ButtonLeft && r.clipRef.Current != nil && dest != "" {
+					r.clipRef.Current.WriteText(dest)
+				}
+			},
+		}, kx.Text(label))
 
 	case *ast.RawHTML:
 		return kx.Text(strings.TrimSpace(string(node.Segments.Value(r.src))))

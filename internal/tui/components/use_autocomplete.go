@@ -74,8 +74,10 @@ type AutocompleteState struct {
 	Error     error
 	Up        func() bool
 	Down      func() bool
+	Select    func(index int) bool
 	Dismiss   func() bool
 	Accept    func() (AutocompleteEdit, error)
+	AcceptAt  func(index int) (AutocompleteEdit, error)
 }
 
 type completionSelection struct {
@@ -236,10 +238,48 @@ func UseAutocomplete(opts AutocompleteOptions) AutocompleteState {
 		return true
 	}
 
+	acceptIndex := func(index int) (AutocompleteEdit, error) {
+		if !open || loading || err != nil || index < 0 || index >= count {
+			return AutocompleteEdit{}, autocomplete.ErrInvalidSelection
+		}
+
+		value, cursor, applyErr := result.Apply(index)
+		if applyErr != nil {
+			setApplyError(completionError{Key: key, Err: applyErr})
+			return AutocompleteEdit{}, applyErr
+		}
+
+		next, matchErr := opts.Engine.Match(value, cursor)
+		if matchErr != nil {
+			setApplyError(completionError{Key: key, Err: matchErr})
+			return AutocompleteEdit{}, matchErr
+		}
+
+		if next.Source == request.Source && next.Trigger == request.Trigger {
+			setDismissal(completionDismissal{
+				Key: completionKey{Engine: engineID, Value: value, Cursor: cursor}, Active: true,
+			})
+		}
+
+		return AutocompleteEdit{Value: value, Cursor: cursor}, nil
+	}
+
 	return AutocompleteState{
 		Result: result, Selected: selected, IsOpen: open, IsLoading: loading, Error: err,
 		Up:   func() bool { return move(-1) },
 		Down: func() bool { return move(1) },
+		Select: func(index int) bool {
+			if !open || count == 0 || index < 0 || index >= count {
+				return false
+			}
+
+			if current := selection(); current.Key == key && current.Index == index {
+				return false
+			}
+			setSelection(completionSelection{Key: key, Index: index})
+
+			return true
+		},
 		Dismiss: func() bool {
 			if !open || dismissal().Active && dismissal().Key == key {
 				return false
@@ -254,29 +294,8 @@ func UseAutocomplete(opts AutocompleteOptions) AutocompleteState {
 				index = min(current.Index, max(0, count-1))
 			}
 
-			if !open || loading || err != nil {
-				return AutocompleteEdit{}, autocomplete.ErrInvalidSelection
-			}
-
-			value, cursor, err := result.Apply(index)
-			if err != nil {
-				setApplyError(completionError{Key: key, Err: err})
-				return AutocompleteEdit{}, err
-			}
-
-			next, err := opts.Engine.Match(value, cursor)
-			if err != nil {
-				setApplyError(completionError{Key: key, Err: err})
-				return AutocompleteEdit{}, err
-			}
-
-			if next.Source == request.Source && next.Trigger == request.Trigger {
-				setDismissal(completionDismissal{
-					Key: completionKey{Engine: engineID, Value: value, Cursor: cursor}, Active: true,
-				})
-			}
-
-			return AutocompleteEdit{Value: value, Cursor: cursor}, nil
+			return acceptIndex(index)
 		},
+		AcceptAt: acceptIndex,
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/masterkeysrd/kite/core/event"
 	kx "github.com/masterkeysrd/kite/kitex"
 	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/kite/term/ui"
@@ -25,6 +26,7 @@ type OptionTableStyles struct {
 	Description style.Style
 	Row         style.Style
 	IconRow     style.Style
+	RowHover    style.Style
 	Heading     style.Style
 	SectionCell style.Style
 	SectionGap  style.Style
@@ -50,6 +52,7 @@ func NewOptionTableStyles(s *theme.Scheme) OptionTableStyles {
 		SectionGap:  style.S().Padding(1, 0, 0, 2),
 		Row:         common.Row,
 		IconRow:     common.Row.MinWidth(style.Cells(0)),
+		RowHover:    style.S().Background(styles.HoverBackground(s)),
 		Cell:        style.S().Padding(0, 2, 0, 0),
 		Pre:         style.S().WhiteSpace(style.WhiteSpacePre),
 		Full:        style.S().Width(style.Pct(100)),
@@ -103,6 +106,10 @@ type OptionListProps struct {
 	// rendered whenever it changes, which keeps a listing scannable without
 	// spending a column on the grouping.
 	GroupLabel func(opt Option) string
+	// OnSelect is called when a row is left-clicked, with its index in Options.
+	OnSelect func(index int, opt Option)
+	// OnHover is called when the pointer enters a row, with its index in Options.
+	OnHover func(index int, opt Option)
 }
 
 // OptionList is a functional component rendering a selectable or informational list of options as a table.
@@ -176,6 +183,20 @@ var OptionList = kx.FC("OptionList", func(props OptionListProps) kx.Node {
 	below := len(props.Options) - end
 	fullWidth := len(props.Columns) > 0 || start > 0 || below > 0
 
+	onSelect := props.OnSelect
+	onHover := props.OnHover
+	autoActions := kx.UseContext(autocompleteActionsCtx)
+
+	if onSelect == nil && autoActions.onSelect != nil {
+		cb := autoActions.onSelect
+		onSelect = func(index int, _ Option) { cb(index) }
+	}
+
+	if onHover == nil && autoActions.onHover != nil {
+		cb := autoActions.onHover
+		onHover = func(index int, _ Option) { cb(index) }
+	}
+
 	return ui.Box.Style(sheet.Outer.When(fullWidth, sheet.Full),
 		OptionOverflowRow.Props(OptionOverflowRowProps{
 			Count: start,
@@ -184,11 +205,14 @@ var OptionList = kx.FC("OptionList", func(props OptionListProps) kx.Node {
 		}),
 		OptionTable.Props(OptionTableProps{
 			Options:       props.Options[start:end],
+			Start:         start,
 			Selected:      selected,
 			PreviousGroup: previousGroup,
 			Columns:       props.Columns,
 			GroupLabel:    props.GroupLabel,
 			Rows:          rows,
+			OnSelect:      onSelect,
+			OnHover:       onHover,
 		}),
 		OptionOverflowRow.Props(OptionOverflowRowProps{
 			Count: below,
@@ -218,11 +242,14 @@ var OptionOverflowRow = kx.FC("OptionOverflowRow", func(p OptionOverflowRowProps
 
 type OptionTableProps struct {
 	Options       []Option
+	Start         int
 	Selected      int
 	PreviousGroup string
 	Columns       []Column
 	GroupLabel    func(Option) string
 	Rows          OptionListStyles
+	OnSelect      func(index int, opt Option)
+	OnHover       func(index int, opt Option)
 }
 
 var OptionTable = kx.FC("OptionTable", func(p OptionTableProps) kx.Node {
@@ -256,11 +283,14 @@ var OptionTable = kx.FC("OptionTable", func(p OptionTableProps) kx.Node {
 		trs = append(trs, OptionRow.Props(OptionRowProps{
 			Columns:     p.Columns,
 			Option:      opt,
+			Index:       p.Start + idx,
 			HasCells:    hasCells,
 			Selected:    idx == p.Selected,
 			Prefix:      prefix,
 			RowStyle:    rowStyle,
 			Description: p.Rows.Description,
+			OnSelect:    p.OnSelect,
+			OnHover:     p.OnHover,
 		}))
 	}
 
@@ -274,11 +304,14 @@ var OptionTable = kx.FC("OptionTable", func(p OptionTableProps) kx.Node {
 type OptionRowProps struct {
 	Columns     []Column
 	Option      Option
+	Index       int
 	HasCells    bool
 	Selected    bool
 	Prefix      string
 	RowStyle    style.Style
 	Description style.Style
+	OnSelect    func(index int, opt Option)
+	OnHover     func(index int, opt Option)
 }
 
 var OptionRow = kx.FC("OptionRow", func(p OptionRowProps) kx.Node {
@@ -385,7 +418,26 @@ var OptionRow = kx.FC("OptionRow", func(p OptionRowProps) kx.Node {
 		}
 	}
 
-	return ui.TR(ui.TRProps{}, tds...)
+	trProps := ui.TRProps{}
+	if p.OnSelect != nil || p.OnHover != nil {
+		trProps.Style = (style.Style{}).Hover(sheet.RowHover)
+	}
+
+	if p.OnSelect != nil {
+		trProps.OnClick = func(ev *event.MouseEvent) {
+			if ev.Button == event.ButtonLeft {
+				p.OnSelect(p.Index, p.Option)
+			}
+		}
+	}
+
+	if p.OnHover != nil {
+		trProps.OnMouseEnter = func(*event.MouseEvent) {
+			p.OnHover(p.Index, p.Option)
+		}
+	}
+
+	return ui.TR(trProps, tds...)
 })
 
 type OptionSectionRowProps struct {

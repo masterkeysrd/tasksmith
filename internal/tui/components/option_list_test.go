@@ -4,8 +4,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/masterkeysrd/kite/core/mouse"
 	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/backend"
+	"github.com/masterkeysrd/kite/term/backend/headless"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/termtest"
 	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/internal/tui/components"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
@@ -247,5 +252,75 @@ func TestOptionListIconInLabelOnlyRows(t *testing.T) {
 
 	if !strings.Contains(out, "ready") {
 		t.Errorf("label-only row missing its description:\n%s", out)
+	}
+}
+
+func TestOptionListHoverAndClickCallbacks(t *testing.T) {
+	b := headless.New(60, 10)
+	app := term.New(b, term.WithMouseMode(term.MouseModeTrack))
+	env := termtest.Bind(t, app, b)
+	root := ui.CreateRoot(app.Document().Body())
+	t.Cleanup(root.Unmount)
+
+	hovered := -1
+	clicked := -1
+	clickedVal := ""
+
+	root.Render(components.OptionList.Props(components.OptionListProps{
+		Options: []components.Option{
+			{Value: "one", Label: "alpha"},
+			{Value: "two", Label: "beta"},
+		},
+		Selected: 0,
+		OnHover: func(index int, _ components.Option) {
+			hovered = index
+		},
+		OnSelect: func(index int, opt components.Option) {
+			clicked = index
+			clickedVal = opt.Value
+		},
+	}))
+	env.Flush()
+
+	rowY := -1
+
+	for y, line := range strings.Split(env.DumpText(), "\n") {
+		if strings.Contains(line, "beta") {
+			rowY = y
+			break
+		}
+	}
+
+	if rowY < 0 {
+		t.Fatalf("missing beta row in:\n%s", env.DumpText())
+	}
+
+	app.ProcessRawEvent(&backend.RawMouseEvent{
+		X:      3,
+		Y:      rowY,
+		Action: mouse.ActionMove,
+	})
+	env.Flush()
+
+	if hovered != 1 {
+		t.Fatalf("hovered = %d, want 1", hovered)
+	}
+
+	app.ProcessRawEvent(&backend.RawMouseEvent{
+		X:      3,
+		Y:      rowY,
+		Button: mouse.ButtonLeft,
+		Action: mouse.ActionDown,
+	})
+	app.ProcessRawEvent(&backend.RawMouseEvent{
+		X:      3,
+		Y:      rowY,
+		Button: mouse.ButtonLeft,
+		Action: mouse.ActionUp,
+	})
+	env.Flush()
+
+	if clicked != 1 || clickedVal != "two" {
+		t.Fatalf("clicked = (%d, %q), want (1, %q)", clicked, clickedVal, "two")
 	}
 }
