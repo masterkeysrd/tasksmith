@@ -41,17 +41,19 @@ type ComposerFrameStyles struct {
 }
 
 type ComposerStyles struct {
-	Focused    ComposerFrameStyles
-	Disabled   ComposerFrameStyles
-	Outer      style.Style
-	Hidden     style.Style
-	Prompt     style.Style
-	BashPrompt style.Style
-	Input      style.Style
-	Pill       style.Style
-	PillTitle  style.Style
-	Pills      style.Style
-	RuleRow    style.Style
+	Focused           ComposerFrameStyles
+	Unfocused         ComposerFrameStyles
+	Disabled          ComposerFrameStyles
+	Outer             style.Style
+	Hidden            style.Style
+	Prompt            style.Style
+	BashPrompt        style.Style
+	Input             style.Style
+	Pill              style.Style
+	PillTitle         style.Style
+	Pills             style.Style
+	RuleRow           style.Style
+	AutocompleteAbove style.Style
 }
 
 func NewComposerStyles(s *theme.Scheme) ComposerStyles {
@@ -84,6 +86,7 @@ func NewComposerStyles(s *theme.Scheme) ComposerStyles {
 
 	return ComposerStyles{
 		Focused:    frame(s.Color.Border.Focus),
+		Unfocused:  frame(s.Color.Text.Primary),
 		Disabled:   frame(s.Color.Border.Default),
 		Outer:      outer,
 		Hidden:     outer.Display(style.DisplayNone),
@@ -110,18 +113,22 @@ func NewComposerStyles(s *theme.Scheme) ComposerStyles {
 			Gap(1).
 			MarginTop(0),
 		RuleRow: style.S().Width(style.Pct(100)),
+		AutocompleteAbove: style.S().
+			Width(style.Pct(100)).
+			PaddingTop(1),
 	}
 }
 
 // ComposerProps defines the properties for the Composer functional component.
 type ComposerProps struct {
-	Disabled        bool
-	OnSubmit        func(text string, attachments []api.Attachment)
-	OnCycleMode     func()
-	OnCancel        func()
-	OnRecallQueued  func()
-	Autocomplete    *autocomplete.Engine
-	CompletionViews map[string]uicomponents.AutocompleteView
+	Disabled          bool
+	OnSubmit          func(text string, attachments []api.Attachment)
+	OnCycleMode       func()
+	OnCancel          func()
+	OnRecallQueued    func()
+	Autocomplete      *autocomplete.Engine
+	CompletionViews   map[string]uicomponents.AutocompleteView
+	AutocompleteAbove bool
 }
 
 // Composer is a trail functional component managing multi-line user prompt drafting,
@@ -186,7 +193,7 @@ var Composer = kx.FC("Composer", func(props ComposerProps) kx.Node {
 	})
 
 	inputRef := kx.UseRef[dom.Element](nil)
-	trail.UseFocus(inputRef, trail.FocusOptions{
+	focused := trail.UseFocus(inputRef, trail.FocusOptions{
 		AutoFocus: true,
 		IsActive:  !disabled,
 	})
@@ -651,8 +658,12 @@ var Composer = kx.FC("Composer", func(props ComposerProps) kx.Node {
 	}
 
 	frame := sheet.Focused
-	if disabled {
+
+	switch {
+	case disabled:
 		frame = sheet.Disabled
+	case !focused:
+		frame = sheet.Unfocused
 	}
 
 	composerStyle := frame.Normal
@@ -682,10 +693,27 @@ var Composer = kx.FC("Composer", func(props ComposerProps) kx.Node {
 		}
 	}
 
+	autocompleteNode := uicomponents.Autocomplete.Props(uicomponents.AutocompleteProps{
+		State:    auto,
+		Views:    props.CompletionViews,
+		Bindings: composerAutocompleteBindings,
+	})
+
 	return ui.Box.Style(
 		outerStyle,
-		ui.Box.Style(
-			composerStyle,
+		kx.If(props.AutocompleteAbove && auto.IsOpen, func() kx.Node {
+			return ui.Box.Style(sheet.AutocompleteAbove, autocompleteNode)
+		}),
+		ui.Box(
+			ui.BoxProps{
+				Style: composerStyle,
+				OnMouseDown: func(ev *event.MouseEvent) {
+					if !disabled && ev.Button == event.ButtonLeft && inputRef.Current != nil {
+						ev.PreventDefault()
+						inputRef.Current.Focus()
+					}
+				},
+			},
 			ui.Span.Style(
 				promptStyle, kx.Text(promptIndicator)),
 			ui.TextArea(ui.TextAreaProps{
@@ -694,7 +722,7 @@ var Composer = kx.FC("Composer", func(props ComposerProps) kx.Node {
 				Disabled:          disabled,
 				Style:             sheet.Input,
 				OnMouseDown:       func(*event.MouseEvent) { postMacro(syncDraft) },
-				OnDrag:            func(*event.MouseEvent) { postMacro(syncDraft) },
+				OnDrag:            func(*event.DragEvent) { postMacro(syncDraft) },
 				OnValueChange:     func(string) { syncDraft() },
 				OnSelectionChange: func(*event.SelectionChangeEvent) { syncDraft() },
 				OnKeyDownCapture:  handleKeyDown,
@@ -739,11 +767,7 @@ var Composer = kx.FC("Composer", func(props ComposerProps) kx.Node {
 				sheet.RuleRow, ui.Span.Style(
 					frame.Rule, kx.Text(rule)))
 		}),
-		uicomponents.Autocomplete.Props(uicomponents.AutocompleteProps{
-			State:    auto,
-			Views:    props.CompletionViews,
-			Bindings: composerAutocompleteBindings,
-		}),
+		kx.If(!props.AutocompleteAbove, func() kx.Node { return autocompleteNode }),
 	)
 })
 

@@ -191,9 +191,13 @@ func runFullscreen(
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	eng := term.New(b, term.WithOptions(term.Options{
-		Clipboard: clipboard.New(),
-	}))
+	eng := term.New(
+		b,
+		term.WithOptions(term.Options{
+			Clipboard: clipboard.New(),
+		}),
+		term.WithMouseMode(term.MouseModeTrack),
+	)
 
 	root := ui.CreateRoot(eng.Document().Body())
 	defer root.Unmount()

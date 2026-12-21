@@ -10,11 +10,15 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/kite/core/key"
+	"github.com/masterkeysrd/kite/core/mouse"
 	"github.com/masterkeysrd/kite/kites"
 	kx "github.com/masterkeysrd/kite/kitex"
 	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/kite/term/backend"
 	"github.com/masterkeysrd/kite/term/backend/headless"
+	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/termtest"
+	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/kite/wind"
 	"github.com/masterkeysrd/tasksmith/api"
@@ -1228,5 +1232,198 @@ func TestComposerAppliesRecalledMessageAndCommandDrafts(t *testing.T) {
 
 	if submittedText != "!git status" {
 		t.Fatalf("expected bash submission '!git status', got %q", submittedText)
+	}
+}
+
+func TestComposerAutocompleteAbovePlacement(t *testing.T) {
+	tests := []struct {
+		name      string
+		above     bool
+		wantAbove bool
+	}{
+		{name: "below by default", above: false, wantAbove: false},
+		{name: "above when enabled", above: true, wantAbove: true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			st := testStore(t)
+			b := headless.New(80, 24)
+
+			engine := autocomplete.New()
+			if err := engine.Register(autocomplete.Source{
+				Name:    "cmds",
+				Trigger: "@",
+				Complete: autocomplete.Static(
+					autocomplete.Candidate{Value: "alpha"},
+					autocomplete.Candidate{Value: "alpine"},
+				),
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			qc := wind.NewClient()
+			app := kx.FC("AutocompletePlacementTest", func(_ kx.NoProps) kx.Node {
+				return wind.Provider(
+					wind.ProviderProps{Client: qc},
+					Composer.Props(ComposerProps{
+						Autocomplete:      engine,
+						AutocompleteAbove: tc.above,
+					}),
+				)
+			})
+
+			inst, err := trail.New(controller.Provider(st, app()), trail.WithBackend(b))
+			if err != nil {
+				t.Fatalf("trail.New: %v", err)
+			}
+			t.Cleanup(inst.Unmount)
+			inst.Frame()
+
+			if tc.above {
+				closedOut := testutils.SurfaceTextKeepBlanks(b)
+				closedLines := strings.Split(closedOut, "\n")
+
+				if len(closedLines) == 0 || !strings.Contains(closedLines[0], "─") {
+					t.Fatalf("expected no extra top padding while autocomplete is closed, got:\n%s",
+						closedOut)
+				}
+			}
+
+			typeText(inst, "@")
+			waitForAutocomplete(t, inst, func() bool {
+				return strings.Contains(testutils.SurfaceText(b), "alpha")
+			}, "autocomplete menu")
+
+			out := testutils.SurfaceTextKeepBlanks(b)
+			lines := strings.Split(out, "\n")
+			candLine := -1
+			inputLine := -1
+
+			for i, line := range lines {
+				if candLine < 0 && strings.Contains(line, "alpha") {
+					candLine = i
+				}
+
+				if inputLine < 0 && strings.Contains(line, ">") && strings.Contains(line, "@") {
+					inputLine = i
+				}
+			}
+
+			if candLine < 0 || inputLine < 0 {
+				t.Fatalf("missing candidate or prompt input line in:\n%s", out)
+			}
+
+			if tc.wantAbove && candLine >= inputLine {
+				t.Fatalf("expected autocomplete (line %d) above prompt input (line %d):\n%s",
+					candLine, inputLine, out)
+			}
+
+			if tc.wantAbove && (candLine == 0 || strings.TrimSpace(lines[candLine-1]) != "") {
+				t.Fatalf("expected blank top padding row above autocomplete (line %d):\n%s",
+					candLine, out)
+			}
+
+			if !tc.wantAbove && candLine <= inputLine {
+				t.Fatalf("expected autocomplete (line %d) below prompt input (line %d):\n%s",
+					candLine, inputLine, out)
+			}
+		})
+	}
+}
+
+func TestComposerClickBorderAndPromptFocusesInput(t *testing.T) {
+	st := testStore(t)
+	b := headless.New(80, 10)
+	app := term.New(b)
+	env := termtest.Bind(t, app, b)
+	root := ui.CreateRoot(app.Document().Body())
+	t.Cleanup(root.Unmount)
+
+	root.Render(controller.Provider(
+		st,
+		wind.Provider(
+			wind.ProviderProps{Client: wind.NewClient()},
+			ui.Box.Style(
+				style.S().
+					Display(style.DisplayFlex).
+					FlexDirection(style.FlexColumn).
+					Width(style.Cells(80)).
+					Height(style.Cells(10)),
+				ui.Box.Style(style.S().Height(style.Cells(3)), kx.Text("Outside area")),
+				Composer.Props(ComposerProps{}),
+			),
+		),
+	))
+	env.Flush()
+
+	borderFG := func(y int) any {
+		surf := b.LastFrame().Surface
+		if surf == nil {
+			t.Fatal("missing frame surface")
+		}
+
+		return surf.CellAt(5, y).Fg
+	}
+
+	click := func(x, y int) {
+		app.ProcessRawEvent(&backend.RawMouseEvent{
+			X:      x,
+			Y:      y,
+			Button: mouse.ButtonLeft,
+			Action: mouse.ActionDown,
+		})
+		app.ProcessRawEvent(&backend.RawMouseEvent{
+			X:      x,
+			Y:      y,
+			Button: mouse.ButtonLeft,
+			Action: mouse.ActionUp,
+		})
+		env.Flush()
+	}
+
+	// Row 3 is the composer top border, row 4 is "> <textarea>", row 5 is the bottom border.
+	focusedFG := borderFG(3)
+
+	// Clicking outside blurs the composer and changes the border color.
+	click(5, 0)
+
+	blurredFG := borderFG(3)
+	if blurredFG == focusedFG {
+		t.Fatalf("expected border FG to change after clicking outside (stayed %v)", blurredFG)
+	}
+
+	// Clicking the top border refocuses on the first click and accepts typing.
+	click(5, 3)
+
+	if got := borderFG(3); got != focusedFG {
+		t.Fatalf("after clicking top border FG = %v, want focused %v", got, focusedFG)
+	}
+
+	env.SendKey(key.Key{Code: 'a', Text: "a"})
+	env.Flush()
+
+	if out := env.DumpText(); !strings.Contains(out, "> a") {
+		t.Fatalf("expected typing after border click to land in composer, got:\n%s", out)
+	}
+
+	// Blur again and verify clicking the ">" prompt cell refocuses on the first click.
+	click(5, 0)
+
+	if got := borderFG(3); got != blurredFG {
+		t.Fatalf("expected unfocused border %v after second blur, got %v", blurredFG, got)
+	}
+
+	click(0, 4)
+
+	if got := borderFG(3); got != focusedFG {
+		t.Fatalf("after clicking '>' prompt FG = %v, want focused %v", got, focusedFG)
+	}
+
+	env.SendKey(key.Key{Code: 'b', Text: "b"})
+	env.Flush()
+
+	if out := env.DumpText(); !strings.Contains(out, "ab") && !strings.Contains(out, "ba") {
+		t.Fatalf("expected typing after prompt click to land in composer, got:\n%s", out)
 	}
 }

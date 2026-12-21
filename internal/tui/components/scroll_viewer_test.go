@@ -7,8 +7,13 @@ import (
 
 	"github.com/masterkeysrd/kite/core/event"
 	"github.com/masterkeysrd/kite/core/key"
+	"github.com/masterkeysrd/kite/core/mouse"
 	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/backend"
+	"github.com/masterkeysrd/kite/term/backend/headless"
 	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/term/termtest"
 	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/internal/tui/components"
@@ -259,4 +264,229 @@ func TestScrollViewerReclampsOnShrinkAndFollowsTailOnGrowth(t *testing.T) {
 		}, grown))
 		env.ExpectScreen().ToContainText("tail-2")
 	})
+}
+
+func TestScrollViewerMouseWheelSyncsState(t *testing.T) {
+	b := headless.New(60, 14)
+	app := term.New(b)
+	env := termtest.Bind(t, app, b)
+	root := ui.CreateRoot(app.Document().Body())
+	t.Cleanup(root.Unmount)
+
+	var scrollPositions []int
+
+	var body strings.Builder
+	for i := range 30 {
+		fmt.Fprintf(&body, "Row %02d\n", i)
+	}
+
+	render := func() {
+		root.Render(components.ScrollViewer.Props(components.ScrollViewerProps{
+			Header:    []kx.Node{kx.Text("Wheel Test")},
+			MaxHeight: 6,
+			OnScroll: func(pos int) {
+				scrollPositions = append(scrollPositions, pos)
+			},
+		}, ui.Span.Style(style.S().WhiteSpace(style.WhiteSpacePre), kx.Text(body.String()))))
+		env.Flush()
+	}
+
+	render()
+
+	app.ProcessRawEvent(&backend.RawMouseEvent{
+		X:      10,
+		Y:      3,
+		Action: mouse.ActionWheel,
+		DeltaY: 3,
+	})
+	env.Flush()
+
+	if out := env.DumpText(); !strings.Contains(out, "line +3") {
+		t.Fatalf("expected header to reflect wheel scroll 'line +3', got:\n%s", out)
+	}
+
+	if len(scrollPositions) == 0 || scrollPositions[len(scrollPositions)-1] != 3 {
+		t.Fatalf("expected OnScroll(3) from wheel event, got %v", scrollPositions)
+	}
+
+	// Re-rendering must preserve the wheel-scrolled offset instead of snapping back to 0.
+	render()
+
+	if out := env.DumpText(); !strings.Contains(out, "line +3") {
+		t.Fatalf("expected wheel scroll offset to survive rerender, got:\n%s", out)
+	}
+}
+
+func TestUseScrollRefOnlyAvoidsRerendersOnWheel(t *testing.T) {
+	var renders int
+
+	type harnessProps struct {
+		Lines int
+	}
+
+	harness := kx.FC("RefOnlyScrollHarness", func(p harnessProps) kx.Node {
+		renders++
+
+		scroll := components.UseScroll(components.ScrollOptions{
+			FollowTail: true,
+			PageOnly:   true,
+			RefOnly:    true,
+		})
+
+		trail.UseInput(func(input string, k event.KeyEvent) {
+			scroll.HandleKey(input, k)
+		})
+
+		var body strings.Builder
+		for i := range p.Lines {
+			fmt.Fprintf(&body, "Line %02d\n", i)
+		}
+
+		return ui.Box(ui.BoxProps{
+			Ref:      scroll.Ref,
+			OnScroll: scroll.OnScroll,
+			Style: style.S().
+				Width(style.Cells(40)).
+				Height(style.Cells(6)).
+				OverflowY(style.OverflowAuto),
+		}, ui.Span.Style(style.S().WhiteSpace(style.WhiteSpacePre), kx.Text(body.String())))
+	})
+
+	b := headless.New(40, 6)
+	app := term.New(b)
+	env := termtest.Bind(t, app, b)
+	root := ui.CreateRoot(app.Document().Body())
+	t.Cleanup(root.Unmount)
+
+	root.Render(harness.Props(harnessProps{Lines: 25}))
+	env.Flush()
+
+	if renders != 1 {
+		t.Fatalf("expected 1 initial render, got %d", renders)
+	}
+
+	if out := env.DumpText(); !strings.Contains(out, "Line 24") {
+		t.Fatalf("expected FollowTail bottom line visible:\n%s", out)
+	}
+
+	// Wheel up and keyboard paging must scroll the viewport without re-rendering.
+	app.ProcessRawEvent(&backend.RawMouseEvent{
+		X:      5,
+		Y:      2,
+		Action: mouse.ActionWheel,
+		DeltaY: -8,
+	})
+	env.Flush()
+
+	if renders != 1 {
+		t.Fatalf("expected wheel scroll to trigger 0 rerenders, got %d total", renders)
+	}
+
+	if out := env.DumpText(); strings.Contains(out, "Line 24") {
+		t.Fatalf("expected wheel up to scroll away from tail:\n%s", out)
+	}
+
+	env.SendKey(key.Key{Code: key.KeyHome})
+	env.Flush()
+
+	if renders != 1 {
+		t.Fatalf("expected Home key to trigger 0 rerenders, got %d total", renders)
+	}
+
+	if out := env.DumpText(); !strings.Contains(out, "Line 00") {
+		t.Fatalf("expected Home key to scroll to top:\n%s", out)
+	}
+
+	// New content while paused must not snap back to the tail.
+	root.Render(harness.Props(harnessProps{Lines: 28}))
+	env.Flush()
+
+	if out := env.DumpText(); strings.Contains(out, "Line 27") {
+		t.Fatalf("expected paused scroll position kept after growth:\n%s", out)
+	}
+
+	// Wheeling back to the bottom resumes FollowTail without extra rerenders.
+	beforeWheel := renders
+
+	app.ProcessRawEvent(&backend.RawMouseEvent{
+		X:      5,
+		Y:      2,
+		Action: mouse.ActionWheel,
+		DeltaY: 100,
+	})
+	env.Flush()
+
+	if renders != beforeWheel {
+		t.Fatalf("expected wheel down to trigger 0 rerenders, got %d -> %d", beforeWheel, renders)
+	}
+
+	root.Render(harness.Props(harnessProps{Lines: 30}))
+	env.Flush()
+
+	if out := env.DumpText(); !strings.Contains(out, "Line 29") {
+		t.Fatalf("expected FollowTail resumed after wheeling to bottom:\n%s", out)
+	}
+}
+
+func TestUseScrollPageDownReengagesFollowTail(t *testing.T) {
+	var followingHistory []bool
+
+	type harnessProps struct {
+		Lines int
+	}
+
+	harness := kx.FC("PageDownFollowHarness", func(p harnessProps) kx.Node {
+		scroll := components.UseScroll(components.ScrollOptions{
+			FollowTail: true,
+			PageOnly:   true,
+			RefOnly:    true,
+			OnFollowChange: func(following bool) {
+				followingHistory = append(followingHistory, following)
+			},
+		})
+
+		trail.UseInput(func(input string, k event.KeyEvent) {
+			scroll.HandleKey(input, k)
+		})
+
+		var body strings.Builder
+		for i := range p.Lines {
+			fmt.Fprintf(&body, "Line %02d\n", i)
+		}
+
+		return ui.Box(ui.BoxProps{
+			Ref:      scroll.Ref,
+			OnScroll: scroll.OnScroll,
+			Style: style.S().
+				Width(style.Cells(40)).
+				Height(style.Cells(6)).
+				OverflowY(style.OverflowAuto),
+		}, ui.Span.Style(style.S().WhiteSpace(style.WhiteSpacePre), kx.Text(body.String())))
+	})
+
+	b := headless.New(40, 6)
+	app := term.New(b)
+	env := termtest.Bind(t, app, b)
+	root := ui.CreateRoot(app.Document().Body())
+	t.Cleanup(root.Unmount)
+
+	root.Render(harness.Props(harnessProps{Lines: 12}))
+	env.Flush()
+
+	env.SendKey(key.Key{Code: key.KeyPgUp})
+	env.Flush()
+
+	env.SendKey(key.Key{Code: key.KeyPgDown})
+	env.Flush()
+
+	if len(followingHistory) < 2 || followingHistory[0] != false || followingHistory[len(followingHistory)-1] != true {
+		t.Fatalf("expected FollowTail false then true on pgup/pgdown, got %v", followingHistory)
+	}
+
+	root.Render(harness.Props(harnessProps{Lines: 18}))
+	env.Flush()
+
+	if out := env.DumpText(); !strings.Contains(out, "Line 17") {
+		t.Fatalf("expected FollowTail active after PageDown reached bottom:\n%s", out)
+	}
 }

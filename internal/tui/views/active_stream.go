@@ -52,10 +52,13 @@ func NewActiveStreamStyles(s *theme.Scheme) *ActiveStreamStyles {
 	}
 }
 
+var scrollFollowContext = kx.CreateContext[func()](nil)
+
 // ActiveStream renders the in-flight conversation messages, animated spinner,
 // and pinned task checklist for the current active LLM turn.
 var ActiveStream = kx.FC("ActiveStream", func(_ kx.NoProps) kx.Node {
 	sheet := styles.Use(NewActiveStreamStyles)
+	followTail := kx.UseContext(scrollFollowContext)
 
 	msgs := state.UseStream(state.StreamState.SelectMessages)
 	streaming := state.UseStream(state.StreamState.IsActive)
@@ -92,6 +95,12 @@ var ActiveStream = kx.FC("ActiveStream", func(_ kx.NoProps) kx.Node {
 		}
 	}
 	state.UseHint(streamingHint)
+
+	kx.UseLayoutEffectEveryRender(func() {
+		if followTail != nil {
+			followTail()
+		}
+	})
 
 	hasIncomplete := hasIncompleteTodos(todos)
 	if !streaming && len(msgs) == 0 && pendingCmd == "" && !hasIncomplete {

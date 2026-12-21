@@ -18,7 +18,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/tui/command"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/tui/components"
-	"github.com/masterkeysrd/tasksmith/internal/tui/views"
+	components "github.com/masterkeysrd/tasksmith/internal/tui/views"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
 	"github.com/masterkeysrd/tasksmith/internal/ui/controller"
 	"github.com/masterkeysrd/tasksmith/internal/ui/state"
@@ -224,10 +224,12 @@ var ReplShell = kx.FC("ReplShell", func(props shellProps) kx.Node {
 		components.Queue(),
 		components.SubagentAlert(),
 		components.DaemonAlert(),
+		kx.If(props.Fullscreen, func() kx.Node { return components.Slot() }),
 		components.TipBar.Props(components.TipBarProps{}),
 		components.Composer.Props(components.ComposerProps{
-			Autocomplete:    engine,
-			CompletionViews: views,
+			Autocomplete:      engine,
+			CompletionViews:   views,
+			AutocompleteAbove: props.Fullscreen,
 			OnSubmit: func(text string, attachments []api.Attachment) {
 				if strings.HasPrefix(text, command.MCPRefPrefix) {
 					registry.SubmitMCPReference(text, attachments...)
@@ -264,7 +266,7 @@ var ReplShell = kx.FC("ReplShell", func(props shellProps) kx.Node {
 			OnCycleMode:    func() { _ = st.CycleMode() },
 			OnRecallQueued: st.RecallQueuedItems,
 		}),
-		components.Slot(),
+		kx.If(!props.Fullscreen, func() kx.Node { return components.Slot() }),
 		components.Tasks(),
 		components.StatusLine(),
 	)

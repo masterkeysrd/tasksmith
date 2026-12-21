@@ -9,12 +9,43 @@ import (
 	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/kite/trail"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/tui/components"
+	"github.com/masterkeysrd/tasksmith/internal/tui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/state"
+	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
+
+type ScrollTranscriptStyles struct {
+	Outer    style.Style
+	Viewport style.Style
+	JumpBar  style.Style
+	JumpText style.Style
+}
+
+func NewScrollTranscriptStyles(s *theme.Scheme) ScrollTranscriptStyles {
+	common := styles.NewCommon(s)
+	col := common.Column.
+		Display(style.DisplayFlex).
+		Flex(1, 1, style.Cells(0)).
+		MinHeight(style.Cells(0)).
+		Width(style.Pct(100))
+
+	return ScrollTranscriptStyles{
+		Outer: col,
+		Viewport: col.
+			OverflowY(style.OverflowAuto).
+			ScrollbarY(true),
+		JumpBar: common.Row.
+			Display(style.DisplayFlex).
+			Width(style.Pct(100)).
+			JustifyContent(style.JustifyCenter),
+		JumpText: common.Accent.Bold(true),
+	}
+}
 
 // ScrollTranscript renders the header, finalized transcript items, and active
 // stream inside a flex-expanding scrollable viewport for fullscreen mode.
 var ScrollTranscript = kx.FC("ScrollTranscript", func(_ kx.NoProps) kx.Node {
+	sheet := styles.Use(NewScrollTranscriptStyles)
 	liveHeader := state.UseHeaderData()
 	epoch := state.UseTranscript(func(s state.TranscriptState) int {
 		return s.Epoch
@@ -26,10 +57,13 @@ var ScrollTranscript = kx.FC("ScrollTranscript", func(_ kx.NoProps) kx.Node {
 	slotActive := state.UseSlot(func(s state.SlotState) bool {
 		return s.Active != nil
 	})
+	following, setFollowing := kx.UseState(true)
 
 	scroll := uicomponents.UseScroll(uicomponents.ScrollOptions{
-		FollowTail: true,
-		PageOnly:   true,
+		FollowTail:     true,
+		PageOnly:       true,
+		RefOnly:        true,
+		OnFollowChange: setFollowing,
 	})
 
 	prevEpoch := kx.UseRef(epoch)
@@ -59,18 +93,42 @@ var ScrollTranscript = kx.FC("ScrollTranscript", func(_ kx.NoProps) kx.Node {
 		}
 	}
 
-	children = append(children, ActiveStream())
+	children = append(children, scrollFollowContext.Provider(scroll.Follow, ActiveStream()))
+
+	return ui.Box.Style(
+		sheet.Outer,
+		ui.Box(ui.BoxProps{
+			Key:      fmt.Sprintf("scroll-transcript-%d", epoch),
+			Ref:      scroll.Ref,
+			OnScroll: scroll.OnScroll,
+			Style:    sheet.Viewport,
+		}, children...),
+		kx.If(!following(), func() kx.Node {
+			return NewOutputIndicator.Props(NewOutputIndicatorProps{
+				OnJump: scroll.JumpToBottom,
+			})
+		}),
+	)
+})
+
+type NewOutputIndicatorProps struct {
+	OnJump func()
+}
+
+var NewOutputIndicator = kx.FC("NewOutputIndicator", func(props NewOutputIndicatorProps) kx.Node {
+	sheet := styles.Use(NewScrollTranscriptStyles)
+	streaming := state.UseStream(state.StreamState.IsActive)
+
+	if !streaming {
+		return nil
+	}
 
 	return ui.Box(ui.BoxProps{
-		Key: fmt.Sprintf("scroll-transcript-%d", epoch),
-		Ref: scroll.Ref,
-		Style: style.S().
-			Display(style.DisplayFlex).
-			FlexDirection(style.FlexColumn).
-			Flex(1, 1, style.Cells(0)).
-			MinHeight(style.Cells(0)).
-			Width(style.Pct(100)).
-			OverflowY(style.OverflowAuto).
-			ScrollbarY(true),
-	}, children...)
+		Style: sheet.JumpBar,
+		OnClick: func(*event.MouseEvent) {
+			if props.OnJump != nil {
+				props.OnJump()
+			}
+		},
+	}, ui.Span.Style(sheet.JumpText, kx.Text("↓ New output · End to jump")))
 })

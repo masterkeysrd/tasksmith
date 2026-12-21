@@ -1163,6 +1163,80 @@ func TestStatusLineCommandDoesNotCorruptLayoutOrSegments(t *testing.T) {
 	checkRows(afterEsc, true)
 }
 
+func TestFullscreenPlacesSlotAboveComposer(t *testing.T) {
+	enqueueMarker := func(st *controller.Controller) {
+		st.Slot.Update(func(s *state.SlotState) {
+			s.Enqueue(state.SlotItem{
+				Kind: state.SlotKindQuestion,
+				Data: api.QuestionRequest{
+					Title: "SLOT_MARKER",
+					Questions: []api.Question{{
+						Type:        "text",
+						Question:    "Pick",
+						Description: "Test",
+					}},
+				},
+			})
+		})
+	}
+
+	t.Run("fullscreen renders slot above composer", func(t *testing.T) {
+		st := testStore(t)
+		enqueueMarker(st)
+
+		app := testutils.NewApp(t, App.Props(AppProps{Controller: st, Fullscreen: true}), 100, 30)
+		out := app.Text()
+
+		slotIdx := strings.Index(out, "SLOT_MARKER")
+
+		statusIdx := strings.Index(out, "[default]")
+		if slotIdx < 0 || statusIdx < 0 || slotIdx >= statusIdx {
+			t.Fatalf("expected SLOT_MARKER above status line in fullscreen:\n%s", out)
+		}
+	})
+
+	t.Run("inline renders slot below transcript above status", func(t *testing.T) {
+		st := testStore(t)
+		enqueueMarker(st)
+
+		app := testutils.NewApp(t, App.Props(AppProps{Controller: st}), 100, 30)
+		out := app.Text()
+
+		slotIdx := strings.Index(out, "SLOT_MARKER")
+
+		statusIdx := strings.Index(out, "[default]")
+		if slotIdx < 0 || statusIdx < 0 || slotIdx >= statusIdx {
+			t.Fatalf("expected SLOT_MARKER above status line in inline:\n%s", out)
+		}
+	})
+}
+
+type mouseModeBackend struct {
+	*headless.Backend
+	modes []backend.MouseSupport
+}
+
+func (b *mouseModeBackend) SetMouseMode(mode backend.MouseSupport) {
+	b.modes = append(b.modes, mode)
+}
+
+func TestFullscreenEnablesMouseTracking(t *testing.T) {
+	st := testStore(t)
+	sl := state.NewStatusLine()
+	b := &mouseModeBackend{Backend: headless.New(80, 24)}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	if err := runFullscreen(ctx, Options{Backend: b}, st, sl); err != nil {
+		t.Fatalf("runFullscreen: %v", err)
+	}
+
+	if len(b.modes) == 0 || b.modes[len(b.modes)-1] != backend.MouseSupportTrack {
+		t.Fatalf("expected MouseSupportTrack to be configured, got %v", b.modes)
+	}
+}
+
 func testStore(t testing.TB) *controller.Controller {
 	t.Helper()
 	st := controller.New()
