@@ -135,7 +135,9 @@ func runCopilotFixtureCLI() int {
 	responses := map[string]string{
 		"connect": `{"ok":true,"protocolVersion":4,"version":"fixture"}`,
 		"models.list": `{"models":[{"id":"gpt-6.2-sol","name":"Fixture Model",` +
-			`"capabilities":{"limits":{"max_context_window_tokens":128000}}}]}`,
+			`"capabilities":{"limits":{"max_context_window_tokens":128000}}}],` +
+			`"decisionModels":[{"id":"fixture-decision","name":"Fixture Decision","isDefault":true,` +
+			`"supportsRefusals":false,"limits":{"contextPlusQuestionTokens":4096}}]}`,
 		"account.getQuota": `{"quotaSnapshots":{"chat":{"entitlementRequests":100,"usedRequests":50,` +
 			`"remainingPercentage":50}}}`,
 	}

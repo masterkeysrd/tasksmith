@@ -35,6 +35,7 @@ func TestSubscriptionGatewayProviders(t *testing.T) {
 	for _, tc := range []struct {
 		name, binary, model, bucket string
 		rawType                     reflect.Type
+		decisionModel               string
 	}{
 		{
 			providers.ClaudeCodeName,
@@ -42,6 +43,7 @@ func TestSubscriptionGatewayProviders(t *testing.T) {
 			"claude-sonnet-5-5",
 			"five_hour",
 			reflect.TypeFor[*loomclaudecode.Provider](),
+			"",
 		},
 		{
 			providers.GitHubCopilotName,
@@ -49,6 +51,7 @@ func TestSubscriptionGatewayProviders(t *testing.T) {
 			"gpt-6.2-sol",
 			"chat",
 			reflect.TypeFor[*loomcopilot.Provider](),
+			"fixture-decision",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -144,21 +147,65 @@ func TestSubscriptionGatewayProviders(t *testing.T) {
 				t.Fatalf("model profile = %+v, found = %v", p, ok)
 			}
 
+			wantListed := 1
+			if tc.decisionModel != "" {
+				wantListed = 2
+			}
+
 			listed, available, err := gw.ListModels(ctx, tc.name)
-			if err != nil || !available || len(listed) != 1 || listed[0].ID != tc.model ||
-				listed[0].Name != "Fixture Model" ||
-				!listed[0].Pricing.IsZero() ||
-				listed[0].Capabilities.Decision ||
-				listed[0].Capabilities.Embedding {
+			byID := func(id string) profile.Profile {
+				i := slices.IndexFunc(listed, func(p profile.Profile) bool { return p.ID == id })
+				if i < 0 {
+					return profile.Profile{}
+				}
+
+				return listed[i]
+			}
+
+			chat := byID(tc.model)
+			if err != nil || !available || len(listed) != wantListed || chat.ID != tc.model ||
+				chat.Name != "Fixture Model" ||
+				!chat.Pricing.IsZero() ||
+				chat.Capabilities.Decision ||
+				chat.Capabilities.Embedding {
 				t.Fatalf("ListModels = %+v, available = %v, err = %v", listed, available, err)
+			}
+
+			if (inst.decisionProv != nil) != (tc.decisionModel != "") {
+				t.Fatalf("decision provider = %v, want present = %v", inst.decisionProv, tc.decisionModel != "")
+			}
+
+			if tc.decisionModel != "" {
+				dec := byID(tc.decisionModel)
+				if dec.ID != tc.decisionModel || dec.Name != "Fixture Decision" ||
+					!dec.Capabilities.Decision || dec.Capabilities.Completion ||
+					!dec.Pricing.IsZero() {
+					t.Fatalf("decision model listing = %+v", dec)
+				}
+
+				found, ok := gw.GetProfile(tc.name + "/" + tc.decisionModel)
+				if !ok || !found.Capabilities.Decision || found.Capabilities.Completion {
+					t.Fatalf("decision model profile = %+v, found = %v", found, ok)
+				}
+
+				native := models.Model{
+					ID:           models.Normalize(tc.name, tc.decisionModel),
+					Capabilities: models.Capabilities{Completion: new(false), Decision: new(true)},
+				}
+
+				decModel, err := gw.Decision(ctx, native, llm.ModelConfig{})
+				if err != nil || decModel.Name() != tc.decisionModel {
+					t.Fatalf("Decision(%q) = %v, %v; want native model %q", native.ID, decModel, err, tc.decisionModel)
+				}
 			}
 
 			if copilot, ok := raw.(*loomcopilot.Provider); ok {
 				original, err := copilot.ListModels(ctx)
-				if err != nil || len(original) != 1 || original[0].ID != tc.model ||
-					!original[0].Capabilities.Decision {
+
+				chatIdx := slices.IndexFunc(original, func(p profile.Profile) bool { return p.ID == tc.model })
+				if err != nil || chatIdx < 0 || original[chatIdx].Capabilities.Decision {
 					t.Fatalf(
-						"raw Copilot ListModels = %+v, %v; want fixture model with Decision enabled",
+						"raw Copilot ListModels = %+v, %v; want fixture chat model without Decision",
 						original,
 						err,
 					)
@@ -198,7 +245,8 @@ func TestSubscriptionGatewayProviders(t *testing.T) {
 			}
 
 			listed, available, err = peer.ListModels(ctx, tc.name)
-			if err != nil || !available || len(listed) != 1 || listed[0].ID != tc.model {
+			if err != nil || !available || len(listed) != wantListed ||
+				!slices.ContainsFunc(listed, func(p profile.Profile) bool { return p.ID == tc.model }) {
 				t.Fatalf("peer ListModels after gateway close = %+v, %v, %v", listed, available, err)
 			}
 
@@ -207,7 +255,8 @@ func TestSubscriptionGatewayProviders(t *testing.T) {
 			}
 
 			listed, available, err = peer.ListModels(ctx, tc.name)
-			if err != nil || !available || len(listed) != 1 || listed[0].ID != tc.model {
+			if err != nil || !available || len(listed) != wantListed ||
+				!slices.ContainsFunc(listed, func(p profile.Profile) bool { return p.ID == tc.model }) {
 				t.Fatalf("peer ListModels after first pool close = %+v, %v, %v", listed, available, err)
 			}
 
@@ -255,17 +304,21 @@ func TestSubscriptionGatewayNormalizesProfiles(t *testing.T) {
 	for _, tc := range []struct {
 		name, providerType string
 		subscription       bool
+		keepsDecision      bool
 	}{
 		{name: "work-claude", providerType: providers.ClaudeCodeName, subscription: true},
-		{name: "work-copilot", providerType: providers.GitHubCopilotName, subscription: true},
+		{name: "work-copilot", providerType: providers.GitHubCopilotName, subscription: true, keepsDecision: true},
 		{name: providers.ClaudeCodeName, providerType: "openai"},
 	} {
 		t.Run(tc.providerType, func(t *testing.T) {
 			wantProfile := func(p profile.Profile) profile.Profile {
 				if tc.subscription {
 					p.Pricing = profile.Pricing{}
-					p.Capabilities.Decision = false
 					p.Capabilities.Embedding = false
+
+					if !tc.keepsDecision {
+						p.Capabilities.Decision = false
+					}
 				}
 
 				return p
@@ -326,6 +379,11 @@ func TestSubscriptionGatewayNormalizesProfiles(t *testing.T) {
 			} {
 				t.Run(listing.name, func(t *testing.T) {
 					inst.llmProv = listing.client
+					inst.profileDiscovery = nil
+
+					if lister, ok := listing.client.(profileLister); ok {
+						inst.profileDiscovery = &profileDiscovery{lister: lister}
+					}
 					original := make([]profile.Profile, len(listing.source))
 
 					want := make([]profile.Profile, len(listing.source))

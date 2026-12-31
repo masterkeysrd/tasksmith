@@ -156,6 +156,6 @@ Once the workspace resolves a provider and model, the gateway routes by the requ
 
 | Role | Workload | Routing |
 | --- | --- | --- |
-| System 1 — `decision` | Probabilistic classification, routing, and confidence checks | Use native decision evaluation when the provider and model support it (for example, Ollama `nimble-v3`, TypeSafe `jev-latest`, or OpenAI decision models). Otherwise, the decision adapter wraps a completion model using structured output. |
+| System 1 — `decision` | Probabilistic classification, routing, and confidence checks | Use native decision evaluation when the provider and model support it (for example, Ollama `nimble-v3`, TypeSafe `jev-latest`, OpenAI decision models, or the decision-only models a GitHub Copilot account lists alongside its chat models). Otherwise, the decision adapter wraps a completion model using structured output. |
 | System 2 — `completion` | Multi-turn reasoning, coding, and tool calling | Route to a compatible completion model. Adapted decisions also execute through this path. |
 | System 3 — `embedding` | Dense vector generation for semantic search and memory indexing | Route to an embedding-capable model rather than a completion or decision model. |

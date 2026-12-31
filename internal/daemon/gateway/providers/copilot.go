@@ -9,9 +9,11 @@ import (
 	"net/url"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/masterkeysrd/loom/profile"
 	loomcopilot "github.com/masterkeysrd/loom/providers/copilot"
 	"github.com/masterkeysrd/tasksmith/internal/core/fsutils"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
@@ -241,9 +243,68 @@ func validCopilotAccountHost(host string) bool {
 func openCopilot(_ context.Context, spec Spec) (*Instance, error) {
 	inst := &Instance{
 		CredRevision:    spec.Manager.CredentialRevision(spec.ref()),
-		SanitizeProfile: subscriptionProfile,
+		SanitizeProfile: copilotProfile,
 		QuotaCapable:    true,
 	}
 
-	return inst.openBrowser(spec, GitHubCopilotName)
+	inst, err := inst.openBrowser(spec, GitHubCopilotName)
+	if err != nil || inst.LLM == nil {
+		return inst, err
+	}
+
+	backend, ok := inst.LLM.(*loomcopilot.Provider)
+	if !ok {
+		return nil, fmt.Errorf("%w: GitHub Copilot runtime has unexpected type %T", ErrInvalidConfig, inst.LLM)
+	}
+	inst.Decision = backend
+	inst.ModelLister = copilotCatalog{Provider: backend}
+
+	return inst, nil
+}
+
+func copilotProfile(p profile.Profile) profile.Profile {
+	p.Pricing = profile.Pricing{}
+	p.Capabilities.Embedding = false
+
+	return p
+}
+
+// copilotCatalog lists chat models together with the decision-only models
+// Copilot exposes through its separate decision catalog.
+type copilotCatalog struct {
+	*loomcopilot.Provider
+}
+
+func (c copilotCatalog) ListModels(ctx context.Context) ([]profile.Profile, error) {
+	chat, err := c.Provider.ListModels(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	decisions, err := c.ListDecisionModels(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	merged := slices.Clone(chat)
+	index := make(map[string]int, len(merged))
+
+	for i, p := range merged {
+		index[p.ID] = i
+	}
+
+	for _, d := range decisions {
+		i, listed := index[d.ID]
+
+		switch {
+		case !listed:
+			index[d.ID] = len(merged)
+			merged = append(merged, d)
+		case merged[i].Capabilities.Completion && !merged[i].Capabilities.Decision:
+			merged[i].Capabilities.Decision = true
+			c.OverrideProfile(d.ID, merged[i])
+		}
+	}
+
+	return merged, nil
 }

@@ -15,10 +15,12 @@ const (
 	modelDiscoveryTTL     = time.Minute
 )
 
+type profileLister interface {
+	ListModels(context.Context) ([]profile.Profile, error)
+}
+
 type profileDiscovery struct {
-	lister interface {
-		ListModels(context.Context) ([]profile.Profile, error)
-	}
+	lister profileLister
 
 	mu      sync.Mutex
 	refresh chan struct{}
@@ -105,18 +107,15 @@ func (g *gatewayImpl) ListModels(ctx context.Context, provider string) ([]profil
 		return nil, false, nil
 	}
 
-	clients := inst.clients()
-	for _, client := range clients {
-		if lister, ok := client.(llm.ModelLister); ok {
-			ctx, cancel := context.WithTimeout(ctx, modelDiscoveryTimeout)
-			defer cancel()
-			models, err := lister.ListModels(ctx)
+	if lister, ok := inst.modelLister(); ok {
+		ctx, cancel := context.WithTimeout(ctx, modelDiscoveryTimeout)
+		defer cancel()
+		models, err := lister.ListModels(ctx)
 
-			return inst.catalogProfiles(models), true, err
-		}
+		return inst.catalogProfiles(models), true, err
 	}
 
-	for _, client := range clients {
+	for _, client := range inst.clients() {
 		if lister, ok := client.(interface{ ListProfiles() []profile.Profile }); ok {
 			if profiles := lister.ListProfiles(); len(profiles) > 0 {
 				return inst.catalogProfiles(profiles), true, nil
@@ -125,6 +124,20 @@ func (g *gatewayImpl) ListModels(ctx context.Context, provider string) ([]profil
 	}
 
 	return nil, false, nil
+}
+
+func (inst *providerInstance) modelLister() (profileLister, bool) {
+	if inst.profileDiscovery != nil {
+		return inst.profileDiscovery.lister, true
+	}
+
+	for _, client := range inst.clients() {
+		if lister, ok := client.(llm.ModelLister); ok {
+			return lister, true
+		}
+	}
+
+	return nil, false
 }
 
 func (inst *providerInstance) catalogProfiles(profiles []profile.Profile) []profile.Profile {
