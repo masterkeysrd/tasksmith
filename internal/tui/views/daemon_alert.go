@@ -48,7 +48,10 @@ var DaemonAlert = kx.FC("DaemonAlert", func(_ kx.NoProps) kx.Node {
 	sheet := styles.Use(NewDaemonAlertStyles)
 	warnIcon := icon.UseGlyph(icon.WarningGlyph)
 
-	if state.UseHasActiveSlot() {
+	hasSlot := state.UseHasActiveSlot()
+	useNotifyTranscriptResize(hasSlot, conn.Status)
+
+	if hasSlot {
 		return nil
 	}
 

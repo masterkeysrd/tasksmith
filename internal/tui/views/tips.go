@@ -235,7 +235,6 @@ var TipBar = kx.FC("TipBar", func(props TipBarProps) kx.Node {
 
 	switch {
 	case suppressAll:
-		return nil
 	case !tipsEnabled:
 	case isIdleWithHistory:
 		tipText = tips.IdleTip(idleElapsed)
@@ -249,7 +248,10 @@ var TipBar = kx.FC("TipBar", func(props TipBarProps) kx.Node {
 		}
 	}
 
-	noticeText := fitCopyNotice(copyNotice.Text, width)
+	noticeText := ""
+	if !suppressAll {
+		noticeText = fitCopyNotice(copyNotice.Text, width)
+	}
 
 	tipMaxWidth := width
 	if width > 0 && noticeText != "" {
@@ -264,7 +266,9 @@ var TipBar = kx.FC("TipBar", func(props TipBarProps) kx.Node {
 		}
 	}
 
-	if tipText == "" && noticeText == "" {
+	useNotifyTranscriptResize(tipText != "" || noticeText != "")
+
+	if suppressAll || (tipText == "" && noticeText == "") {
 		return nil
 	}
 

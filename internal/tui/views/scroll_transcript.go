@@ -34,6 +34,7 @@ func NewScrollTranscriptStyles(s *theme.Scheme) ScrollTranscriptStyles {
 		Outer: col,
 		Viewport: col.
 			OverflowY(style.OverflowAuto).
+			PaddingBottom(1).
 			Scrollbar(uicomponents.StyledScrollbar(s)),
 		JumpBar: common.Row.
 			Display(style.DisplayFlex).
@@ -47,6 +48,20 @@ func NewScrollTranscriptStyles(s *theme.Scheme) ScrollTranscriptStyles {
 // TranscriptInteractiveCtx enables click-to-expand on live transcript items
 // (such as fullscreen [ScrollTranscript]), leaving inline scrollback items static.
 var TranscriptInteractiveCtx = kx.CreateContext(false)
+
+// TranscriptFollowCtx shares [ScrollTranscript]'s tail-follow callback with
+// sibling chrome (tip bar, queue, tasks, alerts) so height changes below the
+// viewport keep pinned tail output visible instead of clipping the last row.
+var TranscriptFollowCtx = kx.CreateContext[kx.Ref[func()]](nil)
+
+func useNotifyTranscriptResize(deps ...any) {
+	followRef := kx.UseContext(TranscriptFollowCtx)
+	kx.UseLayoutEffect(func() {
+		if followRef != nil && followRef.Current != nil {
+			followRef.Current()
+		}
+	}, deps...)
+}
 
 // ScrollTranscript renders the header, finalized transcript items, and active
 // stream inside a flex-expanding scrollable viewport for fullscreen mode.
@@ -85,6 +100,19 @@ var ScrollTranscript = kx.FC("ScrollTranscript", func(_ kx.NoProps) kx.Node {
 			scroll.Reset()
 		}
 	}, epoch)
+
+	followRef := kx.UseContext(TranscriptFollowCtx)
+	kx.UseLayoutEffectCleanup(func() func() {
+		if followRef == nil {
+			return nil
+		}
+
+		followRef.Current = scroll.Follow
+
+		return func() {
+			followRef.Current = nil
+		}
+	}, followRef)
 
 	// Keep typing keys (including bare g/G) routed to the composer; only capture
 	// paging/navigation chords when no modal slot owns the viewport.

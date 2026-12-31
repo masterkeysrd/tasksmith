@@ -233,6 +233,7 @@ var ReplShell = kx.FC("ReplShell", func(props shellProps) kx.Node {
 		transcriptNode = components.ScrollTranscript()
 	}
 
+	followRef := kx.UseRef[func()](nil)
 	composerHold, _ := kx.UseStateFunc(func() *kites.Store[bool] {
 		return kites.Create(false)
 	})
@@ -243,62 +244,63 @@ var ReplShell = kx.FC("ReplShell", func(props shellProps) kx.Node {
 
 	return theme.ThemeProvider(
 		uicomponents.FullscreenCtx.Provider(props.Fullscreen,
-			components.ComposerFocusRefCtx.Provider(composerFocus, ui.Box.Style(
-				rootStyle,
-				transcriptNode,
-				components.Queue(),
-				components.SubagentAlert(),
-				components.DaemonAlert(),
-				kx.If(props.Fullscreen, func() kx.Node { return components.Slot() }),
-				components.TipBar.Props(components.TipBarProps{}),
-				components.Composer.Props(components.ComposerProps{
-					InputRef:          composerRef,
-					Autocomplete:      engine,
-					CompletionViews:   views,
-					AutocompleteAbove: props.Fullscreen,
-					OnSubmit: func(text string, attachments []api.Attachment) {
-						if strings.HasPrefix(text, command.MCPRefPrefix) {
-							registry.SubmitMCPReference(text, attachments...)
-							return
-						}
-
-						if strings.HasPrefix(text, "/") {
-							if err := registry.Execute(text); err != nil {
-								// A line no local handler owns may still be a workspace
-								// command, skill, or MCP prompt the daemon resolves, so
-								// forward it instead of failing locally.
-								if errors.Is(err, command.ErrUnknownCommand) {
-									st.Send(text, attachments...)
-									return
-								}
-								st.AppendError("Error", err.Error())
+			components.TranscriptFollowCtx.Provider(followRef,
+				components.ComposerFocusRefCtx.Provider(composerFocus, ui.Box.Style(
+					rootStyle,
+					transcriptNode,
+					components.Queue(),
+					components.SubagentAlert(),
+					components.DaemonAlert(),
+					kx.If(props.Fullscreen, func() kx.Node { return components.Slot() }),
+					components.TipBar.Props(components.TipBarProps{}),
+					components.Composer.Props(components.ComposerProps{
+						InputRef:          composerRef,
+						Autocomplete:      engine,
+						CompletionViews:   views,
+						AutocompleteAbove: props.Fullscreen,
+						OnSubmit: func(text string, attachments []api.Attachment) {
+							if strings.HasPrefix(text, command.MCPRefPrefix) {
+								registry.SubmitMCPReference(text, attachments...)
+								return
 							}
 
-							return
-						}
+							if strings.HasPrefix(text, "/") {
+								if err := registry.Execute(text); err != nil {
+									// A line no local handler owns may still be a workspace
+									// command, skill, or MCP prompt the daemon resolves, so
+									// forward it instead of failing locally.
+									if errors.Is(err, command.ErrUnknownCommand) {
+										st.Send(text, attachments...)
+										return
+									}
+									st.AppendError("Error", err.Error())
+								}
 
-						if strings.HasPrefix(text, "!") {
-							st.SendCommand(strings.TrimSpace(text[1:]))
-							return
-						}
-						// An MCP reference runs or attaches the referenced item instead of
-						// being forwarded to the model as a bare token.
-						if registry.SubmitMCPReference(text, attachments...) {
-							return
-						}
-						st.Send(text, attachments...)
-					},
-					OnCancel:       st.Cancel,
-					OnCycleMode:    func() { _ = st.CycleMode() },
-					OnRecallQueued: st.RecallQueuedItems,
-				}),
-				kx.If(!props.Fullscreen, func() kx.Node { return components.Slot() }),
-				components.TasksActionsCtx.Provider(components.TasksActions{
-					OnOpenSubagents: func() { _ = registry.Execute("/subagents") },
-					OnOpenTasks:     func() { _ = registry.Execute("/tasks") },
-				}, components.Tasks()),
-				components.StatusLine(),
-			))))
+								return
+							}
+
+							if strings.HasPrefix(text, "!") {
+								st.SendCommand(strings.TrimSpace(text[1:]))
+								return
+							}
+							// An MCP reference runs or attaches the referenced item instead of
+							// being forwarded to the model as a bare token.
+							if registry.SubmitMCPReference(text, attachments...) {
+								return
+							}
+							st.Send(text, attachments...)
+						},
+						OnCancel:       st.Cancel,
+						OnCycleMode:    func() { _ = st.CycleMode() },
+						OnRecallQueued: st.RecallQueuedItems,
+					}),
+					kx.If(!props.Fullscreen, func() kx.Node { return components.Slot() }),
+					components.TasksActionsCtx.Provider(components.TasksActions{
+						OnOpenSubagents: func() { _ = registry.Execute("/subagents") },
+						OnOpenTasks:     func() { _ = registry.Execute("/tasks") },
+					}, components.Tasks()),
+					components.StatusLine(),
+				)))))
 })
 
 func isCtrlC(k event.KeyEvent) bool {

@@ -94,6 +94,8 @@ var Tasks = kx.FC("Tasks", func(_ kx.NoProps) kx.Node {
 	actions := kx.UseContext(TasksActionsCtx)
 
 	runningTasks := state.UseRunningTasks()
+	useNotifyTranscriptResize(hasActiveSlot, len(runningSubs), len(runningTasks))
+
 	if hasActiveSlot || (len(runningSubs) == 0 && len(runningTasks) == 0) {
 		return nil
 	}

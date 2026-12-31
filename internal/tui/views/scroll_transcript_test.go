@@ -570,3 +570,91 @@ func TestScrollTranscriptClicksKeepComposerFocusAndAllowSelection(t *testing.T) 
 		t.Fatalf("expected drag selection with ButtonNone ActionMove to contain 'Scroll line', got %q", got)
 	}
 }
+
+func TestScrollTranscriptKeepsTurnSummaryVisibleWhenTipBarAppears(t *testing.T) {
+	st := controller.New()
+	t.Cleanup(st.Close)
+
+	st.FreezeTranscript()
+
+	for i := range 15 {
+		st.AppendNotice(fmt.Sprintf("Line %02d", i))
+	}
+
+	b := headless.New(80, 12)
+	app := term.New(b)
+	env := termtest.Bind(t, app, b)
+	root := ui.CreateRoot(app.Document().Body())
+	t.Cleanup(root.Unmount)
+
+	st.App.Update(kites.Bind((*state.AppState).SetTipsEnabled, false))
+	st.SetSession(&api.Session{ID: "sess-tip"})
+	st.Session.Update(kites.Bind((*state.SessionState).SetLastActivityAt, time.Now().Add(-5*time.Minute)))
+
+	harness := kx.FC("TipBarShrinkHarness", func(_ kx.NoProps) kx.Node {
+		followRef := kx.UseRef[func()](nil)
+
+		return controller.Provider(
+			st,
+			wind.Provider(
+				wind.ProviderProps{Client: wind.NewClient()},
+				views.TranscriptFollowCtx.Provider(
+					followRef,
+					ui.Box.Style(
+						style.S().
+							Display(style.DisplayFlex).
+							FlexDirection(style.FlexColumn).
+							Width(style.Cells(80)).
+							Height(style.Cells(12)),
+						views.ScrollTranscript(),
+						views.TipBar.Props(views.TipBarProps{}),
+						ui.Span(ui.SpanProps{}, kx.Text("> ")),
+					),
+				),
+			),
+		)
+	})
+
+	root.Render(harness())
+	env.Flush()
+
+	st.AppendTimelineEntry(api.TimelineEntry{
+		ID:   "tc-1",
+		Kind: api.TimelineKindTurnCompleted,
+		TurnCompleted: &api.TurnCompletedRecord{
+			TurnID:    "t1",
+			Status:    api.TurnStatusDone,
+			ElapsedMs: 42000,
+		},
+	})
+	env.Flush()
+
+	if out := env.DumpText(); !strings.Contains(out, "for 42s") {
+		t.Fatalf("expected turn summary visible before tip appears, got:\n%s", out)
+	}
+
+	st.App.Update(kites.Bind((*state.AppState).SetTipsEnabled, true))
+	env.Flush()
+
+	out := env.DumpText()
+	if !strings.Contains(out, "Tip:") || !strings.Contains(out, "for 42s") {
+		t.Fatalf("expected both tip and turn summary visible after tip shrinks viewport, got:\n%s", out)
+	}
+
+	lines := strings.Split(out, "\n")
+	summaryIdx, tipIdx := -1, -1
+
+	for i, line := range lines {
+		if strings.Contains(line, "for 42s") {
+			summaryIdx = i
+		}
+
+		if strings.Contains(line, "Tip:") {
+			tipIdx = i
+		}
+	}
+
+	if summaryIdx < 0 || tipIdx != summaryIdx+2 {
+		t.Fatalf("expected 1 blank row between turn summary (row %d) and tip (row %d):\n%s", summaryIdx, tipIdx, out)
+	}
+}

@@ -92,6 +92,8 @@ var Queue = kx.FC("Queue", func(_ kx.NoProps) kx.Node {
 	items := state.UseStream(state.StreamState.SelectQueue)
 
 	visible := filterVisibleQueueItems(items)
+	useNotifyTranscriptResize(len(visible))
+
 	if len(visible) == 0 {
 		return nil
 	}

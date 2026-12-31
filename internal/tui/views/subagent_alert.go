@@ -50,6 +50,7 @@ var SubagentAlert = kx.FC("SubagentAlert", func(_ kx.NoProps) kx.Node {
 	scheme := theme.UseTheme()
 	hasSlot := state.UseHasActiveSlot()
 	waiting := state.UseWaitingSubagents()
+	useNotifyTranscriptResize(hasSlot, len(waiting))
 
 	if hasSlot || len(waiting) == 0 {
 		return nil
