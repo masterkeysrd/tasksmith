@@ -8,7 +8,9 @@ import (
 
 	"github.com/masterkeysrd/tasksmith/internal/ui/controller"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/masterkeysrd/kite/core/key"
+	"github.com/masterkeysrd/kite/core/mouse"
 	kx "github.com/masterkeysrd/kite/kitex"
 	"github.com/masterkeysrd/kite/term/backend"
 	"github.com/masterkeysrd/kite/term/backend/headless"
@@ -512,5 +514,74 @@ func TestQuestionPromptIconModes(t *testing.T) {
 
 	if out = testutils.SurfaceText(b); !strings.Contains(out, "+ Vet") {
 		t.Fatalf("expected ASCII selected checkbox icon, got:\n%s", out)
+	}
+}
+
+func TestQuestionPromptMouseClickSelectsOptionAndTab(t *testing.T) {
+	st := testStore(t)
+	req := api.QuestionRequest{
+		ID:          "q-mouse",
+		Title:       "Configure",
+		Description: "Click test",
+		Questions: []api.Question{
+			{
+				Type:        "single",
+				Label:       "Store",
+				Question:    "Pick store",
+				Description: "Where sessions live",
+				Options: []api.QuestionOption{
+					{ID: "sqlite", Label: "SQLite"},
+					{ID: "redis", Label: "Redis"},
+				},
+			},
+			{
+				Type:        "confirm",
+				Label:       "Confirm",
+				Question:    "Proceed?",
+				Description: "Confirm step",
+			},
+		},
+	}
+
+	inst, b := createQuestionInstance(t, st, QuestionPromptProps{Request: req})
+
+	clickLabel := func(needle string) {
+		t.Helper()
+
+		lines := strings.Split(testutils.SurfaceText(b), "\n")
+		for y, line := range lines {
+			if before, _, ok := strings.Cut(line, needle); ok {
+				x := ansi.StringWidth(before)
+				inst.App().ProcessRawEvent(&backend.RawMouseEvent{
+					X:      x + 1,
+					Y:      y,
+					Button: mouse.ButtonLeft,
+					Action: mouse.ActionDown,
+				})
+				inst.App().ProcessRawEvent(&backend.RawMouseEvent{
+					X:      x + 1,
+					Y:      y,
+					Button: mouse.ButtonLeft,
+					Action: mouse.ActionUp,
+				})
+				inst.Frame()
+
+				return
+			}
+		}
+
+		t.Fatalf("label %q not found in:\n%s", needle, testutils.SurfaceText(b))
+	}
+
+	clickLabel("Redis")
+
+	if out := testutils.SurfaceText(b); !strings.Contains(out, "Proceed?") {
+		t.Fatalf("expected clicking Redis to advance to next question:\n%s", out)
+	}
+
+	clickLabel("Store")
+
+	if out := testutils.SurfaceText(b); !strings.Contains(out, "Pick store") {
+		t.Fatalf("expected clicking Store tab to navigate back:\n%s", out)
 	}
 }

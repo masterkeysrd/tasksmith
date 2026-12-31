@@ -6,7 +6,9 @@ import (
 	"testing"
 
 	"github.com/masterkeysrd/kite/core/key"
+	"github.com/masterkeysrd/kite/core/mouse"
 	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term/backend"
 	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/kite/term/ui"
 	"github.com/masterkeysrd/tasksmith/internal/tui/components"
@@ -211,5 +213,60 @@ func TestActionMenuCaseDistinctShortcuts(t *testing.T) {
 	want := "once,all_once,all_once"
 	if got := strings.Join(selected, ","); got != want {
 		t.Fatalf("selected = %q, want %q", got, want)
+	}
+}
+
+func TestActionMenuMouseHoverAndClick(t *testing.T) {
+	var selected []string
+	var changes []int
+
+	env := testutils.NewEnv(t, 60, 10)
+	env.Render(components.ActionMenu.Props(components.ActionMenuProps{
+		Items: []components.ActionMenuItem{
+			{ID: "first", Label: "First option"},
+			{ID: "second", Label: "Second option"},
+		},
+		OnChange: func(index int) {
+			changes = append(changes, index)
+		},
+		OnSelect: func(_ int, item components.ActionMenuItem) {
+			selected = append(selected, item.ID)
+		},
+	}))
+
+	// Hovering over the second row moves the selection cursor.
+	env.ProcessRawEvent(&backend.RawMouseEvent{
+		X:      4,
+		Y:      1,
+		Button: mouse.ButtonNone,
+		Action: mouse.ActionMove,
+	})
+	env.Flush()
+
+	if !strings.Contains(env.DumpText(), "❯ Second option") {
+		t.Fatalf("expected hover to move cursor to second option:\n%s", env.DumpText())
+	}
+
+	// Left-clicking selects and invokes OnSelect.
+	env.ProcessRawEvent(&backend.RawMouseEvent{
+		X:      4,
+		Y:      1,
+		Button: mouse.ButtonLeft,
+		Action: mouse.ActionDown,
+	})
+	env.ProcessRawEvent(&backend.RawMouseEvent{
+		X:      4,
+		Y:      1,
+		Button: mouse.ButtonLeft,
+		Action: mouse.ActionUp,
+	})
+	env.Flush()
+
+	if len(selected) != 1 || selected[0] != "second" {
+		t.Fatalf("selected = %v, want [second]", selected)
+	}
+
+	if len(changes) == 0 || changes[len(changes)-1] != 1 {
+		t.Fatalf("changes = %v, want last index 1", changes)
 	}
 }

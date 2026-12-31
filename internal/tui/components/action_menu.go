@@ -19,6 +19,7 @@ import (
 type ActionMenuStyles struct {
 	Menu       style.Style
 	Row        style.Style
+	RowHover   style.Style
 	Selected   style.Style
 	Unselected style.Style
 	Badge      style.Style
@@ -28,8 +29,9 @@ func NewActionMenuStyles(s *theme.Scheme) ActionMenuStyles {
 	common := styles.NewCommon(s)
 
 	return ActionMenuStyles{
-		Menu: common.Column.Width(style.Pct(100)),
-		Row:  common.Row.Width(style.Pct(100)),
+		Menu:     common.Column.Width(style.Pct(100)),
+		Row:      common.Row.Width(style.Pct(100)),
+		RowHover: style.S().Background(styles.HoverBackground(s)),
 		Selected: style.S().
 			Bold(true).
 			Foreground(s.Color.Icon.Primary).
@@ -181,7 +183,25 @@ var ActionMenu = kx.FC("ActionMenu", func(props ActionMenuProps) kx.Node {
 			row = pre
 		}
 
-		return ui.Box.Style(sheet.Row,
+		rowProps := ui.BoxProps{Style: sheet.Row}
+		if !props.Disabled {
+			rowProps.Style = sheet.Row.Hover(sheet.RowHover)
+			rowProps.OnMouseEnter = func(*event.MouseEvent) {
+				setIndex(i)
+			}
+			rowProps.OnClick = func(ev *event.MouseEvent) {
+				if ev.Button != event.ButtonLeft {
+					return
+				}
+				setIndex(i)
+
+				if props.OnSelect != nil {
+					props.OnSelect(i, item)
+				}
+			}
+		}
+
+		return ui.Box(rowProps,
 			ui.Span.Style(pre, kx.Text(indentStr+prefix)),
 			ui.Span.Style(row, kx.Text(label)),
 			kx.If(item.Badge != "", func() kx.Node {

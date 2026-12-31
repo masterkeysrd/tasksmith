@@ -19,14 +19,14 @@ import (
 )
 
 type QuestionPromptStyles struct {
-	HeaderTitle, HeaderDesc, Question, Description        style.Style
-	Option, FocusedOption, Recommended                    style.Style
-	Cursor, SelectedMark, MutedMark                       style.Style
-	Input, InputLabel, Placeholder                        style.Style
-	ActiveTab, DoneTabIcon, InactiveTab, TabSep           style.Style
-	Width, Row, TabRow, OptionDescRow, OptionDesc, Footer style.Style
-	ReviewRow, ReviewLabel, ReviewValue, ReviewFocused    style.Style
-	Error, Panel, PanelSubmitting                         style.Style
+	HeaderTitle, HeaderDesc, Question, Description                  style.Style
+	Option, FocusedOption, Recommended                              style.Style
+	Cursor, SelectedMark, MutedMark                                 style.Style
+	Input, InputLabel, Placeholder                                  style.Style
+	ActiveTab, DoneTabIcon, InactiveTab, TabSep                     style.Style
+	Width, Row, RowHover, TabRow, OptionDescRow, OptionDesc, Footer style.Style
+	ReviewRow, ReviewLabel, ReviewValue, ReviewFocused              style.Style
+	Error, Panel, PanelSubmitting                                   style.Style
 }
 
 func NewQuestionPromptStyles(s *theme.Scheme) QuestionPromptStyles {
@@ -74,6 +74,7 @@ func NewQuestionPromptStyles(s *theme.Scheme) QuestionPromptStyles {
 		TabSep:        c.Muted.WhiteSpace(style.WhiteSpacePre),
 		Width:         style.S().Width(style.Pct(100)),
 		Row:           row,
+		RowHover:      style.S().Background(styles.HoverBackground(s)),
 		TabRow:        row.MarginTop(1),
 		OptionDescRow: style.S().Width(style.Pct(100)).Padding(0, 0, 0, 4),
 		OptionDesc:    wrappedMuted,
@@ -440,6 +441,103 @@ var QuestionPrompt = kx.FC("QuestionPrompt", func(props QuestionPromptProps) kx.
 
 	review := f.step == len(req.Questions)
 
+	onTabSelect := func(step int) {
+		if f.submitting || f.canceling || step == f.step || step < 0 || step > len(req.Questions) {
+			return
+		}
+
+		n := clone()
+		if n.step < len(req.Questions) && req.Questions[n.step].Type == string(api.QuestionTypeText) {
+			n.answers[n.step].Text = n.input
+		}
+		move(&n, step)
+		update(n)
+	}
+
+	onReviewHover := func(idx int) {
+		if f.submitting || f.canceling || f.cursor == idx {
+			return
+		}
+		n := clone()
+		n.cursor = idx
+		update(n)
+	}
+
+	onReviewSelect := func(idx int) {
+		if f.submitting || f.canceling {
+			return
+		}
+		n := clone()
+		n.cursor = idx
+
+		if idx >= 0 && idx < len(req.Questions) {
+			move(&n, idx)
+			update(n)
+
+			return
+		}
+
+		for i, answered := range n.answered {
+			if !answered {
+				move(&n, i)
+				n.err = "Answer this question before submitting."
+				update(n)
+
+				return
+			}
+		}
+		submit(n, false)
+	}
+
+	onOptionHover := func(idx int) {
+		if f.submitting || f.canceling || f.editing || f.cursor == idx {
+			return
+		}
+		n := clone()
+		n.cursor = idx
+		update(n)
+	}
+
+	onOptionSelect := func(idx int) {
+		if f.submitting || f.canceling || f.step >= len(req.Questions) {
+			return
+		}
+		q := req.Questions[f.step]
+		n := clone()
+		n.cursor = idx
+		n.err = ""
+
+		switch api.QuestionType(q.Type) {
+		case api.QuestionTypeConfirm:
+			n.answers[n.step].Confirmed = new(idx == 0)
+			advance(n)
+		case api.QuestionTypeSingle:
+			if idx == len(q.Options) {
+				n.editing, n.input = true, n.answers[n.step].Text
+				update(n)
+			} else if idx >= 0 && idx < len(q.Options) {
+				n.answers[n.step].Selected = []string{q.Options[idx].ID}
+				n.answers[n.step].Text = ""
+				advance(n)
+			}
+		case api.QuestionTypeMulti:
+			if idx == len(q.Options) {
+				n.editing, n.input = true, n.answers[n.step].Text
+			} else if idx >= 0 && idx < len(q.Options) {
+				id := q.Options[idx].ID
+				selected := slices.Clone(n.answers[n.step].Selected)
+
+				if slices.Contains(selected, id) {
+					selected = slices.DeleteFunc(selected, func(s string) bool { return s == id })
+				} else {
+					selected = append(selected, id)
+				}
+				n.answers[n.step].Selected = selected
+			}
+			update(n)
+		}
+	}
+
 	var content kx.Node
 	if review {
 		content = QuestionReview.Props(QuestionReviewProps{
@@ -448,6 +546,8 @@ var QuestionPrompt = kx.FC("QuestionPrompt", func(props QuestionPromptProps) kx.
 			Cursor:     f.cursor,
 			Mode:       mode,
 			Submitting: f.submitting,
+			OnHover:    onReviewHover,
+			OnSelect:   onReviewSelect,
 		})
 	} else {
 		q := req.Questions[f.step]
@@ -464,6 +564,8 @@ var QuestionPrompt = kx.FC("QuestionPrompt", func(props QuestionPromptProps) kx.
 				InputRef:      inputRef,
 				OnInputChange: handleInputChange,
 				OnInputKey:    handleInputKeyDown(q),
+				OnHover:       onOptionHover,
+				OnSelect:      onOptionSelect,
 			}),
 			kx.If(isTextQuestion && f.editing && !f.canceling, func() kx.Node {
 				return ui.Box.Style(sheet.Row,
@@ -500,6 +602,7 @@ var QuestionPrompt = kx.FC("QuestionPrompt", func(props QuestionPromptProps) kx.
 			Answered:  f.answered,
 			Step:      f.step,
 			Mode:      mode,
+			OnSelect:  onTabSelect,
 		}),
 		trail.Newline(1),
 		content,
@@ -540,6 +643,7 @@ type QuestionTabsProps struct {
 	Answered  []bool
 	Step      int
 	Mode      icon.Mode
+	OnSelect  func(step int)
 }
 
 var QuestionTabs = kx.FC("QuestionTabs", func(props QuestionTabsProps) kx.Node {
@@ -567,10 +671,25 @@ var QuestionTabs = kx.FC("QuestionTabs", func(props QuestionTabsProps) kx.Node {
 			glyphStyle = sheet.DoneTabIcon
 		}
 
+		tabProps := ui.BoxProps{
+			Style: style.S().Display(style.DisplayFlex).FlexDirection(style.FlexRow).Hover(sheet.RowHover),
+		}
+
+		if props.OnSelect != nil {
+			idx := index
+			tabProps.OnClick = func(ev *event.MouseEvent) {
+				if ev.Button == event.ButtonLeft {
+					props.OnSelect(idx)
+				}
+			}
+		}
+
 		return kx.Fragment(
 			kx.If(index > 0, func() kx.Node { return ui.Span.Style(sheet.TabSep, kx.Text(" · ")) }),
-			ui.Span.Style(glyphStyle, kx.Text(glyph+" ")),
-			ui.Span.Style(labelStyle, kx.Text(label)),
+			ui.Box(tabProps,
+				ui.Span.Style(glyphStyle, kx.Text(glyph+" ")),
+				ui.Span.Style(labelStyle, kx.Text(label)),
+			),
 		)
 	}
 
@@ -589,6 +708,8 @@ type QuestionReviewProps struct {
 	Cursor     int
 	Mode       icon.Mode
 	Submitting bool
+	OnHover    func(index int)
+	OnSelect   func(index int)
 }
 
 var QuestionReview = kx.FC("QuestionReview", func(props QuestionReviewProps) kx.Node {
@@ -630,8 +751,25 @@ var QuestionReview = kx.FC("QuestionReview", func(props QuestionReviewProps) kx.
 				valueStyle = sheet.ReviewFocused
 			}
 
-			return ui.Box.Style(
-				rowStyle,
+			reviewProps := ui.BoxProps{Style: rowStyle}
+
+			if !props.Submitting {
+				idx := i
+				reviewProps.Style = rowStyle.Hover(sheet.RowHover)
+				reviewProps.OnMouseEnter = func(*event.MouseEvent) {
+					if props.OnHover != nil {
+						props.OnHover(idx)
+					}
+				}
+				reviewProps.OnClick = func(ev *event.MouseEvent) {
+					if ev.Button == event.ButtonLeft && props.OnSelect != nil {
+						props.OnSelect(idx)
+					}
+				}
+			}
+
+			return ui.Box(
+				reviewProps,
 				cursorNode,
 				ui.Span.Style(sheet.ReviewLabel, kx.Text(paddedLabel)),
 				ui.Span.Style(valueStyle, kx.Text(answerText)),
@@ -648,10 +786,25 @@ var QuestionReview = kx.FC("QuestionReview", func(props QuestionReviewProps) kx.
 				labelStyle = sheet.FocusedOption
 			}
 
+			submitIdx := len(props.Questions)
+			submitProps := ui.BoxProps{
+				Style: sheet.Row.Hover(sheet.RowHover),
+				OnMouseEnter: func(*event.MouseEvent) {
+					if props.OnHover != nil {
+						props.OnHover(submitIdx)
+					}
+				},
+				OnClick: func(ev *event.MouseEvent) {
+					if ev.Button == event.ButtonLeft && props.OnSelect != nil {
+						props.OnSelect(submitIdx)
+					}
+				},
+			}
+
 			return kx.Fragment(
 				trail.Newline(1),
-				ui.Box.Style(
-					sheet.Row,
+				ui.Box(
+					submitProps,
 					cursorNode,
 					ui.Span.Style(markStyle, kx.Text(submitMark+" ")),
 					ui.Span.Style(labelStyle, kx.Text("Submit answers")),
@@ -668,6 +821,8 @@ type QuestionOptionsProps struct {
 	InputRef      kx.Ref[dom.Element]
 	OnInputChange func(string)
 	OnInputKey    func(*event.KeyEvent)
+	OnHover       func(index int)
+	OnSelect      func(index int)
 }
 
 var QuestionOptions = kx.FC("QuestionOptions", func(props QuestionOptionsProps) kx.Node {
@@ -754,9 +909,26 @@ var QuestionOptions = kx.FC("QuestionOptions", func(props QuestionOptionsProps) 
 
 		mainLabel, isRecommended := strings.CutSuffix(labelText, " (Recommended)")
 
+		optionProps := ui.BoxProps{Style: sheet.Row}
+
+		if !props.Form.submitting && !props.Form.canceling {
+			idx := i
+			optionProps.Style = sheet.Row.Hover(sheet.RowHover)
+			optionProps.OnMouseEnter = func(*event.MouseEvent) {
+				if props.OnHover != nil {
+					props.OnHover(idx)
+				}
+			}
+			optionProps.OnClick = func(ev *event.MouseEvent) {
+				if ev.Button == event.ButtonLeft && props.OnSelect != nil {
+					props.OnSelect(idx)
+				}
+			}
+		}
+
 		return kx.Fragment(
-			ui.Box.Style(
-				sheet.Row,
+			ui.Box(
+				optionProps,
 				cursorNode,
 				ui.Span.Style(markStyle, kx.Text(mark+" ")),
 				ui.Span.Style(labelStyle, kx.Text(mainLabel)),
