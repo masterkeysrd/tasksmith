@@ -59,52 +59,61 @@ var TrustPrompt = kx.FC("TrustPrompt", func(props TrustPromptProps) kx.Node {
 		),
 	}
 	if props.Busy {
-		headerNodes = append(headerNodes, ui.Span.Style(
-			sheet.Warning,
-			kx.Text("Loading… Applying trust decision.")))
+		headerNodes = append(headerNodes, uicomponents.Alert.Props(uicomponents.AlertProps{
+			Tone:         uicomponents.ToneWarning,
+			MarginBottom: 1,
+			Message:      "Loading… Applying trust decision.",
+		}))
 	}
 
 	if props.Status.FingerprintChanged {
-		headerNodes = append(headerNodes, ui.Span.Style(
-			sheet.Warning,
-			kx.Text("Executable configuration changed since approval. Review it before trusting again.")))
+		headerNodes = append(headerNodes, uicomponents.Alert.Props(uicomponents.AlertProps{
+			Tone:         uicomponents.ToneWarning,
+			MarginBottom: 1,
+			Message:      "Executable configuration changed since approval. Review it before trusting again.",
+		}))
 	}
 
 	execs := props.Status.Executables
 	if len(execs.MCPServers) > 0 || len(execs.CustomTools) > 0 || len(execs.Decisions) > 0 || execs.HasEnv {
+		execRow := func(prefix, detail string) kx.Node {
+			return ui.Box.Style(
+				sheet.Row,
+				ui.Span.Style(sheet.Warning, kx.Text("  "+prefix)),
+				ui.Span.Style(sheet.Muted, kx.Text(detail)),
+			)
+		}
+
 		var execLines []kx.Node
 		execLines = append(execLines, ui.Span.Style(
 			sheet.Secondary, kx.Text("This project ships executable configuration:")))
 
 		if len(execs.MCPServers) > 0 {
-			label := fmt.Sprintf(
-				"  ▸ %d MCP server(s)  %s",
-				len(execs.MCPServers),
+			execLines = append(execLines, execRow(
+				fmt.Sprintf("▸ %d MCP server(s)  ", len(execs.MCPServers)),
 				strings.Join(execs.MCPServers, ", "),
-			)
-			execLines = append(execLines, ui.Span.Style(
-				sheet.Muted, kx.Text(label)))
+			))
 		}
 
 		if len(execs.CustomTools) > 0 {
-			label := fmt.Sprintf(
-				"  ▸ %d custom tool(s) %s",
-				len(execs.CustomTools),
+			execLines = append(execLines, execRow(
+				fmt.Sprintf("▸ %d custom tool(s) ", len(execs.CustomTools)),
 				strings.Join(execs.CustomTools, ", "),
-			)
-			execLines = append(execLines, ui.Span.Style(
-				sheet.Muted, kx.Text(label)))
+			))
 		}
 
 		if len(execs.Decisions) > 0 {
-			label := fmt.Sprintf("  ▸ %d decision(s)   %s", len(execs.Decisions), strings.Join(execs.Decisions, ", "))
-			execLines = append(execLines, ui.Span.Style(
-				sheet.Muted, kx.Text(label)))
+			execLines = append(execLines, execRow(
+				fmt.Sprintf("▸ %d decision(s)   ", len(execs.Decisions)),
+				strings.Join(execs.Decisions, ", "),
+			))
 		}
 
 		if execs.HasEnv {
-			execLines = append(execLines, ui.Span.Style(
-				sheet.Muted, kx.Text("  ▸ .env               loaded into tool environments")))
+			execLines = append(execLines, execRow(
+				"▸ .env               ",
+				"loaded into tool environments",
+			))
 		}
 
 		headerNodes = append(headerNodes, ui.Box.Style(

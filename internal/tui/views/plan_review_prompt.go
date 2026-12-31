@@ -33,7 +33,7 @@ func NewPlanReviewPromptStyles(s *theme.Scheme) PlanReviewPromptStyles {
 		Color(s.Color.Border.Default)
 	panel := c.Column.
 		Display(style.DisplayFlex).
-		Padding(0, 1).
+		Padding(1, 2).
 		Width(style.Pct(100))
 
 	return PlanReviewPromptStyles{

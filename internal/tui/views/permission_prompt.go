@@ -20,13 +20,16 @@ import (
 )
 
 type PermissionPromptStyles struct {
-	Row, Header, Panel, Title, Scope, Hint, Muted, Warning, Tool, Delimiter, Secondary, Shell, Inspection style.Style
-	Subtitle, Target, CommandViewer, FeedbackRow, FeedbackLabel                                           style.Style
+	Row, Header, Panel, PanelUnsandboxed, Title, Scope, Hint, Muted, Warning, Tool, Delimiter, Secondary style.Style
+	Shell, Inspection, Subtitle, Target, CommandViewer, FeedbackRow, FeedbackLabel                       style.Style
 }
 
 func NewPermissionPromptStyles(s *theme.Scheme) PermissionPromptStyles {
 	c := styles.NewCommon(s)
 	scope := style.S().Foreground(s.Color.Agent.Permission)
+	panel := c.Column.
+		Padding(1, 2).
+		Width(style.Pct(100))
 
 	return PermissionPromptStyles{
 		Row: c.Row,
@@ -34,10 +37,8 @@ func NewPermissionPromptStyles(s *theme.Scheme) PermissionPromptStyles {
 			Display(style.DisplayFlex).
 			Width(style.Pct(100)).
 			JustifyContent(style.JustifyBetween),
-		Panel: c.Column.
-			Border(style.RoundedBorder().Color(s.Color.Border.Default)).
-			Padding(0, 1).
-			Width(style.Pct(100)),
+		Panel:            panel.Border(style.RoundedBorder().Color(s.Color.Agent.Permission)),
+		PanelUnsandboxed: panel.Border(style.RoundedBorder().Color(s.Color.Border.Error)),
 		Title: scope.
 			Bold(true).
 			WhiteSpace(style.WhiteSpacePre),
@@ -208,8 +209,13 @@ var PermissionCommandPrompt = kx.FC("PermissionCommandPrompt", func(props Permis
 		})
 	}
 
+	panelStyle := sheet.Panel
+	if props.Request.Unsandboxed || props.Request.BypassSandbox {
+		panelStyle = sheet.PanelUnsandboxed
+	}
+
 	return ui.Box.Style(
-		sheet.Panel,
+		panelStyle,
 		PermissionHeader.Props(PermissionHeaderProps{Request: props.Request}),
 		kx.If(hasParts, func() kx.Node {
 			return kx.Fragment(
@@ -380,16 +386,15 @@ var PermissionUnsandboxedWarning = kx.FC(
 			return nil
 		}
 
-		sheet := styles.Use(NewPermissionPromptStyles)
-
 		return kx.Fragment(
 			trail.Newline(1),
-			ui.Box.Style(sheet.Row,
-				ui.Span.Style(sheet.Warning,
-					icon.Warning(),
-					kx.Text(" UNSANDBOXED — runs directly on the host, outside the OS sandbox"),
-				),
-			),
+			components.Alert.Props(components.AlertProps{
+				Tone:    components.ToneError,
+				Icon:    icon.WarningGlyph.For(icon.ResolvedMode()),
+				Title:   "UNSANDBOXED",
+				Message: "runs directly on the host, outside the OS sandbox",
+				Inline:  true,
+			}),
 		)
 	},
 )

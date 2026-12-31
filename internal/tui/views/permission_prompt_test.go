@@ -963,3 +963,39 @@ func TestPermissionPromptCommandPreviewAndPartsHighlight(t *testing.T) {
 	assertTokenColor(t, app.Backend, "git status", "git", scheme.Color.Syntax.Function)
 	assertTokenColor(t, app.Backend, "git status", `"hello"`, scheme.Color.Syntax.String)
 }
+
+func TestPermissionPromptBorderColorMatchesRisk(t *testing.T) {
+	st := testStore(t)
+	scheme := theme.Get()
+
+	normalApp := testutils.NewApp(t, controller.Provider(st, PermissionPrompt.Props(PermissionPromptProps{
+		Request: api.PermissionRequest{
+			ID:       "req-normal",
+			ToolName: "bash",
+			Action:   api.ActionExec,
+			Target:   "go test ./...",
+		},
+	})), 100, 24)
+
+	if got := normalApp.Backend.LastFrame().Surface.CellAt(0, 0).Fg; got != scheme.Color.Agent.Permission {
+		t.Fatalf("normal permission border = %v, want %v", got, scheme.Color.Agent.Permission)
+	}
+
+	unsandboxedApp := testutils.NewApp(t, controller.Provider(st, PermissionPrompt.Props(PermissionPromptProps{
+		Request: api.PermissionRequest{
+			ID:          "req-unsandboxed",
+			ToolName:    "bash",
+			Action:      api.ActionExec,
+			Target:      "git push",
+			Unsandboxed: true,
+		},
+	})), 100, 24)
+
+	if got := unsandboxedApp.Backend.LastFrame().Surface.CellAt(0, 0).Fg; got != scheme.Color.Border.Error {
+		t.Fatalf("unsandboxed permission border = %v, want %v", got, scheme.Color.Border.Error)
+	}
+
+	if !strings.Contains(unsandboxedApp.Text(), "┃") || !strings.Contains(unsandboxedApp.Text(), "UNSANDBOXED") {
+		t.Fatalf("expected thick error Alert callout for unsandboxed prompt:\n%s", unsandboxedApp.Text())
+	}
+}
