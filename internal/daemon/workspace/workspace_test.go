@@ -2791,16 +2791,23 @@ func TestSubscriptionProviderPresets(t *testing.T) {
 	}{
 		{"claudecode", [4]presetModel{
 			{"claude-haiku-5-5", 1000000, 128000},
-			{"claude-sonnet-5-5", 1000000, 128000},
-			{"claude-opus-5-5", 1000000, 128000},
+			{"claude-sonnet-5-6", 1000000, 128000},
+			{"claude-opus-5-6", 1000000, 128000},
 			{"claude-fable-5-2", 1000000, 128000},
-		}, nil},
+		}, []string{"claude-sonnet-5-5", "claude-opus-5-5"}},
 		{"github-copilot", [4]presetModel{
 			{"claude-haiku-5.5", 200000, 32000},
-			{"claude-sonnet-5.5", 200000, 32000},
-			{"claude-opus-5.5", 200000, 32000},
+			{"claude-sonnet-5.6", 200000, 32000},
+			{"claude-opus-5.6", 200000, 32000},
 			{"claude-fable-5.2", 200000, 32000},
-		}, []string{"mai-code-2-flash", "mai-code-2", "gpt-6.3-astra", "gemini-helium"}},
+		}, []string{
+			"claude-sonnet-5.5",
+			"claude-opus-5.5",
+			"mai-code-2-flash",
+			"mai-code-2",
+			"gpt-6.3-astra",
+			"gemini-helium",
+		}},
 	} {
 		t.Run(tc.provider, func(t *testing.T) {
 			p := workspace.FindProviderPreset(tc.provider)

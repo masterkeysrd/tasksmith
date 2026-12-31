@@ -5,7 +5,7 @@ metadata:
 spec:
   type: github-copilot
   defaultModels:
-    completion: claude-sonnet-5.5
+    completion: claude-sonnet-5.6
   auth:
     type: oauth2
   models:
@@ -22,9 +22,9 @@ spec:
         modalities:
           input: [text, image, pdf]
           output: [text]
-    - id: claude-sonnet-5.5
-      name: claude-sonnet-5.5
-      label: Claude Sonnet 5.5
+    - id: claude-sonnet-5.6
+      name: claude-sonnet-5.6
+      label: Claude Sonnet 5.6
       aliases: [balanced]
       limits:
         context: 200000
@@ -35,9 +35,9 @@ spec:
         modalities:
           input: [text, image, pdf]
           output: [text]
-    - id: claude-opus-5.5
-      name: claude-opus-5.5
-      label: Claude Opus 5.5
+    - id: claude-opus-5.6
+      name: claude-opus-5.6
+      label: Claude Opus 5.6
       aliases: [smart]
       limits:
         context: 200000
@@ -52,6 +52,30 @@ spec:
       name: claude-fable-5.2
       label: Claude Fable 5.2
       aliases: [flagship]
+      limits:
+        context: 200000
+        output: 32000
+      capabilities:
+        tools: true
+        attachment: true
+        modalities:
+          input: [text, image, pdf]
+          output: [text]
+    - id: claude-sonnet-5.5
+      name: claude-sonnet-5.5
+      label: Claude Sonnet 5.5
+      limits:
+        context: 200000
+        output: 32000
+      capabilities:
+        tools: true
+        attachment: true
+        modalities:
+          input: [text, image, pdf]
+          output: [text]
+    - id: claude-opus-5.5
+      name: claude-opus-5.5
+      label: Claude Opus 5.5
       limits:
         context: 200000
         output: 32000

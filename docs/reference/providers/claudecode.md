@@ -22,9 +22,11 @@ These are the Anthropic catalog limits Loom uses to enrich Claude Code model met
 | Model ID | Context (tokens) | Maximum output (tokens) |
 | :--- | ---: | ---: |
 | `claude-haiku-5-5` | 1,000,000 | 128,000 |
+| `claude-sonnet-5-6` | 1,000,000 | 128,000 |
+| `claude-opus-5-6` | 1,000,000 | 128,000 |
+| `claude-fable-5-2` | 1,000,000 | 128,000 |
 | `claude-sonnet-5-5` | 1,000,000 | 128,000 |
 | `claude-opus-5-5` | 1,000,000 | 128,000 |
-| `claude-fable-5-2` | 1,000,000 | 128,000 |
 
 ## Runtime and credentials
 

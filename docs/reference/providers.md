@@ -14,7 +14,7 @@ TaskSmith includes built-in drivers and presets for the following providers:
 | :--- | :--- | :--- | :--- | :--- |
 | **OpenAI** | `openai` | `completion`, `decision`, `embedding` | Frontier reasoning (`gpt-6.2-sol`, `gpt-6.3-astra`), Responses API tools, embeddings | [OpenAI Guide](./providers/openai.md) |
 | **Codex** | `codex` | `completion`, `decision` (fallback) | Direct inference using an eligible ChatGPT plan, with a live catalog in **Manage models** | [Codex Guide](./providers/codex.md) |
-| **Anthropic** | `anthropic` | `completion`, `decision` (fallback) | Extended thinking, deep reasoning (`claude-sonnet-5-5`, `claude-opus-5-5`), prompt caching | [Anthropic Guide](./providers/anthropic.md) |
+| **Anthropic** | `anthropic` | `completion`, `decision` (fallback) | Extended thinking, deep reasoning (`claude-sonnet-5-6`, `claude-opus-5-6`), prompt caching | [Anthropic Guide](./providers/anthropic.md) |
 | **Claude Code** | `claudecode` | `completion` | Claude subscription inference through the installed `claude` CLI | [Claude Code Guide](./providers/claudecode.md) |
 | **GitHub Copilot** | `github-copilot` | `completion` | Copilot subscription inference through an installed `copilot` CLI that speaks protocol 4 | [GitHub Copilot Guide](./providers/github-copilot.md) |
 | **Ollama** | `ollama` | `completion`, `decision`, `embedding` | Local inference with preset defaults `qwen3.8` (completion) and `nimble-v3` (decision) | [Ollama Guide](./providers/ollama.md) |

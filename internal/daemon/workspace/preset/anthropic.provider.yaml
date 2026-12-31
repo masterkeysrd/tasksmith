@@ -6,7 +6,7 @@ spec:
   type: anthropic
   endpoint: https://api.anthropic.com
   defaultModels:
-    completion: claude-sonnet-5-5
+    completion: claude-sonnet-5-6
   auth:
     type: api-key
     header: X-Api-Key
@@ -19,16 +19,16 @@ spec:
       limits:
         context: 200000
         output: 64000
-    - id: claude-sonnet-5-5
-      name: claude-sonnet-5-5
-      label: Claude 5.5 Sonnet
+    - id: claude-sonnet-5-6
+      name: claude-sonnet-5-6
+      label: Claude 5.6 Sonnet
       aliases: [balanced, sonnet, claude-sonnet]
       limits:
         context: 1000000
         output: 128000
-    - id: claude-opus-5-5
-      name: claude-opus-5-5
-      label: Claude 5.5 Opus
+    - id: claude-opus-5-6
+      name: claude-opus-5-6
+      label: Claude 5.6 Opus
       aliases: [smart, opus, claude-opus]
       limits:
         context: 1000000
@@ -37,6 +37,18 @@ spec:
       name: claude-fable-5-2
       label: Claude 5.2 Fable
       aliases: [flagship, fable, claude-fable]
+      limits:
+        context: 1000000
+        output: 128000
+    - id: claude-sonnet-5-5
+      name: claude-sonnet-5-5
+      label: Claude 5.5 Sonnet
+      limits:
+        context: 1000000
+        output: 128000
+    - id: claude-opus-5-5
+      name: claude-opus-5-5
+      label: Claude 5.5 Opus
       limits:
         context: 1000000
         output: 128000

@@ -7,7 +7,7 @@ The **Anthropic** provider connects TaskSmith to Anthropic's Claude family of mo
 ## 1. Overview & Capabilities
 
 Anthropic models serve as primary System 2 reasoning and conversational agents in TaskSmith:
-- **Completion (`completion` — System 2)**: Multi-turn reasoning, coding, and tool execution using models such as `claude-fable-5-2`, `claude-opus-5-5`, `claude-sonnet-5-5`, and `claude-haiku-5-5`.
+- **Completion (`completion` — System 2)**: Multi-turn reasoning, coding, and tool execution using models such as `claude-fable-5-2`, `claude-opus-5-6`, `claude-sonnet-5-6`, and `claude-haiku-5-5`.
 - **Decision (`decision` — System 1)**: Evaluates classification and routing via TaskSmith's completion fallback adapter, wrapping Claude with structured output schemas.
 - **Extended Thinking & Prompt Caching**: Natively supports thinking effort levels (`thinking.type: effort`) and automatic prompt prefix caching for reduced latency and token cost.
 
@@ -36,15 +36,15 @@ spec:
   type: anthropic
   endpoint: https://api.anthropic.com
   defaultModels:
-    completion: claude-sonnet-5-5
+    completion: claude-sonnet-5-6
   auth:
     type: api-key
     header: X-Api-Key
     token: "${env:ANTHROPIC_API_KEY}"
   models:
-    - id: claude-sonnet-5-5
-      name: claude-sonnet-5-5
-      label: Claude 5.5 Sonnet
+    - id: claude-sonnet-5-6
+      name: claude-sonnet-5-6
+      label: Claude 5.6 Sonnet
       aliases: [balanced]
       limits:
         context: 1000000
@@ -73,9 +73,9 @@ spec:
       capabilities:
         completion: true
         tools: true
-    - id: claude-opus-5-5
-      name: claude-opus-5-5
-      label: Claude 5.5 Opus
+    - id: claude-opus-5-6
+      name: claude-opus-5-6
+      label: Claude 5.6 Opus
       aliases: [smart]
       limits:
         context: 1000000
