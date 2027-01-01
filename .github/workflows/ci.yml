@@ -50,14 +50,14 @@ jobs:
 
     - name: Lint
       if: runner.os == 'Linux'
-      uses: golangci/golangci-lint-action@v9
+      uses: golangci/golangci-lint-action@v10
       with:
         version: v2.15
         args: ./...
 
     - name: Lint (Windows)
       if: runner.os == 'Linux'
-      uses: golangci/golangci-lint-action@v9
+      uses: golangci/golangci-lint-action@v10
       env:
         GOOS: windows
         GOARCH: amd64
